@@ -1,7 +1,7 @@
 const el = id => document.getElementById(id);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const stageMode = document.body.dataset.workspaceMode !== 'employee';
-const portal = 'https://ttd.honeywave.net';
+const portal = stageMode ? 'https://script-ttd-studio' : location.origin;
 const linkedEntry = location.pathname === '/scr-workspace/';
 const wantedTask = () => {
   const task = new URL(location.href).searchParams.get('task')||wantedDelivery();
