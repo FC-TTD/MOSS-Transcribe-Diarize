@@ -12,14 +12,20 @@ from fastapi.responses import JSONResponse
 
 def ingress_identity(headers):
     """The gateway overwrites both headers after it has authorized the application."""
-    path = os.environ.get('CUE_INGRESS_SECRET_FILE')
-    if not path:
-        return None
     try:
-        secret = Path(path).read_bytes().strip()
-        proof = headers.get('x-cue-ingress-proof', '').encode('ascii')
-        if len(secret) < 32 or not hmac.compare_digest(secret, proof):
-            return None
+        # The deployed employee listener requires a gateway client certificate at TLS.
+        gateway_tls = (
+            os.environ.get('CUE_ACCESS_MODE') == 'employee-workspace'
+            and os.environ.get('CUE_INGRESS_CLIENT_TLS') == '1'
+        )
+        if not gateway_tls:
+            path = os.environ.get('CUE_INGRESS_SECRET_FILE')
+            if not path:
+                return None
+            secret = Path(path).read_bytes().strip()
+            proof = headers.get('x-cue-ingress-proof', '').encode('ascii')
+            if len(secret) < 32 or not hmac.compare_digest(secret, proof):
+                return None
         subject = headers.get('x-auth-subject', '')
         if not re.fullmatch(r'iam:[0-9a-f-]{36}', subject):
             return None

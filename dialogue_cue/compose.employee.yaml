@@ -16,10 +16,14 @@ services:
       - /run/scr/origin.pem
       - --ssl-keyfile
       - /run/scr/origin.key
+      - --ssl-cert-reqs
+      - "2"
+      - --ssl-ca-certs
+      - /run/scr/gateway-client-ca.pem
       - --no-access-log
     environment:
       CUE_ACCESS_MODE: employee-workspace
-      CUE_INGRESS_SECRET_FILE: /run/scr/gateway-proof
+      CUE_INGRESS_CLIENT_TLS: "1"
       CUE_SCR_IAM_ORIGIN: https://prompter-accounts.ttd
       CUE_SCR_IAM_CA_FILE: /run/scr/iam-ca.pem
       CUE_SCR_WORKSPACE_PROOF: /run/scr/workspace-proof
