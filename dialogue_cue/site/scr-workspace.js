@@ -12,12 +12,14 @@ const wantedDelivery = () => {
   return uuid.test(task) ? task : null;
 };
 const employeeEntry = () => {
-  const entry = new URL('/apps/dialogue-cue/', portal);
-  if (wantedTask()) entry.searchParams.set('task', wantedTask());
-  if (wantedDelivery()) entry.searchParams.set('delivery', wantedDelivery());
+  const entry = new URL('/apps/dialogue-cue/sign-in', portal);
+  const delivery = wantedDelivery();
+  const task = wantedTask();
+  if (delivery) entry.searchParams.set('delivery', delivery);
+  else if (task) entry.searchParams.set('task', task);
   return entry;
 };
-el('company').href = linkedEntry ? employeeEntry().href : portal + '/login?' + new URLSearchParams({return_to: employeeEntry().href});
+el('company').href = employeeEntry().href;
 el('company').hidden = stageMode && !linkedEntry;
 el('legacy').hidden = !linkedEntry;
 el('otherTools').hidden = !linkedEntry;
@@ -25,7 +27,10 @@ el('stageLogin').hidden = !stageMode;
 el('demo').hidden = document.body.dataset.workspaceMode !== 'demo';
 
 async function web(path, options) {
-  const reply = await fetch('./api/scr/' + path, options);
+  const reply = await fetch('./api/scr/' + path, stageMode ? options : {...options, redirect: 'manual'});
+  if (reply.type === 'opaqueredirect') {
+    throw Object.assign(new Error('请使用企业微信重新登录'), {status: 401});
+  }
   if (reply.status === 204) return null;
   const data = await reply.json().catch(() => ({}));
   if (!reply.ok) throw Object.assign(new Error(typeof data.detail === 'string' ? data.detail : '操作未完成，请重试'), {status: reply.status});
@@ -422,7 +427,7 @@ if (stageMode) {
   };
 }
 el('logout').onclick = async () => {
-  if (!stageMode) { location.assign(portal + '/iam/web/logout'); return; }
+  if (!stageMode) { location.assign(portal + '/logout'); return; }
   try {
     await web('logout', post({}));
     rows = [];
