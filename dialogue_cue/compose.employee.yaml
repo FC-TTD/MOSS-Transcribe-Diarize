@@ -31,7 +31,7 @@ services:
       CUE_DATA: /data
     volumes:
       - ./site:/cue:ro
-      - ./state:/state
+      - /opt/dialogue-cue-employee/state:/state
       - "/mnt/TTD/04_应用/dialogue-cue-preview/employee-workspace:/data"
       - /opt/dialogue-cue-employee/private:/run/scr:ro
     ports:
