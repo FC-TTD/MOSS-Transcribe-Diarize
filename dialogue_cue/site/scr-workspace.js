@@ -46,6 +46,7 @@ const mountedTask = item => item.parent_id || (item.unit_kind ? 'direct' : item.
 const rates = [['24000/1001', '23.976'], ['24', '24'], ['25', '25'], ['30000/1001', '29.97'], ['30', '30']];
 let rows = [], project = null, selected = null, batch = false, busy = false;
 let imports = [];
+const importRuns = new Map();
 
 function itemButton(name, active, action) {
   const button = document.createElement('button');
@@ -95,6 +96,11 @@ function draw() {
   const entries = tasks.filter(item => !filter || matches(item) || (root && matches(root)));
   el('tasks').replaceChildren(...(entries.length ? entries.map(item => itemButton(taskName(item), !batch && item.id === selected, () => choose(item.id, project))) : [empty('暂无获授权的任务')]));
   const task = lookup(selected);
+  const importing = [...importRuns.values()].some(run => run.pending);
+  el('open').target = importing ? '_blank' : '_self';
+  for (const run of importRuns.values()) {
+    if (run.link) run.link.target = el('open').target;
+  }
   const destinations = tasks.filter(writable);
   el('batch').hidden = !project || (!destinations.length && root?.role !== 'owner') || batch;
   el('batch').disabled = busy;
@@ -111,11 +117,9 @@ function draw() {
     el('open').textContent = task.role === 'reader' ? '查看台本' : '开始审校';
   }
   el('mediaEntry').hidden=batch||!isTask(task)||!writable(task);
-  el('import').hidden=!batch&&!el('taskImportDialog').open;
-  el('files').multiple = batch;
-  el('cancelBatch').hidden = !batch;
-  el('submitImport').textContent = batch ? '确认批量导入' : '导入并打开';
-  el('importHelp').textContent = batch ? '文件名中的 01、02 对应第一本、第二本。请在导入前核对每份素材所属的任务。' : '沿用已有任务的录音帧率。空白任务默认 25 fps、01:00:00:00，可手动调整。';
+  el('mediaEntry').disabled = importRuns.get(task?.id)?.pending || false;
+  el('import').hidden = !batch;
+  el('importHelp').textContent = '文件名中的 01、02 对应第一本、第二本。请在导入前核对每份素材所属的任务。';
   if (!batch && submitted != null && !task.ready) el('scopeStatus').textContent = '已有中央交接记录，原审校稿恢复后可继续编辑。';
 }
 
@@ -163,7 +167,7 @@ async function previewImport(item) {
   item.previewError.textContent = '';
   item.retryPreview.hidden = true;
   if(item.mediaFirst&&!item.media.files.length){
-    item.preview.replaceChildren();item.previewStatus.parentElement.hidden=true;item.previewStatus.textContent='媒体已就绪';item.valid=true;
+    item.previewStatus.textContent='媒体已就绪';item.valid=true;
     if(!item.analysisTouched)item.analysis.checked=true;
     updateImportButton();return;
   }
@@ -171,31 +175,17 @@ async function previewImport(item) {
   for (const [key, value] of Object.entries({
     script: item.mediaFirst?item.media.files[0]:item.file, mode: item.mode.value, rate: item.rate.value, origin: item.start.value
   })) form.append(key, value);
-  item.previewStatus.parentElement.hidden = true;
+  item.previewStatus.textContent = '';
   item.previewError.textContent = '正在检查台本…';
-  item.preview.replaceChildren();
   item.valid = false;
   updateImportButton();
   try {
     const result = await web('import-preview', {method:'POST', body:form});
     if (item.sequence !== sequence) return;
-    const kinds = {timed:'有时间码台本', mixed:'混排台本', untimed:'无时间码剧本'};
-    item.previewStatus.textContent = kinds[result.kind] + ' · ' + result.total + ' 条对白';
+    item.previewStatus.textContent = '台本已就绪 · ' + result.total + ' 条对白';
     if (!item.analysisTouched) item.analysis.checked = item.scenario.value === 'foreign' || result.kind !== 'timed';
-    for (const row of result.rows) {
-      const entry = document.createElement('li');
-      const context = document.createElement('strong');
-      context.textContent = [row.scene, row.role, [row.source_in,row.source_out].filter(Boolean).join(' – ')].filter(Boolean).join(' · ');
-      const spoken = document.createElement('span');
-      spoken.textContent = row.text || '待补台词';
-      const issue = document.createElement('small');
-      issue.textContent = row.issue;
-      entry.append(context, spoken, issue);
-      item.preview.append(entry);
-    }
     item.valid = true;
     item.previewError.textContent = '';
-    item.previewStatus.parentElement.hidden = false;
   } catch (error) {
     if (item.sequence === sequence) {
       item.previewError.textContent = importError(error, true);
@@ -223,7 +213,7 @@ function renderFiles() {
     const box = document.createElement('fieldset');
     box.className = 'file-settings';
     const name = document.createElement('legend');
-    name.textContent = batch?file.name:'素材设置';
+    name.textContent = file.name;
     const grid = document.createElement('div');
     grid.className = 'settings-grid';
     const rate = document.createElement('select');
@@ -256,19 +246,18 @@ function renderFiles() {
     override.type = 'checkbox';
     const overrideField = field('手动指定帧率和起点', override, 'checkbox');
     overrideField.hidden = true;
-    if (batch) {
-      target.add(option('选择任务', ''));
-      tasks.filter(writable).forEach(task => target.add(option(taskName(task), task.id)));
-      if (root?.role === 'owner') target.add(option('新建任务 · ' + taskNameForFile, 'new'));
-      if (episode) {
-        const matches = tasks.filter(task => writable(task) && episodeNumber(task.name) === episode);
-        if (matches.length === 1) target.value = matches[0].id;
-        else if (!matches.length && root?.role === 'owner') target.value = 'new';
-      }
-      target.required = true;
-      grid.append(field('导入目标', target, 'destination'));
-    } else target.add(option('', selected));
-    defaults(rate, start, lookup(target.value), batch && episode > 0 && episode <= 23 ? episode - 1 : index);
+    target.add(option('选择任务', ''));
+    tasks.filter(writable).forEach(task => target.add(option(taskName(task), task.id)));
+    if (root?.role === 'owner') target.add(option('新建任务 · ' + taskNameForFile, 'new'));
+    if (episode) {
+      const matches = tasks.filter(task => writable(task) && episodeNumber(task.name) === episode);
+      if (matches.length === 1) target.value = matches[0].id;
+      else if (!matches.length && root?.role === 'owner') target.value = 'new';
+    }
+    target.required = true;
+    grid.append(field('导入目标', target, 'destination'));
+    const reelIndex = episode > 0 && episode <= 23 ? episode - 1 : index;
+    defaults(rate, start, lookup(target.value), reelIndex);
     const rateField = field('帧率', rate);
     const startField = field('起始时间码', start);
     const modeField = field('对本方式', mode, 'destination');
@@ -279,12 +268,7 @@ function renderFiles() {
     grid.append(field('项目类型', scenario, 'destination'), field(mediaFirst?'配套台本（可选）':'原片视频或原声音频（可选）', media, 'destination'),
       modeField, analysisField, overrideField, rateField, startField);
     const result = document.createElement('output');
-    const details = document.createElement('details');
-    const previewStatus = document.createElement('summary');
-    const preview = document.createElement('ol');
-    preview.className = 'import-preview';
-    details.open = !batch&&!mediaFirst;
-    details.append(previewStatus, preview);
+    const previewStatus = document.createElement('output');
     const feedback = document.createElement('div');
     feedback.className = 'import-feedback';
     const previewError = document.createElement('p');
@@ -294,8 +278,8 @@ function renderFiles() {
     retryPreview.textContent = '重试台本预检';
     retryPreview.hidden = true;
     feedback.append(previewError, retryPreview);
-    box.append(name, grid, details, feedback, result);
-    const item = {file, taskNameForFile, scenario, mediaFirst, box, target, rate, start, mode, media, analysis, override, previewStatus, preview,
+    box.append(name, grid, previewStatus, feedback, result);
+    const item = {file, taskNameForFile, scenario, mediaFirst, box, target, rate, start, mode, media, analysis, previewStatus,
       previewError, retryPreview, result, sequence:0, valid:false, done:false, analysisTouched:false};
     retryPreview.onclick = () => previewImport(item);
     function updateMedia(resetMode = false) {
@@ -328,7 +312,7 @@ function renderFiles() {
     };
     analysis.onchange = () => { item.analysisTouched = true; };
     target.onchange = () => {
-      defaults(rate, start, lookup(target.value), batch && episode > 0 && episode <= 23 ? episode - 1 : index);
+      defaults(rate, start, lookup(target.value), reelIndex);
       updateMedia();
       previewImport(item);
     };
@@ -350,22 +334,6 @@ function setBusy(value) {
   for (const item of imports) item.box.disabled = value || item.done;
   updateImportButton();
 }
-const taskImportDialog=el('taskImportDialog');
-el('mediaEntry').onclick=()=>{
-  const task=lookup(selected);
-  if(writable(task)&&isTask(task)){
-    el('taskImportFields').append(el('import'),el('scopeStatus'));
-    el('import').hidden=false;
-    taskImportDialog.showModal();
-  }
-};
-el('closeTaskImport').onclick=()=>{if(!busy)taskImportDialog.close();};
-taskImportDialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-taskImportDialog.addEventListener('close',()=>{
-  el('importHome').append(el('import'));
-  el('importHome').after(el('scopeStatus'));
-  clearImport();draw();
-});
 el('files').onchange = renderFiles;
 el('batch').onclick = () => { batch = true; clearImport(); draw(); };
 el('cancelBatch').onclick = () => { batch = false; clearImport(); draw(); };
@@ -402,7 +370,6 @@ el('import').onsubmit = async event => {
         }
         const result = await web('projects/' + (target === 'new' ? project : target) + '/import', {method: 'POST', body: form});
         item.done = true;
-        if (!batch) { location.assign(editorLink(result.job)); return; }
         item.result.textContent = '已导入 ';
         const link = document.createElement('a');
         link.textContent = '打开台本';
@@ -411,9 +378,327 @@ el('import').onsubmit = async event => {
       } catch (error) { item.result.textContent = importError(error, false); }
     }
     el('scopeStatus').textContent = '已导入 ' + imports.filter(item => item.done).length + ' / ' + imports.length + ' 份。';
-    if (batch) await load({keepImport: true});
+    await load({keepImport: true});
   } finally { setBusy(false); }
 };
+
+const singleDialog = el('taskImportDialog');
+const singleSlots = ['importScript', 'importVideo', 'importAudio'];
+let singleTask, previewSequence = 0, analysisTouched = false, semanticDefault = false;
+let previewRequest;
+rates.forEach(([value, label]) => el('singleRate').add(option(label + ' fps', value)));
+const pickedFiles = () => singleSlots.map(id => el(id).files[0]);
+
+function openSingleImport(task, previous) {
+  singleTask = task;
+  el('singleImport').reset();
+  analysisTouched = false;
+  semanticDefault = false;
+  defaults(el('singleRate'), el('singleStart'), task, 0);
+  if (previous) {
+    previous.files.forEach((file, index) => {
+      if (!file) return;
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      el(singleSlots[index]).files = transfer.files;
+    });
+    for (const [id, value] of Object.entries(previous.settings)) {
+      if (typeof value === 'boolean') el(id).checked = value;
+      else el(id).value = value;
+    }
+    analysisTouched = true;
+    semanticDefault = previous.settings.importScenario === 'foreign' && !!previous.files[0] &&
+      previous.files.slice(1).some(Boolean);
+  }
+  void updateSingleImport();
+  singleDialog.showModal();
+}
+el('mediaEntry').onclick = () => {
+  const task = lookup(selected);
+  if (writable(task) && isTask(task)) openSingleImport(task, importRuns.get(task.id)?.retry);
+};
+el('closeTaskImport').onclick = () => singleDialog.close();
+singleDialog.addEventListener('close', () => {
+  if (singleDialog.open) return;
+  previewSequence++;
+  previewRequest?.abort();
+});
+
+for (const button of el('importMaterials').querySelectorAll('[data-pick]')) {
+  button.onclick = () => el(button.dataset.pick).click();
+}
+for (const id of singleSlots) {
+  el(id).onchange = () => {
+    if (id !== 'importScript' && el(id).files.length) el(id === 'importVideo' ? 'importAudio' : 'importVideo').value = '';
+    void updateSingleImport();
+  };
+}
+for (const id of ['importScenario','singleMode','singleOverride','singleRate','singleStart','singleAnalysis']) {
+  el(id).onchange = () => {
+    if (id === 'singleAnalysis') { analysisTouched = true; return; }
+    if (id === 'importScenario') analysisTouched = false;
+    if (id === 'singleRate' && el(id).value !== '30000/1001') el('singleStart').value = el('singleStart').value.replace(';', ':');
+    void updateSingleImport();
+  };
+}
+el('singleRetry').onclick = () => void updateSingleImport();
+
+async function updateSingleImport() {
+  const sequence = ++previewSequence;
+  previewRequest?.abort();
+  const files = pickedFiles();
+  const [script, video, audio] = files;
+  const hasMedia = !!(video || audio);
+  const scenario = el('importScenario').value;
+  const foreign = scenario === 'foreign';
+  el('importMaterials').disabled = !scenario;
+  singleSlots.forEach((id, index) => {
+    const label = el(id + 'Name');
+    label.textContent = files[index]?.name || '未选择';
+    label.title = files[index]?.name || '';
+  });
+  const align = !!script && hasMedia;
+  if (!align || semanticDefault !== (align && foreign)) el('singleMode').value = align && foreign ? 'untimed' : 'auto';
+  semanticDefault = align && foreign;
+  el('singleMode').options[1].textContent = foreign ? '按原声语义对本' : '按对白重新定位';
+  const retime = el('singleMode').value === 'untimed';
+  el('singleSettings').hidden = !scenario || (!script && !hasMedia);
+  el('singleModeField').hidden = el('singleModeHint').hidden = !align;
+  el('singleModeHint').textContent = retime
+    ? (foreign ? 'MOSS 转写原声，按语义匹配台本原句，时间由导演核对。' : '识别原声对白，用实际对白的时间辅助定位。')
+    : '沿用台本已有时间码。';
+  const showAnalysis = hasMedia && !(align && (foreign || retime));
+  el('singleAnalysis').disabled = el('singleAnalysisField').hidden = !showAnalysis;
+  const inherited = !!singleTask?.time_base;
+  el('singleOverrideField').hidden = !hasMedia || inherited;
+  const useTimeBase = !hasMedia || inherited || el('singleOverride').checked;
+  el('singleRate').disabled = el('singleStart').disabled = el('singleRateField').hidden = el('singleStartField').hidden = !useTimeBase;
+  el('singleRetry').hidden = true;
+  el('singleSubmit').disabled = true;
+  const feedback = el('singleFeedback');
+  feedback.textContent = '';
+  if (!scenario || (!script && !hasMedia)) return;
+  if (!script) {
+    if (!analysisTouched) el('singleAnalysis').checked = true;
+    feedback.textContent = '素材可导入';
+    el('singleSubmit').disabled = false;
+    return;
+  }
+  const form = new FormData();
+  form.append('script', script);
+  form.append('mode', el('singleMode').value);
+  form.append('rate', el('singleRate').value);
+  form.append('origin', el('singleStart').value);
+  feedback.textContent = '正在检查台本…';
+  previewRequest = new AbortController();
+  try {
+    const result = await web('import-preview', {method:'POST', body:form, signal:previewRequest.signal});
+    if (sequence !== previewSequence) return;
+    if (!analysisTouched) el('singleAnalysis').checked = foreign || result.kind !== 'timed';
+    feedback.textContent = '台本已就绪 · ' + result.total + ' 条对白';
+    el('singleSubmit').disabled = false;
+  } catch (error) {
+    if (sequence !== previewSequence) return;
+    feedback.textContent = importError(error, true);
+    el('singleRetry').hidden = false;
+  }
+}
+
+function paintImport(run, message, action, callback) {
+  if (run.message.textContent !== message) run.message.textContent = message;
+  if (action !== undefined) {
+    run.button.hidden = !action;
+    run.button.textContent = action;
+    run.button.onclick = callback;
+  }
+}
+
+function uploadSingleImport(run, form) {
+  return new Promise((resolve, reject) => {
+    const xhr = run.xhr = new XMLHttpRequest();
+    xhr.open('POST', './api/scr/projects/' + run.task.id + '/import');
+    xhr.responseType = 'json';
+    let last = -5;
+    xhr.upload.onprogress = event => {
+      if (!event.lengthComputable || run.cancelling) return;
+      const percent = Math.min(99, Math.floor(100 * event.loaded / event.total));
+      if (percent >= last + 5) {
+        last = percent;
+        paintImport(run, '正在上传素材 · ' + percent + '%');
+      }
+    };
+    xhr.upload.onload = () => { if (!run.cancelling) paintImport(run, '上传完成，正在整理素材…'); };
+    xhr.onload = () => {
+      if (xhr.status === 201 && xhr.response?.job) resolve(xhr.response);
+      else reject(Object.assign(new Error(xhr.response?.detail || '操作未完成，请重试'), {
+        status: xhr.status === 200 ? 401 : xhr.status
+      }));
+    };
+    xhr.onerror = xhr.onabort = () => reject(new Error('素材传输中断'));
+    xhr.send(form);
+  });
+}
+
+function finishSingleImport(run, message, result) {
+  if (!run.pending) return;
+  run.pending = false;
+  run.xhr = null;
+  if (!result) {
+    draw();
+    paintImport(run, message, '重新导入', () => {
+      choose(run.task.id, mountedTask(run.task));
+      if (writable(lookup(run.task.id))) openSingleImport(lookup(run.task.id), run.retry);
+    });
+    return;
+  }
+  run.retry = null;
+  paintImport(run, '素材已导入', '');
+  const link = run.link = document.createElement('a');
+  link.href = editorLink(result.job);
+  link.textContent = '打开台本';
+  link.className = 'primary';
+  run.element.append(link);
+  draw();
+  if (run.autoOpen && link.target !== '_blank' && selected === run.task.id && !singleDialog.open) location.assign(link.href);
+  else void load({keepImport:true});
+  if (run.analysis) void watchImportedAnalysis(run, result.job);
+}
+
+async function watchImportedAnalysis(run, job) {
+  const labels = {queued:'等待识别原声', transcribing:'正在识别原声',
+    failed:'原声识别失败，可打开台本重试', ready:'原声已识别'};
+  paintImport(run, '素材已导入 · 等待识别原声');
+  while (run.element.isConnected && !el('workspace').hidden) {
+    try {
+      const response = await fetch('./api/jobs/' + encodeURIComponent(job) + '/dialogue-analysis', {redirect:'manual'});
+      if (!response.ok) break;
+      const {scr_analysis:state, scr_analysis_message:message} = await response.json();
+      paintImport(run, labels[state] ? '素材已导入 · ' + labels[state] : '素材已导入');
+      if (state === 'failed' && message) run.message.title = message;
+      if (state !== 'queued' && state !== 'transcribing') return;
+    } catch { break; }
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+  paintImport(run, '素材已导入 · 打开台本查看识别进度');
+}
+
+async function cancelSingleImport(run) {
+  if (!run.pending || run.cancelling) return;
+  run.cancelling = true;
+  paintImport(run, '正在确认取消…', '');
+  // The operation creation request may still be in flight.
+  if (!run.path) return;
+  await sendImportCancellation(run);
+}
+
+async function sendImportCancellation(run) {
+  try {
+    const state = await web(run.path + '/cancel', {method:'POST'});
+    if (state.state === 'cancelled') {
+      const xhr = run.xhr;
+      finishSingleImport(run, '导入已取消');
+      xhr?.abort();
+    } else if (state.state === 'ready') {
+      finishSingleImport(run, '', state.result);
+    } else if (state.state === 'failed') {
+      finishSingleImport(run, state.detail || '导入失败，请重试');
+    } else {
+      paintImport(run, '正在保存素材…', '');
+    }
+  } catch (error) {
+    if (!run.pending) return;
+    run.cancelling = false;
+    paintImport(run, '取消尚未确认 · ' + importError(error, false), '取消导入', () => void cancelSingleImport(run));
+  }
+}
+
+async function runSingleImport(run, form) {
+  try {
+    const path = 'projects/' + run.task.id + '/imports';
+    const ticket = await web(path, {method:'POST'});
+    run.path = path + '/' + ticket.run;
+    if (run.cancelling) {
+      await sendImportCancellation(run);
+      if (run.pending) finishSingleImport(run, '导入未开始');
+      return;
+    }
+    form.append('run', ticket.run);
+    paintImport(run, '正在上传素材…');
+    const result = await uploadSingleImport(run, form);
+    finishSingleImport(run, '', result);
+  } catch (error) {
+    if (!run.pending) return;
+    if (run.path) {
+      try {
+        // A lost upload response can race the state change after saving.
+        let state = await web(run.path);
+        while (run.pending && ['preparing','committing'].includes(state.state)) {
+          if (!run.cancelling) paintImport(run, '正在整理素材…');
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          if (!run.pending) return;
+          state = await web(run.path);
+        }
+        if (state.state === 'ready') { finishSingleImport(run, '', state.result); return; }
+        if (state.state === 'cancelled') { finishSingleImport(run, '导入已取消'); return; }
+        if (state.state === 'failed') { finishSingleImport(run, state.detail || importError(error, false)); return; }
+        if (state.state === 'uploading') {
+          state = await web(run.path + '/cancel', {method:'POST'});
+          if (state.state === 'ready') { finishSingleImport(run, '', state.result); return; }
+          if (state.state !== 'cancelled') { finishSingleImport(run, '导入状态待确认，请刷新任务'); return; }
+        }
+      } catch {
+        finishSingleImport(run, '导入状态待确认，请刷新任务');
+        return;
+      }
+    }
+    finishSingleImport(run, run.cancelling ? '导入未开始' : importError(error, false));
+  }
+}
+
+el('singleImport').onsubmit = event => {
+  event.preventDefault();
+  if (el('singleSubmit').disabled || !singleTask || importRuns.get(singleTask.id)?.pending) return;
+  const files = pickedFiles();
+  const [script, video, audio] = files;
+  const form = new FormData();
+  if (script) form.append('script', script);
+  if (video || audio) form.append('media', video || audio);
+  form.append('scenario', el('importScenario').value);
+  form.append('mode', el('singleMode').value);
+  form.append('rate', el('singleRate').disabled ? '' : el('singleRate').value);
+  form.append('origin', el('singleStart').disabled ? '' : el('singleStart').value);
+  const analysis = !!(video || audio) && (el('importScenario').value === 'foreign' && !!script ||
+    el('singleMode').value === 'untimed' || (!el('singleAnalysis').disabled && el('singleAnalysis').checked));
+  form.append('analysis', String(analysis));
+  const settings = Object.fromEntries(['importScenario','singleMode','singleRate','singleStart','singleOverride','singleAnalysis']
+    .map(id => [id, el(id).type === 'checkbox' ? el(id).checked : el(id).value]));
+  const element = document.createElement('article');
+  element.className = 'import-run';
+  const notice = document.createElement('div');
+  const title = document.createElement('strong');
+  title.textContent = singleTask.name;
+  const message = document.createElement('p');
+  message.setAttribute('role','status');
+  const button = document.createElement('button');
+  button.type = 'button';
+  notice.append(title, message);
+  element.append(notice, button);
+  const run = {task:singleTask, element, message, button, analysis, pending:true, autoOpen:true, retry:{files,settings}};
+  const previous = importRuns.get(run.task.id);
+  if (previous) previous.element.replaceWith(element);
+  else el('importRuns').prepend(element);
+  importRuns.set(run.task.id, run);
+  paintImport(run, '正在准备上传…', '取消导入', () => void cancelSingleImport(run));
+  el('importRuns').hidden = false;
+  singleDialog.close();
+  draw();
+  void runSingleImport(run, form);
+};
+for (const event of ['pointerdown','keydown']) {
+  el('workspace').addEventListener(event, () => {
+    for (const run of importRuns.values()) run.autoOpen = false;
+  }, {capture:true});
+}
 
 async function load({keepImport = false} = {}) {
   try {

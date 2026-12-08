@@ -29,19 +29,39 @@ select{font:inherit;min-width:0;padding:8px 10px;border:1px solid var(--line);bo
 @media(max-width:360px){.settings-grid{grid-template-columns:1fr}}
 
 .settings-grid .checkbox{display:flex;align-items:center;gap:7px;grid-column:1/-1}
-.file-settings details{margin-top:10px}
-.file-settings summary{cursor:pointer;color:var(--accent);font-weight:600}
-#taskImportDialog{--ink:#e4eae6;--muted:#afc1b7;--line:#485950;--white:#252e29;--accent:#a4d9c2}
-#taskImportDialog :is(input,select){background:#202a24}
-#taskImportDialog .primary{color:#172820}
 .import-hint{font-size:13px;color:var(--muted)}
 .import-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;color:var(--ink)}
 .import-feedback:has(p:empty){display:none}
-.import-preview{max-height:260px;overflow:auto;margin:8px 0;padding:0;list-style:none}
-.import-preview li{padding:8px 4px;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.import-preview li>*{display:block;white-space:pre-wrap}
-.import-preview small{font-size:13px;color:var(--muted)}
-.import-preview small:empty{display:none}
+#taskImportDialog{width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:clamp(12px,3vw,22px);border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);overflow:auto}
+#taskImportDialog::backdrop{background:#07100b99}
+#taskImportTitle{font-size:18px;margin:0}
+#singleImport{margin-top:14px;gap:14px}
+.import-mode{grid-template-columns:minmax(84px,auto) minmax(0,1fr);align-items:center;gap:10px;font-weight:650}
+.import-materials{min-width:0;margin:0;padding:0 10px 8px;border:1px solid var(--line);border-radius:8px}
+.import-materials legend{font-weight:650;padding:0 5px}
+.material-row{display:grid;grid-template-columns:minmax(68px,auto) minmax(0,1fr) auto;align-items:center;gap:8px;min-height:49px;border-bottom:1px solid var(--line)}
+.material-row label{font-size:14px;font-weight:600}
+.material-row input{display:none}
+.material-name{min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.material-row button{padding:5px 9px;white-space:nowrap;font-size:13px}
+.import-materials .import-hint{margin:7px 0 0}
+.import-dialog-footer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.import-dialog-footer>button{white-space:nowrap}
+.single-import-feedback{min-width:0;overflow-wrap:anywhere;font-size:13px}
+.single-import-feedback button{padding:4px 7px;margin-top:4px}
+#importRuns{display:grid;gap:6px;margin-top:12px}
+.import-run{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:var(--white);font-size:14px}
+.import-run strong{min-width:0;overflow-wrap:anywhere}
+.import-run button,.import-run a{white-space:nowrap;font-size:13px;padding:6px 8px}
+.import-run p{display:inline;color:var(--muted);margin-inline-start:8px}
+@media(max-width:420px){
+  .material-row{grid-template-columns:70px minmax(0,1fr) auto;gap:5px}
+  .material-row button{padding:5px 6px}
+  .import-dialog-footer{grid-template-columns:1fr auto auto}
+  .single-import-feedback{grid-column:1/-1}
+  .single-import-feedback:has(p:empty){display:none}
+  #closeTaskImport{grid-column:2}
+}
 @media(prefers-color-scheme:dark){
  :root{color-scheme:dark;--ink:#e4eae6;--muted:#afc1b7;--line:#485950;--bg:#1b2420;--white:#252e29;--accent:#a4d9c2;--selection:#344d41;--header-bg:#2e4338}
  input,select{background:#202a24}

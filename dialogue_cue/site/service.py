@@ -56,6 +56,8 @@ app = FastAPI(docs_url=None,redoc_url=None)
 pool = ThreadPoolExecutor(max_workers=2)
 lock = RLock()
 active_review_workers = set()
+scr_import_lock = RLock()
+scr_import_runs = {}
 
 
 @app.middleware('http')
@@ -143,10 +145,30 @@ def save(d):
     temp.replace(path)
 
 
-def probe(path, override, origin, *, require_audio=True):
-    p = subprocess.run(['ffprobe','-protocol_whitelist','file','-format_whitelist','mov,matroska,webm,avi,wav,mp3,flac,aac,mpeg,mpegts,ogg','-v','error','-show_streams','-show_format','-of','json',str(path)],
-                       capture_output=True,timeout=60,check=True)
-    meta=json.loads(p.stdout)
+def probe(path, override, origin, *, require_audio=True, checkpoint=None):
+    command = ['ffprobe','-protocol_whitelist','file','-format_whitelist','mov,matroska,webm,avi,wav,mp3,flac,aac,mpeg,mpegts,ogg','-v','error','-show_streams','-show_format','-of','json',str(path)]
+    if checkpoint is None:
+        stdout = subprocess.run(command, capture_output=True, timeout=60, check=True).stdout
+    else:
+        deadline = time.monotonic()+60
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            try:
+                while True:
+                    checkpoint()
+                    remaining = deadline-time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command,60)
+                    try:
+                        stdout, _ = process.communicate(timeout=min(.25, remaining))
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                if process.returncode:
+                    raise subprocess.CalledProcessError(process.returncode,command)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    meta=json.loads(stdout)
     streams=meta['streams']
     if require_audio and not any(s['codec_type']=='audio' for s in streams):
         raise ValueError('素材没有音轨')
@@ -2222,7 +2244,7 @@ def merge_cast_workbook(key:str,request:Request,workbook:UploadFile=File(...)):
         return {'state':updated,'conflicts':conflicts}
 
 
-def scr_media(source, staging, rate, origin, analysis):
+def scr_media(source, staging, rate, origin, analysis, checkpoint=None):
     suffix = Path(source.filename or '').suffix.lower()
     if suffix not in ('.mp4','.m4v','.mov','.webm','.mkv','.avi','.wav','.mp3','.m4a','.flac','.aac','.ogg'):
         raise HTTPException(422, '请选择音频或视频文件')
@@ -2232,12 +2254,14 @@ def scr_media(source, staging, rate, origin, analysis):
     try:
         with path.open('wb') as out:
             while chunk := source.file.read(1024*1024):
+                if checkpoint:
+                    checkpoint()
                 size += len(chunk)
                 if size > 4 * 1024**3:
                     raise ValueError('单卷画面请控制在 4 GiB 以内')
                 digest.update(chunk)
                 out.write(chunk)
-        return path, digest.hexdigest(), probe(path, rate, origin, require_audio=analysis)
+        return path, digest.hexdigest(), probe(path, rate, origin, require_audio=analysis, checkpoint=checkpoint)
     except (ValueError, OSError, subprocess.SubprocessError, ZeroDivisionError) as exc:
         raise HTTPException(422,str(exc) if isinstance(exc,ValueError) else '无法读取视频帧率、起始时间码或时长')
 
@@ -2255,22 +2279,110 @@ def scr_attach_media(draft, media, digest, duration, analysis):
                  subtitle_settings={'timing':'tap'},scr_analysis='queued' if analysis else 'off')
 
 
-@app.post('/api/scr/projects/{project}/import', status_code=201)
-def scr_project_import(project: str, request: Request, script: UploadFile|None=File(None),
-                       rate: str=Form(''), origin: str=Form(''),
-                       task_name: str=Form(''), mode: str=Form('legacy'), scenario:str=Form('original'),
-                       media: UploadFile|None=File(None), analysis: bool=Form(False)):
+def scr_import_scope(project):
     if not scr_workspace.enabled():
         raise HTTPException(404)
     if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',project):
         raise HTTPException(404, '项目身份无效')
+    return '/v1/scr-workspace/projects/'+project
+
+
+@app.post('/api/scr/projects/{project}/imports', status_code=201)
+def begin_scr_import(project: str, request: Request):
+    current = scr_workspace.iam(request, scr_import_scope(project))
+    if current['role']=='reader':
+        raise HTTPException(403, '此账号不能在该项目中导入台本')
+    now = time.monotonic()
+    with scr_import_lock:
+        for token, run in list(scr_import_runs.items()):
+            timeout = 6 * 3600 if run['state']=='uploading' else 3600
+            if run['state'] not in ('preparing','committing') and now - run['updated'] > timeout:
+                del scr_import_runs[token]
+        token = uuid.uuid4().hex
+        scr_import_runs[token] = {'project':project, 'author':request.state.author, 'state':'uploading', 'updated':now}
+    return {'run':token}
+
+
+def get_scr_import(project, token, request):
+    scr_import_scope(project)
+    run = scr_import_runs.get(token)
+    if not run or (run['project'], run['author']) != (project, request.state.author):
+        raise HTTPException(404, '找不到本次导入，请刷新任务后重试')
+    return run
+
+
+def update_scr_import(run, state, **fields):
+    run.update(state=state, updated=time.monotonic(), **fields)
+
+
+def scr_import_view(run):
+    return {key:run[key] for key in ('state','result','detail') if key in run}
+
+
+@app.get('/api/scr/projects/{project}/imports/{token}')
+def read_scr_import(project: str, token: str, request: Request):
+    with scr_import_lock:
+        return scr_import_view(get_scr_import(project, token, request))
+
+
+@app.post('/api/scr/projects/{project}/imports/{token}/cancel')
+def cancel_scr_import(project: str, token: str, request: Request):
+    with scr_import_lock:
+        run = get_scr_import(project, token, request)
+        if run['state'] in ('uploading','preparing'):
+            update_scr_import(run, 'cancelled')
+        return scr_import_view(run)
+
+
+@app.post('/api/scr/projects/{project}/import', status_code=201)
+def scr_project_import(project: str, request: Request, script: UploadFile|None=File(None),
+                       rate: str=Form(''), origin: str=Form(''),
+                       task_name: str=Form(''), mode: str=Form('legacy'), scenario:str=Form('original'),
+                       media: UploadFile|None=File(None), analysis: bool=Form(False), run: str=Form('')):
+    path = scr_import_scope(project)
+    operation = None
+    if run:
+        with scr_import_lock:
+            operation = get_scr_import(project, run, request)
+            if operation['state']=='ready':
+                return operation['result']
+            if operation['state']!='uploading':
+                raise HTTPException(409, '本次导入已结束或正在处理，请查看任务状态')
+            update_scr_import(operation, 'preparing')
+
+    def checkpoint(*, commit=False):
+        if operation is not None:
+            with scr_import_lock:
+                if operation['state']=='cancelled':
+                    raise HTTPException(409, '已取消导入')
+                if commit:
+                    update_scr_import(operation, 'committing')
+
+    try:
+        result = prepare_scr_import(request, project, path, script, rate, origin, task_name,
+                                    mode, scenario, media, analysis, checkpoint)
+    except Exception as exc:
+        if operation is not None:
+            with scr_import_lock:
+                if operation['state']!='cancelled':
+                    detail = exc.detail if isinstance(exc,HTTPException) else '导入失败，请刷新任务后重试'
+                    update_scr_import(operation, 'failed', detail=detail)
+        raise
+    if operation is not None:
+        with scr_import_lock:
+            update_scr_import(operation, 'ready', result=result)
+    return result
+
+
+def prepare_scr_import(request, project, path, script, rate, origin, task_name, mode, scenario, media, analysis, checkpoint):
     if not script and not media:raise HTTPException(422,'请选择视频、音频或台本')
+    if scenario not in ('foreign','original'):raise HTTPException(422,'请选择项目类型')
     filename = (script or media).filename or ''
     data = script.file.read(32_000_001) if script else b''
-    path = '/v1/scr-workspace/projects/'+project
     current = scr_workspace.iam(request, path)
     if current['role']=='reader' or (task_name and current['role']!='owner'):
         raise HTTPException(403, '此账号不能在该项目中导入台本')
+    checkpoint()
     media_selected = bool(media and media.filename)
     staging = tempfile.TemporaryDirectory(prefix='.scr-import-',dir=ROOT) if media_selected else nullcontext()
     with staging as folder:
@@ -2278,18 +2390,19 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
         if media_selected:
             if mode=='legacy' and script:
                 raise HTTPException(422, '导入视频时请选择台本识别方式')
-            source, asset, (rate,origin,duration) = scr_media(media, Path(folder), rate, origin, analysis)
+            source, asset, (rate,origin,duration) = scr_media(media, Path(folder), rate, origin, analysis, checkpoint)
         elif analysis:
             raise HTTPException(422, '请先选择分析对白所用的视频')
+        checkpoint()
         if not script:
             draft=dict(kind='document',title=Path(filename).stem,revision=1,status='待校对',lines=[],rows=[],other_rows=[],intervals=[],groups=[],source_format='',segments=[],rate=rate,origin=origin,pace=220,open_frame=None,scr_director_confirmation=True,scr_media_only=True)
         else:
             draft = (prepare_document(filename,data,rate or '25',origin or '01:00:00:00','auto',220) if mode=='legacy'
                  else scr_document(filename,data,rate,origin,mode))
-        if scenario not in ('foreign','original'):raise HTTPException(422,'请选择项目类型')
         draft['scr_scenario']=scenario
         if source:
             scr_attach_media(draft,source,asset,duration,analysis)
+        checkpoint(commit=True)
         return store_scr_import(request, project, path, filename, data, task_name, draft, mode, source, asset, analysis)
 
 
