@@ -29,7 +29,7 @@ from xml.etree import ElementTree as ET
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from urllib.parse import urlsplit
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 import chapters
 import cue_notes
@@ -61,8 +61,16 @@ active_review_workers = set()
 @app.middleware('http')
 async def protect_browser_requests(request: Request, call_next):
     origin = request.headers.get('origin')
-    if request.method in ('POST','PATCH','PUT') and origin and urlsplit(origin).netloc != request.headers.get('host'):
-        return Response('请求来源不匹配', status_code=403)
+    if request.method in ('POST','PATCH','PUT') and origin:
+        browser_origin = urlsplit(origin)
+        host = request.headers.get('host')
+        scheme = browser_origin.scheme
+        if cue_access.employee_gateway_tls():
+            # Caddy preserves the browser authority in these headers on the mTLS hop.
+            host = request.headers.get('x-forwarded-host', host)
+            scheme = request.headers.get('x-forwarded-proto', 'https')
+        if browser_origin.netloc != host or browser_origin.scheme != scheme:
+            return JSONResponse({'detail':'请求来源与台本入口不匹配，请从工作台重新打开页面'}, status_code=403)
     response = await call_next(request)
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -370,12 +378,14 @@ def process_scr_media(key):
         if not draft['segments']:
             raise ValueError('没有识别到对白，请核对所选音轨')
         foreign=draft.get('scr_scenario')=='foreign'
+        use_original_time = draft.get('scr_source_mode') != 'untimed'
         if foreign:
             scr_reel.translate(draft['segments'],STATE/(key+'.translations'),ask,progress)
         for i,row in enumerate(draft['rows']):
-            source=row.get('source_values',{}).get('in','')
-            at=scr_import.source_frame(source,rate,drop,offset)
-            if at is not None and not 0<=at<draft['duration']*rate:continue
+            if use_original_time:
+                source=row.get('source_values',{}).get('in','')
+                at=scr_import.source_frame(source,rate,drop,offset)
+                if at is not None and not 0<=at<draft['duration']*rate:continue
             if row.get('role') in ('画面字幕','上屏字幕','片头字幕'):continue
             indices.append(i)
         originals = [draft['rows'][i].get('subtitle_text','') for i in indices]
@@ -390,7 +400,8 @@ def process_scr_media(key):
                 references=[]
                 for i in indices:
                     row=draft['rows'][i]
-                    start=scr_import.source_frame(row.get('source_values',{}).get('in'),rate,drop,offset)
+                    start = (scr_import.source_frame(row.get('source_values',{}).get('in'),rate,drop,offset)
+                             if use_original_time else None)
                     references.append(dict(role=row.get('role',''),seconds=None if start is None else float(start/rate)))
             candidates=align(originals,speech,rate,drop,offset,performance=True,call=match,references=references)
     except (ValueError, OSError, httpx.HTTPError, KeyError, TypeError, IndexError,subprocess.SubprocessError) as exc:
@@ -446,7 +457,10 @@ def process_scr_media(key):
                         row['ids']=timing['ids']
                     else:
                         row.update(timing)
-                    row.update(status=candidate['status'],reason=candidate['reason'])
+                    if use_original_time or candidate['status'] == 'review':
+                        row.update(status=candidate['status'],reason=candidate['reason'])
+                    else:
+                        row.update(status='review',reason='原声语义匹配，待导演核对')
                 elif row.get('in'):
                     if not row.get('ids'):row['ids']=timing['ids']
                 else:row.update(timing,status='review',reason='对白分析候选，待导演核对')
@@ -1890,6 +1904,8 @@ def scr_document(filename, data, rate, origin, mode, *, review=False):
                  origin=origin or '01:00:00:00', pace=220, open_frame=None, scr_director_confirmation=True)
     try:
         return scr_import.import_document(filename, data, draft, mode,review=review)
+    except BadZipFile:
+        raise HTTPException(422,'无法读取此台本，请在文档应用中打开并重新另存后再试')
     except (ValueError, OSError, subprocess.SubprocessError, IndexError, KeyError, ET.ParseError, UnicodeError) as exc:
         raise HTTPException(422,str(exc) if isinstance(exc,ValueError) else '无法读取台本，请核对文件格式')
 

@@ -31,6 +31,12 @@ select{font:inherit;min-width:0;padding:8px 10px;border:1px solid var(--line);bo
 .settings-grid .checkbox{display:flex;align-items:center;gap:7px;grid-column:1/-1}
 .file-settings details{margin-top:10px}
 .file-settings summary{cursor:pointer;color:var(--accent);font-weight:600}
+#taskImportDialog{--ink:#e4eae6;--muted:#afc1b7;--line:#485950;--white:#252e29;--accent:#a4d9c2}
+#taskImportDialog :is(input,select){background:#202a24}
+#taskImportDialog .primary{color:#172820}
+.import-hint{font-size:13px;color:var(--muted)}
+.import-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;color:var(--ink)}
+.import-feedback:has(p:empty){display:none}
 .import-preview{max-height:260px;overflow:auto;margin:8px 0;padding:0;list-style:none}
 .import-preview li{padding:8px 4px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .import-preview li>*{display:block;white-space:pre-wrap}

@@ -39,10 +39,16 @@ def clock(n, rate, drop):
 
 def ask(instructions, data):
     config = {}
-    for line in Path('/run/luna.env').read_text().splitlines():
+    try:
+        lines = Path('/run/luna.env').read_text().splitlines()
+    except FileNotFoundError:
+        raise ValueError('语义匹配服务尚未配置，可先人工对本。') from None
+    for line in lines:
         k, sep, v = line.partition('=')
         if sep:
             config[k.strip()] = v.strip().strip("\"'")
+    if not config.get('OPENAI_API_KEY'):
+        raise ValueError('语义匹配服务尚未配置，可先人工对本。')
     response = httpx.post(config.get('OPENAI_BASE_URL', 'http://aiproxy/v1').rstrip('/')+'/chat/completions',
         headers={'Authorization': 'Bearer '+config['OPENAI_API_KEY']}, timeout=180,
         json={'model':'gpt-6-luna','reasoning_effort':'low','temperature':0,'max_tokens':10000,

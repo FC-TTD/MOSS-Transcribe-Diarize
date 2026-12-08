@@ -10,15 +10,16 @@ from uuid import UUID
 from fastapi.responses import JSONResponse
 
 
+def employee_gateway_tls():
+    # The deployed employee listener requires a gateway client certificate at TLS.
+    return (os.environ.get('CUE_ACCESS_MODE') == 'employee-workspace'
+            and os.environ.get('CUE_INGRESS_CLIENT_TLS') == '1')
+
+
 def ingress_identity(headers):
     """The gateway overwrites both headers after it has authorized the application."""
     try:
-        # The deployed employee listener requires a gateway client certificate at TLS.
-        gateway_tls = (
-            os.environ.get('CUE_ACCESS_MODE') == 'employee-workspace'
-            and os.environ.get('CUE_INGRESS_CLIENT_TLS') == '1'
-        )
-        if not gateway_tls:
+        if not employee_gateway_tls():
             path = os.environ.get('CUE_INGRESS_SECRET_FILE')
             if not path:
                 return None

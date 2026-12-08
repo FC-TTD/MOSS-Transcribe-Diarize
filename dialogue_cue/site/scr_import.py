@@ -197,7 +197,8 @@ def preview(draft):
                          source_in=original['in'],source_out=original['out'],
                          issue='、'.join(label for label, missing in (
                              ('缺角色',not row['role']), ('缺台词',not row['corrected_text']),
-                             ('时间码待核对',not row.get('in') and (original['in'] or original['out']))) if missing)))
+                             ('时间码待核对',draft['scr_source_mode']!='untimed' and
+                              not row.get('in') and (original['in'] or original['out']))) if missing)))
     return dict(kind=draft['scr_source_type'],rows=rows,total=len(draft['rows']))
 
 

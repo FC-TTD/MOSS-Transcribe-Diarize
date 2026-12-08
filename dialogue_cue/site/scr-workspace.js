@@ -150,8 +150,18 @@ function defaults(rate, start, task, index) {
   const hour = String(index + 1).padStart(2, '0');
   start.value = hour + (base?.drop_frame ? ':00:00;00' : ':00:00:00');
 }
+function importError(error, preview) {
+  if (error.status === 401) return '登录已过期，请重新登录后再导入。';
+  if (error.status === 413) return preview ? '台本文件过大，请检查大小后重试。' : '素材文件过大，无法上传。';
+  if (!error.status) return '与台本审校的连接中断，请检查网络后重试。';
+  if (error.message !== '操作未完成，请重试') return error.message;
+  if (error.status === 403) return '当前入口或账号无法处理此请求，请从工作台重新打开。';
+  return (preview ? '台本预检失败' : '导入失败') + '（' + error.status + '），请重试。';
+}
 async function previewImport(item) {
   const sequence = ++item.sequence;
+  item.previewError.textContent = '';
+  item.retryPreview.hidden = true;
   if(item.mediaFirst&&!item.media.files.length){
     item.preview.replaceChildren();item.previewStatus.parentElement.hidden=true;item.previewStatus.textContent='媒体已就绪';item.valid=true;
     if(!item.analysisTouched)item.analysis.checked=true;
@@ -161,8 +171,8 @@ async function previewImport(item) {
   for (const [key, value] of Object.entries({
     script: item.mediaFirst?item.media.files[0]:item.file, mode: item.mode.value, rate: item.rate.value, origin: item.start.value
   })) form.append(key, value);
-  item.previewStatus.parentElement.hidden=false;
-  item.previewStatus.textContent = '正在识别台本…';
+  item.previewStatus.parentElement.hidden = true;
+  item.previewError.textContent = '正在检查台本…';
   item.preview.replaceChildren();
   item.valid = false;
   updateImportButton();
@@ -184,8 +194,13 @@ async function previewImport(item) {
       item.preview.append(entry);
     }
     item.valid = true;
+    item.previewError.textContent = '';
+    item.previewStatus.parentElement.hidden = false;
   } catch (error) {
-    if (item.sequence === sequence) item.previewStatus.textContent = error.message;
+    if (item.sequence === sequence) {
+      item.previewError.textContent = importError(error, true);
+      item.retryPreview.hidden = false;
+    }
   } finally {
     if (item.sequence === sequence) updateImportButton();
   }
@@ -228,9 +243,8 @@ function renderFiles() {
     scenario.value = inferScenario(file.name);
     let sceneChosen = false;
     const mode = document.createElement('select');
-    mode.add(option('沿用台本安排', 'auto'));
-    mode.add(option('按原台本时间对本', 'timed'));
-    mode.add(option('重新给台词排时间', 'untimed'));
+    mode.add(option('保留台本时间', 'auto'));
+    mode.add(option('按原声语义对本', 'untimed'));
     const media = document.createElement('input');
     media.type = 'file';
     media.accept = '.mp4,.m4v,.mov,.webm,.mkv,.avi,.wav,.mp3,.m4a,.flac,.aac,.ogg';
@@ -257,8 +271,13 @@ function renderFiles() {
     defaults(rate, start, lookup(target.value), batch && episode > 0 && episode <= 23 ? episode - 1 : index);
     const rateField = field('帧率', rate);
     const startField = field('起始时间码', start);
-    grid.append(field('项目类型', scenario, 'destination'), field(mediaFirst?'配套台本（可选）':'原片视频或原声音频（可选）', media, 'destination'), field('台本时间安排', mode, 'destination'),
-      field('启用对白识别', analysis, 'checkbox'), overrideField, rateField, startField);
+    const modeField = field('对本方式', mode, 'destination');
+    const modeHint = document.createElement('small');
+    modeHint.className = 'import-hint';
+    modeField.append(modeHint);
+    const analysisField = field('识别原声对白', analysis, 'checkbox');
+    grid.append(field('项目类型', scenario, 'destination'), field(mediaFirst?'配套台本（可选）':'原片视频或原声音频（可选）', media, 'destination'),
+      modeField, analysisField, overrideField, rateField, startField);
     const result = document.createElement('output');
     const details = document.createElement('details');
     const previewStatus = document.createElement('summary');
@@ -266,24 +285,45 @@ function renderFiles() {
     preview.className = 'import-preview';
     details.open = !batch&&!mediaFirst;
     details.append(previewStatus, preview);
-    box.append(name, grid, details, result);
+    const feedback = document.createElement('div');
+    feedback.className = 'import-feedback';
+    const previewError = document.createElement('p');
+    previewError.setAttribute('role', 'status');
+    const retryPreview = document.createElement('button');
+    retryPreview.type = 'button';
+    retryPreview.textContent = '重试台本预检';
+    retryPreview.hidden = true;
+    feedback.append(previewError, retryPreview);
+    box.append(name, grid, details, feedback, result);
     const item = {file, taskNameForFile, scenario, mediaFirst, box, target, rate, start, mode, media, analysis, override, previewStatus, preview,
-      result, sequence:0, valid:false, done:false, analysisTouched:false};
-    function updateMedia() {
+      previewError, retryPreview, result, sequence:0, valid:false, done:false, analysisTouched:false};
+    retryPreview.onclick = () => previewImport(item);
+    function updateMedia(resetMode = false) {
       const selectedMedia = mediaFirst || !!media.files.length;
+      const canAlign = selectedMedia && (!mediaFirst || !!media.files.length);
+      const foreign = scenario.value === 'foreign';
       const inheritedBase = !!lookup(target.value)?.time_base;
-      analysis.disabled = !selectedMedia;analysis.parentElement.hidden=!selectedMedia;mode.parentElement.hidden=mediaFirst&&!media.files.length;
+      modeField.hidden = !canAlign;
+      if (!canAlign || resetMode) mode.value = canAlign && foreign ? 'untimed' : 'auto';
+      mode.options[1].textContent = foreign ? '按原声语义对本' : '按对白重新定位';
+      modeHint.textContent = mode.value === 'untimed'
+        ? foreign
+          ? 'MOSS 转写原声后，按语义匹配台本原句，时间作为导演核对的建议。'
+          : '识别原声对白，用实际对白的时间辅助定位台词。'
+        : '沿用台本已有时间码。';
+      analysisField.hidden = !selectedMedia || (canAlign && (foreign || mode.value === 'untimed'));
+      analysis.disabled = analysisField.hidden;
       overrideField.hidden = !selectedMedia || inheritedBase;
       const useSettings = !selectedMedia || inheritedBase || override.checked;
       rateField.hidden = startField.hidden = !useSettings;
       rate.disabled = start.disabled = !useSettings;
     }
-    updateMedia();
-    scenario.onchange = () => { sceneChosen = true; previewImport(item); };
-    override.onchange = updateMedia;
+    updateMedia(true);
+    scenario.onchange = () => { sceneChosen = true; updateMedia(true); previewImport(item); };
+    override.onchange = () => updateMedia();
     media.onchange = () => {
       if (!sceneChosen) scenario.value = inferScenario(file.name + ' ' + (media.files[0]?.name || ''));
-      updateMedia();
+      updateMedia(true);
       previewImport(item);
     };
     analysis.onchange = () => { item.analysisTouched = true; };
@@ -296,7 +336,8 @@ function renderFiles() {
       if (rate.value !== '30000/1001') start.value = start.value.replace(';', ':');
       previewImport(item);
     };
-    start.onchange = mode.onchange = () => previewImport(item);
+    start.onchange = () => previewImport(item);
+    mode.onchange = () => { updateMedia(); previewImport(item); };
     return item;
   });
   el('fileSettings').replaceChildren(...imports.map(item => item.box));
@@ -332,6 +373,7 @@ el('import').onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
   const pending = imports.filter(item => !item.done);
+  if (!pending.length || pending.some(item => !item.valid)) return;
   const targets = pending.map(item => item.target.value === 'new' ? 'new:' + item.taskNameForFile.normalize('NFKC').toLowerCase() : item.target.value);
   if (targets.includes('') || new Set(targets).size !== targets.length) {
     el('scopeStatus').textContent = '请为每份文稿指定不同的任务。';
@@ -343,6 +385,7 @@ el('import').onsubmit = async event => {
     for (const item of pending) {
       const target = item.target.value;
       try {
+        item.result.textContent = '';
         const form = new FormData();
         const script=item.mediaFirst?item.media.files[0]:item.file,media=item.mediaFirst?item.file:item.media.files[0];
         if(script)form.append('script',script);
@@ -352,7 +395,7 @@ el('import').onsubmit = async event => {
         form.append('scenario', item.scenario.value);
         if (media) {
           form.append('media',media);
-          form.append('analysis', String(item.analysis.checked));
+          form.append('analysis', String(item.mode.value === 'untimed' || (!item.analysis.disabled && item.analysis.checked)));
         }
         if (target === 'new') {
           form.append('task_name', item.taskNameForFile);
@@ -365,7 +408,7 @@ el('import').onsubmit = async event => {
         link.textContent = '打开台本';
         link.href = editorLink(result.job);
         item.result.append(link);
-      } catch (error) { item.result.textContent = error.message; }
+      } catch (error) { item.result.textContent = importError(error, false); }
     }
     el('scopeStatus').textContent = '已导入 ' + imports.filter(item => item.done).length + ' / ' + imports.length + ' 份。';
     if (batch) await load({keepImport: true});
