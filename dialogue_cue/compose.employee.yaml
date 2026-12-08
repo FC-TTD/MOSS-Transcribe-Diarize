@@ -34,6 +34,12 @@ services:
       - /opt/dialogue-cue-employee/state:/state
       - "/mnt/TTD/04_应用/dialogue-cue-preview/employee-workspace:/data"
       - /opt/dialogue-cue-employee/private:/run/scr:ro
+      - type: bind
+        source: /opt/dialogue-cue-employee/private/luna.env
+        target: /run/luna.env
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "192.168.100.18:17988:8000"
     restart: unless-stopped
