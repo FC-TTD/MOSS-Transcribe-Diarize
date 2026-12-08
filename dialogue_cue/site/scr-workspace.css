@@ -50,10 +50,10 @@ select{font:inherit;min-width:0;padding:8px 10px;border:1px solid var(--line);bo
 .single-import-feedback{min-width:0;overflow-wrap:anywhere;font-size:13px}
 .single-import-feedback button{padding:4px 7px;margin-top:4px}
 #importRuns{display:grid;gap:6px;margin-top:12px}
-.import-run{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:var(--white);font-size:14px}
+.import-run{--import-status:#765400;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:var(--white);font-size:14px}
 .import-run strong{min-width:0;overflow-wrap:anywhere}
 .import-run button,.import-run a{white-space:nowrap;font-size:13px;padding:6px 8px}
-.import-run p{display:inline;color:var(--muted);margin-inline-start:8px}
+.import-run p{display:inline;color:var(--import-status);font-weight:650;margin-inline-start:8px}
 @media(max-width:420px){
   .material-row{grid-template-columns:70px minmax(0,1fr) auto;gap:5px}
   .material-row button{padding:5px 6px}
@@ -64,6 +64,7 @@ select{font:inherit;min-width:0;padding:8px 10px;border:1px solid var(--line);bo
 }
 @media(prefers-color-scheme:dark){
  :root{color-scheme:dark;--ink:#e4eae6;--muted:#afc1b7;--line:#485950;--bg:#1b2420;--white:#252e29;--accent:#a4d9c2;--selection:#344d41;--header-bg:#2e4338}
+ .import-run{--import-status:#f6d36d}
  input,select{background:#202a24}
  .primary{color:#172820}
 }
