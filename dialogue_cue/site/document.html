@@ -1811,7 +1811,8 @@ window.openSourceReviewDecision=(source,kind)=>{
  const playback=options.timing||(row.in&&row.out?row:null);
  const item={kind:timing?'时间偏移':mode==='locate'?'待定位':'改词',actual,source:cue.text,
   start:playback?.in,end:playback?.out,changes:[{actual:options.translation_diff,source:options.source_diff}]};
- const issue={f:item,part:!timing&&actual?0:undefined,
+ const hasDiff=options.translation_diff?.length||options.source_diff?.length;
+ const issue={f:item,part:mode==='words'&&hasDiff?0:undefined,
   label:timing||mode==='locate'?item.kind:CueTools.recognitionLabel(row.reason)||'未找到对应转写'};
  const state={scope:{director:editable&&mode!=='locate'},return:{},final:false};
  const message=document.createElement('p');message.setAttribute('role','status');

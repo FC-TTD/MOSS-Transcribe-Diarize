@@ -2,7 +2,8 @@
 import json
 import math
 import re
-from collections import Counter
+import unicodedata
+from collections import Counter, defaultdict
 from fractions import Fraction
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from script_context import SCREEN, analyse, clear_timed_matches, normalized, rec
 
 RATES = {Fraction(24), Fraction(25), Fraction(30), Fraction(24000, 1001), Fraction(30000, 1001)}
 CLOCK = re.compile(r'(\d{2}):(\d{2}):(\d{2})([:;])(\d{2})')
+DUBBING_TIME_TOLERANCE = 8
 
 
 def frame(address, rate, drop):
@@ -151,6 +153,45 @@ def dubbing_words(raw):
         return spoken
     # A whole parenthesised line can itself be spoken or indicate an audible laugh.
     return raw.translate(str.maketrans('', '', '()（）')).strip()
+
+
+def dubbing_text_key(text):
+    return ' '.join(unicodedata.normalize('NFKC', text).split())
+
+
+def exact_dubbing_matches(rows, lines, segments, references):
+    """Accept an uncertain single-segment link when the complete translation uniquely matches."""
+    script_keys = [dubbing_text_key(line) for line in lines]
+    script_times = defaultdict(list)
+    for key, reference in zip(script_keys, references):
+        script_times[key].append(reference['seconds'])
+    translation_times = defaultdict(list)
+    for segment in segments:
+        key = dubbing_text_key(segment.get('zh') or '')
+        if key:
+            translation_times[key].append(segment['start'])
+
+    matches = set()
+    for row in rows:
+        ids = row['ids']
+        if row.get('fit') != 'uncertain' or len(ids) != 1 or tuple(ids) != row.get('semantic_ids'):
+            continue
+        line = row['line']
+        segment = segments[ids[0]]
+        key = script_keys[line]
+        if not any(c.isalnum() for c in key) or key != dubbing_text_key(segment.get('zh') or ''):
+            continue
+        at = references[line]['seconds']
+        if at is None:
+            unique = len(script_times[key]) == len(translation_times[key]) == 1
+        else:
+            competing_scripts = sum(t is None or abs(t - segment['start']) <= DUBBING_TIME_TOLERANCE
+                                    for t in script_times[key])
+            competing_segments = sum(abs(t - at) <= DUBBING_TIME_TOLERANCE for t in translation_times[key])
+            unique = competing_scripts == competing_segments == 1
+        if unique:
+            matches.add(line)
+    return matches
 
 
 def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True, performance=False, narrow=False, references=None):
@@ -327,6 +368,7 @@ def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True,
                 break
     if references is not None:
         uses=Counter(k for r in rows for k in r['ids'])
+        exact = exact_dubbing_matches(rows, original_lines, segments, references)
         for r in rows:
             r['a'],r['b']=0,len(original_lines[r['line']])
             ids=r['ids']
@@ -335,14 +377,14 @@ def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True,
                 continue
             ref=references[r['line']]
             shared=any(uses[k]>1 for k in ids)
-            near=ref['seconds'] is None or abs(segments[ids[0]]['start']-ref['seconds'])<=8
+            near=ref['seconds'] is None or abs(segments[ids[0]]['start']-ref['seconds'])<=DUBBING_TIME_TOLERANCE
             if shared:
                 reason='多句共用语音段，请核对边界'
             elif r.get('fit')=='adapted':
                 reason='对白意思明显不同，待核对'
             elif not near:
                 reason='与原台本时间偏离，待核对'
-            elif r.get('fit')!='equivalent' or tuple(ids)!=r.get('semantic_ids'):
+            elif r['line'] not in exact and (r.get('fit')!='equivalent' or tuple(ids)!=r.get('semantic_ids')):
                 reason='对白含义或边界待核对'
             else:
                 reason='译制对白语义匹配'

@@ -550,10 +550,11 @@ const manuscript = (() => {
      finally{control.disabled=false}
     },timing);
     if(options.words){
-     const label=options.translation?'字词差异':CueTools.recognitionLabel(r.reason)||'未找到对应转写';
      const actual=options.translation_diff?.slice(0,16)||[],source=options.source_diff?.slice(0,16)||[];
+     const hasDiff=actual.length>0||source.length>0;
+     const label=hasDiff?'字词差异':CueTools.recognitionLabel(r.reason)||'未找到对应转写';
      const entry={label,f:{kind:'改词',actual:options.translation,source:r.review_text??cueText(r),changes:[{actual,source}]}};
-     if(actual.length||source.length)entry.part=0;
+     if(hasDiff)entry.part=0;
      issue('words',entry,options.translation&&quick('retain','保留原文'));
     }
     if(options.timing_pending){
