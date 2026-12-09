@@ -247,6 +247,21 @@ main>header{max-width:900px;margin-inline:auto}
 .noteCard:has(>.noteHistory:first-child)::before{border-color:#aaa}
 .laneNotes .marginComment{position:relative;inset:auto}.laneNotes .marginComment::before{display:none}
 .noteCard>button:hover{text-decoration:underline}.noteCard>button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.foreignReviewActions{display:flex;gap:3px;padding:3px 4px;background:var(--dialogue-candidate-fill);border-inline-start:2px solid #ba8b32;border-radius:3px}
+.foreignReviewActions button{flex:1 1 auto;min-width:0;min-height:26px;padding:1px 3px;font:12px/1.35 system-ui;white-space:nowrap}
+.foreignReviewActions button:disabled{cursor:default}
+.sourcePanel:not(.listTools) #manuscript #bookPaper:has(.foreignReviewActions){grid-template-columns:minmax(0,1fr) minmax(122px,23%)}
+.foreignReviewPreview{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 system-ui}
+#sortForm .foreignReviewAlign{display:flex;align-items:center;gap:6px}
+#sortForm .foreignReviewAlign input{width:auto}
+@media(max-width:490px){
+ .scrSourcePanel #bookPaper:has(.foreignReviewActions) .sourceSheetRow:has(.sourceDialogueCell){grid-template-columns:1.5rem minmax(0,1fr);border-block-end:1px solid #dae4dc}
+ .scrSourcePanel #bookPaper:has(.foreignReviewActions) .sourceSheetRow:has(.sourceDialogueCell)::before{grid-row:1/-1;border-block-end:0}
+ .scrSourcePanel #bookPaper:has(.foreignReviewActions) .sourceSheetRow:has(.sourceDialogueCell) .sourceSheetCell{grid-column:2;padding:2px 5px;border-block-end:0}
+ .scrSourcePanel #bookPaper:has(.foreignReviewActions) .sourceSheetRow.sourceSheetHeader:has(.sourceDialogueCell){display:flex;flex-wrap:wrap;font-size:12px}
+ .scrSourcePanel #bookPaper:has(.foreignReviewActions) .sourceSheetRow .sourceEmptyCell{display:none}
+ .scrSourcePanel #bookPaper:has(.foreignReviewActions) .sourceSheetRow .sourceTimecode{font-size:12px;white-space:normal}
+}
 @media(max-width:460px){.sourcePanel:not(.listTools) #bookPaper{padding:12px 7px;gap:10px;grid-template-columns:minmax(0,1fr) 84px}.marginComment{font-size:12px}}
 .sourcePanel #manuscriptText{border:0;background:none;padding:0;border-radius:0}
 .sourcePanel.listTools .columns{grid-template-columns:minmax(0,1fr) minmax(90px,24%)}
@@ -940,6 +955,9 @@ async function writeRow(action,i,direction,cursor,extra,keepView){
    else if(cue?.status==='ready')labels[action]='已确认本句匹配时段';
    else labels[action]=cue?.in?'已定位候选，可试听确认':'已标记台词，时间待核对';
   }
+  if(action==='foreign_review'){
+   labels[action]={retain:'已保留台本',adopt:'已采用中文译文',align:'已对齐原声时码'}[body.choice];
+  }
   el('topnote').textContent=labels[action];el('notice').textContent='';return true;
  }catch(e){el('topnote').textContent=e.message;prepareComparison();el('pairs').scrollTop=scroll;markSelection();return false}
  finally{saving=false;el('pairs').inert=false;el('editor').inert=false;el('undo').disabled=!job.undo_depth;el('mediaRange').refreshUndo();updateTarget()}
@@ -968,6 +986,33 @@ function auxiliaryForm(title){
   sorter.showModal();
  };
  return {field,finish};
+}
+function openForeignReview(i,choice){
+ const r=job.rows[i],options=r.foreign_review,revision=job.revision;
+ const titles={retain:'保留台本',adopt:'采用中文译文',align:'对齐原声时码'};
+ const {finish}=auxiliaryForm(titles[choice]);
+ const detail=(label,text)=>{
+  const block=node('div','foreignReviewPreview');block.append(node('strong','',label),node('p','foreignReviewPreview',text));
+  sortForm.append(block);
+ };
+ if(choice!=='align')detail('当前台词',r.review_text??cueText(r));
+ if(choice==='adopt')detail('中文译文',options.translation);
+ const time=pair=>pair.in&&pair.out?pair.in+' – '+pair.out:'尚未定位';
+ let align;
+ if(choice==='align'||options.timing&&(r.in!==options.timing.in||r.out!==options.timing.out)){
+  detail('当前时码',time(r));
+  detail('原声时码',time(options.timing));
+  if(choice!=='align'){
+   align=node('input');align.type='checkbox';
+   const label=node('label','foreignReviewAlign');label.append(align,'同时对齐原声时码');sortForm.append(label);
+  }
+ }
+ finish(titles[choice],()=>{
+  if(job.revision!==revision){
+   el('topnote').textContent='台本已更新，请重新选择待审台词';return false;
+  }
+  return manuscript.keepPosition(()=>changeRow('foreign_review',i,null,null,{choice,align:align?.checked===true}));
+ });
 }
 function nearbyNoteTargets(anchor,preferred,skip){
  const entries=[];

@@ -163,20 +163,30 @@ const manuscript = (() => {
  }
  let insertionSlots=new Map();
  function positionNotes(){
-  let bottom=0;
+  const anchors=new Map();
+  for(const line of text.querySelectorAll('[data-book-line]')){
+   if(!anchors.has(line.dataset.bookLine))anchors.set(line.dataset.bookLine,line);
+  }
+  const visible=[];
   for(const b of rail.children){
-   const anchor=text.querySelector('[data-book-line="'+b.dataset.anchor+'"]');
-   if(!anchor)continue;
+   const anchor=anchors.get(b.dataset.anchor);
+   const hidden=!anchor||Boolean(anchor.closest('.roleFiltered'));
+   if(b.hidden!==hidden)b.hidden=hidden;
+   if(!hidden)visible.push([b,b.hasAttribute('data-foreign-review')?anchor.querySelector('.sourceDialogueCell')||anchor:anchor]);
+  }
+  const origin=rail.getBoundingClientRect().top;
+  const measurements=insertionSlots.size?null:visible.map(([b,a])=>[a.getBoundingClientRect().top-origin,b.offsetHeight]);
+  let bottom=0;
+  for(const [i,[b,anchor]] of visible.entries()){
    const slot=insertionSlots.get(b.dataset.insertion);
    if(slot){
     const available=rail.getBoundingClientRect().right-text.getBoundingClientRect().left;
     if(available>0)b.style.maxWidth=available+'px';
    }
-   const origin=rail.getBoundingClientRect().top;
-   const baseline=(slot||anchor).getBoundingClientRect().top-origin;
+   const [baseline,height]=measurements?.[i]||[(slot||anchor).getBoundingClientRect().top-origin,b.offsetHeight];
    const top=Math.max(bottom,baseline+(slot?1:0));
-   b.style.top=top+'px';bottom=top+b.offsetHeight+8;
-   if(slot)slot.style.height=Math.ceil(top+b.offsetHeight-baseline)+'px';
+   b.style.top=top+'px';bottom=top+height+8;
+   if(slot)slot.style.height=Math.ceil(top+height-baseline)+'px';
   }
   rail.style.minHeight=bottom+'px';
  }
@@ -398,7 +408,7 @@ const manuscript = (() => {
    else (tails.get(target)||target).after(slot);
    tails.set(target,slot);insertionSlots.set(n.added.added_id,slot);
   }
-  if(sheet?.table)scrSourceTable.filterSource(text,sheet.header);
+  if(sheet?.table)scrSourceTable.filterSource(text,sheet.header)?.addEventListener('change',positionNotes);
   marginItems=notes;
   if(noteProject!==key||noteRevision!==job.revision){
    if(noteProject!==key){personalNotes={};personalRanges={}}
@@ -457,6 +467,14 @@ const manuscript = (() => {
   function addCard(anchor){
    const card={anchor,personal:[]};cards.push(card);register(card);return card;
   }
+  if(document.body.classList.contains('scrSourcePanel')){
+   job.rows.forEach((row,i)=>{
+    if(!row.foreign_review)return;
+    const card=forCue.get(row.cue_id)??addCard(row.line);
+    forCue.set(row.cue_id,card);
+    card.review=i;
+   });
+  }
   for(const row of [...job.rows,...(job.other_rows||[]),...(job.added_subtitles||[])]){
    if(['excluded','merged'].includes(row.status))continue;
    const targets=[...new Set([row.cue_id,...(row.cue_origins||[])])].filter(id=>personalNotes[id]);
@@ -487,8 +505,22 @@ const manuscript = (() => {
   }
   function renderCard(card){
    const upper=card.item&&sharedComment(card.item);
-   if(!card.personal.length&&!card.history)return upper;
+   if(!card.personal.length&&!card.history&&card.review==null)return upper;
    const wrap=node('div','marginComment noteCard');wrap.dataset.anchor=card.anchor;
+   if(card.review!=null){
+    const i=card.review,r=job.rows[i],options=r.foreign_review,actions=node('div','foreignReviewActions');
+    wrap.dataset.foreignReview='';
+    actions.setAttribute('role','group');actions.setAttribute('aria-label','待审台词 · 原稿第 '+(r.line+1)+' 行');
+    const add=(label,title,enabled,run)=>{
+     const control=button(label,run);control.disabled=!enabled;control.title=title;
+     actions.append(control);
+    };
+    add('采用',options.translation?'采用中文译文':'没有可采用的中文译文',Boolean(options.translation),()=>openForeignReview(i,'adopt'));
+    add('保留','保留当前台本台词',true,()=>openForeignReview(i,'retain'));
+    if(options.timing)add('对齐','按原声时段对齐时码',true,()=>openForeignReview(i,'align'));
+    else add('定位','在时间轴手动定位',true,()=>openCue(i,true));
+    wrap.append(actions);
+   }
    if(upper){upper.classList.replace('marginComment','noteCardPrompt');wrap.append(upper)}
    for(const {target,row,line} of card.personal){
     const value=personalNotes[target];

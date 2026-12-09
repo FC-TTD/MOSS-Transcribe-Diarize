@@ -3805,6 +3805,53 @@ def cancelled_split_ranges(rows):
     return result
 
 
+def foreign_review_options(job, row):
+    if (job.get('scr_scenario') != 'foreign' or job.get('scr_analysis') in ('queued', 'transcribing')
+            or not mw.pending_candidate(row) or row.get('kind')
+            or row.get('role') in ('画面字幕', '上屏字幕', '片头字幕')):
+        return None
+    segments = job.get('segments', [])
+    selected = sorted({i for i in row.get('ids', []) if type(i) is int and 0 <= i < len(segments)})
+    if not selected:
+        return {}
+    rate, drop, origin = dt.base(job)
+    speech = sorted((segments[i] for i in selected), key=lambda segment: segment['start'])
+    start = max(0, math.floor(Fraction(str(speech[0]['start'])) * rate))
+    end = min(math.ceil(job['duration'] * rate),
+              max(math.ceil(Fraction(str(segment['end'])) * rate) for segment in speech))
+    translations = [(segment.get('zh') or '').strip() for segment in speech]
+    text = ' '.join(translations) if all(translations) else ''
+    options = {'translation': text} if 0 < len(text) <= 12000 else {}
+    if start < end:
+        options['timing'] = dict(zip(('in', 'out'), (clock(origin + t, rate, drop) for t in (start, end))))
+    return options
+
+
+def apply_foreign_review(job, index, body, change):
+    row = job['rows'][index]
+    choice = body.get('choice')
+    options = foreign_review_options(job, row)
+    if options is None or choice not in ('retain', 'adopt', 'align'):
+        raise ValueError('本句已无待审操作，请刷新后核对')
+    align = choice == 'align' or body.get('align') is True
+    if align and not options.get('timing'):
+        raise ValueError('没有可用于对齐的原声时段')
+    if choice == 'adopt' and not options.get('translation'):
+        raise ValueError('没有可采用的中文译文')
+    if align:
+        row.update(options['timing'], timing_edit=job['revision'] + 1)
+        validate_range(job, row)
+    if choice != 'align':
+        if row.get('in') and row.get('out'):
+            adopt_row(job, index, {'action': 'accept_match'})
+        else:
+            row.update(human_confirmed=True, reason='台词需定位')
+        if choice == 'adopt':
+            row.update(subtitle_text=options['translation'], words_edited=True)
+            record_source_edit(job, change, 'line', [change['before']], [index])
+    change['label'] = {'retain': '保留台本', 'adopt': '采用中文译文', 'align': '对齐原声时码'}[choice]
+
+
 def review_view(d):
     private = ('scr_delivery_flow','scr_cast','scr_import_digest')
     if d.get('kind')=='document':
@@ -3829,6 +3876,9 @@ def review_view(d):
     cancelled=cancelled_split_ranges(rows)
     for i,r in enumerate(rows):
         copy=dict(r)
+        options = foreign_review_options(d, r)
+        if options is not None:
+            copy['foreign_review'] = options
         if i in cancelled:copy['cancelled_range']=cancelled[i]
         if i in references:copy['reference_interval']=references[i]
         recovered=historical_split_role(d,r) if not r.get('speaker_parts') else None
@@ -4594,7 +4644,9 @@ def edit(key:str,body:dict):
             action=body.get('action')
             if row['status']=='merged':
                 raise ValueError('请编辑合并后的剧本行')
-            if action=='bind_role':
+            if action=='foreign_review':
+                apply_foreign_review(d,idx,body,change)
+            elif action=='bind_role':
                 name=body.get('name')
                 kind=role_type(body.get('role_type'))
                 if not isinstance(name,str) or not name.strip() or len(name)>200 or kind not in ROLE_TYPES or row['status']=='excluded':

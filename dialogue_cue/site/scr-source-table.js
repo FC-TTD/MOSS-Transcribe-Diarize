@@ -47,9 +47,12 @@
     const original=Array.from(lineNode.childNodes);
     let cell,column=0;
     const labels=header?.split('\t')||[];
+    const values=line.split('\t');
     function addCell() {
       cell=document.createElement('span');
       cell.className='sourceSheetCell';
+      if(dialogueHeader.test(labels[column]?.trim()||''))cell.classList.add('sourceDialogueCell');
+      if(!values[column]?.trim())cell.classList.add('sourceEmptyCell');
       if(line!==header&&timingHeader.test(labels[column]||''))cell.classList.add('sourceTimecode');
       column++;
       lineNode.append(cell);
@@ -100,11 +103,12 @@
     select.value=available.includes(filters.get(root))?filters.get(root):'';
     const apply=()=>{filters.set(root,select.value);for(const [node,role] of rows)node.classList.toggle('roleFiltered',Boolean(select.value)&&role!==select.value)};
     select.onchange=apply;select.dispatchEvent(new Event('change'));
+    return select;
   }
   function filterSource(root,header){
     if(!header)return;
     const nodes=[...root.querySelectorAll('.sourceSheetRow')],head=nodes.find(n=>n.classList.contains('sourceSheetHeader'));
-    if(head)filterRoles(root,roleCell(head,header),nodes.filter(n=>n!==head&&roleCell(n,header)).map(n=>[n,n.dataset.filterRole||roleCell(n,header).textContent.trim()]));
+    if(head)return filterRoles(root,roleCell(head,header),nodes.filter(n=>n!==head&&roleCell(n,header)).map(n=>[n,n.dataset.filterRole||roleCell(n,header).textContent.trim()]));
   }
   window.scrSourceTable={setup,positions,cells,roleCell,roleLabel,roleFilter,filterSource,filterRoles};
 })();
