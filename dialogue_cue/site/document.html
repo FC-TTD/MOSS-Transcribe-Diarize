@@ -206,7 +206,7 @@ dialog.paperEditDialog .captionActorOptions label{display:flex;align-items:cente
 #workspace.locating #locationTools{flex-wrap:wrap;gap:4px}
 #workspace.locating .rangeFoot>span{display:none}
 .screen.hasPicture:not(:fullscreen,.actorExpanded){container-type:inline-size}
-#workspace .screen.hasPicture:not(:fullscreen,.actorExpanded) #stage{height:var(--picture-height,min(56.25cqw,38dvh));min-height:0;max-height:none;grid-template:minmax(0,1fr)/minmax(0,1fr);overflow:hidden}
+#workspace .screen.hasPicture:not(:fullscreen,.actorExpanded) #stage{height:var(--picture-height,min(56.25cqw,38dvh));min-height:0;max-height:var(--picture-height-limit,none);grid-template:minmax(0,1fr)/minmax(0,1fr);overflow:hidden}
 #workspace .screen.hasPicture:not(:fullscreen,.actorExpanded) #sourceMedia{height:100%;max-height:100%;width:100%;object-fit:contain}
 @media(max-width:760px){
  #workspace .screen.hasPicture:not(:fullscreen,.actorExpanded) #stage{height:var(--picture-height,min(56.25cqw,18dvh))}
@@ -244,9 +244,12 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
 #cueFind button:hover{background:#dfebe2}.findField{outline:2px solid #4b7ea5;outline-offset:-2px}
 @media(max-width:760px){#cueFind{flex:1 1 150px}#cueFind input{flex:1;width:60px}}
  .syncReview:has(.bookTools) .rangeFoot>span:first-of-type{display:none}
- #pictureDivider{display:none}#lowerPane{display:contents}
- aside:has(>.hasPicture){gap:0;overflow:hidden}
- aside:has(>.hasPicture)>#lowerPane{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto;flex:1}
+ #pictureDivider{display:none}
+ #workspace>aside{gap:0;overflow:hidden}
+ .timelineTransport{container-type:inline-size;flex:none;padding:6px 9px 0;background:#f6f9f7;border:1px solid #bac9bf;border-bottom:0;border-radius:8px 8px 0 0}
+ #workspace>aside:not(:has(>.hasPicture))>.timelineTransport{margin-top:8px}
+ #lowerPane{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto;flex:1}
+ #lowerPane>.timelinePanel{border-top:0;border-radius:0 0 8px 8px;padding-top:0}
  .screen.hasPicture+#pictureDivider{display:grid;place-items:center;flex:none;height:12px;cursor:row-resize;touch-action:none;user-select:none}
  #pictureDivider:before{content:'';width:clamp(60px,22%,160px);height:3px;border-radius:4px;background:#acbfb1}
  #pictureDivider:is(:hover,:focus-visible,:active):before{background:#497b60;height:4px}
@@ -492,12 +495,13 @@ dialog.paperMetadataDialog output:not(:empty){display:block;margin-top:8px}
 }
 </style>
 <main><header><h1 id="name">文稿排时</h1><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><span id="scrDeliveryStatus" role="status" hidden></span><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
-<div id="workspace" hidden><aside><div class="screen"><div id="reviewPlayerMeta" role="status" hidden></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="speechOverlay"></span><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="qcTools" type="button" hidden title="播放设置" aria-label="播放设置" aria-haspopup="dialog" aria-controls="qcImportDialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6l.8 3.1 2 .9 2.7-1.1 2 3.5-2 2.2v2.8l2 2.2-2 3.5-2.7-1.1-2 .9-.8 3.1H9l-.8-3.1-2-.9-2.7 1.1-2-3.5 2-2.2v-2.8l-2-2.2 2-3.5L6.2 7l2-.9L9 3Z" transform="translate(0 -1)"/><circle cx="12" cy="12" r="3"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div id="lowerPane"><div class="settings timelinePanel">
+<div id="workspace" hidden><aside><div class="screen"><div id="reviewPlayerMeta" role="status" hidden></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="speechOverlay"></span><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="qcTools" type="button" hidden title="播放设置" aria-label="播放设置" aria-haspopup="dialog" aria-controls="qcImportDialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6l.8 3.1 2 .9 2.7-1.1 2 3.5-2 2.2v2.8l2 2.2-2 3.5-2.7-1.1-2 .9-.8 3.1H9l-.8-3.1-2-.9-2.7 1.1-2-3.5 2-2.2v-2.8l-2-2.2 2-3.5L6.2 7l2-.9L9 3Z" transform="translate(0 -1)"/><circle cx="12" cy="12" r="3"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
+<div id="lowerPane"><div class="settings timelinePanel">
 <button id="exitCandidate" type="button" hidden title="退出待定位预览（Esc）">退出定位</button><p id="locationError" role="alert"></p><p id="locationResult" role="status"></p>
-<div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div><div id="locationTools" hidden role="group" aria-label="临时定位"><button id="placeLocation">⌖ 定位此处</button><button id="undoLocation" disabled>↶ 撤销</button><button id="confirmLocation" class="primary">✓ 确认</button><button id="cancelLocation">取消</button></div>
+<div id="locationTools" hidden role="group" aria-label="临时定位"><button id="placeLocation">⌖ 定位此处</button><button id="undoLocation" disabled>↶ 撤销</button><button id="confirmLocation" class="primary">✓ 确认</button><button id="cancelLocation">取消</button></div>
 <div id="timingSettings" hidden><div class="modeSwitch" role="group" aria-label="字幕排时"><button type="button" data-mode="auto">按字速排时</button><button type="button" data-mode="tap" hidden>手拍字幕</button></div>
 <div id="auto" class="bar"><label>字速 <input id="pace" type="number" min="1" max="2000" value="220"> 字/分钟</label><button id="apply">计算每句时长</button></div>
-</div></div><cue-range id="docRange" hidden></cue-range>
+</div><cue-range id="docRange" hidden></cue-range>
 <div id="manual" hidden><div class="bar"><button type="button" id="tapPlay" class="primary">▶ 播放</button><button type="button" id="tap">IN·入点</button><button type="button" id="finishTap" title="保存当前拍点并退出手拍模式">✓ 完成手拍</button></div><small id="tapHelp"></small></div>
 </div><details class="settings" id="mediaChapters" hidden open><summary>段落总结 <small id="chapState"></small></summary><div id="chapterItems"></div><button id="makeChapters" hidden>生成总结</button></details><p id="message" role="status"></p><button id="retry" hidden>重试保存</button></div></aside>
 <div id="reviewDivider" role="separator" aria-label="调整视频与原文宽度" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="70" aria-valuenow="54" tabindex="0" title="拖动调整宽度，双击恢复默认"></div>
@@ -3807,14 +3811,17 @@ const restoreColumnWidth=(()=>{
 })();
 {
  const divider=$('pictureDivider'),aside=divider.parentElement,stage=$('stage'),workspace=$('workspace');
+ const transport=aside.querySelector('.timelineTransport');
  const narrow=matchMedia('(max-width:760px)');
  const key=()=>'cue-picture-height-'+(narrow.matches?'narrow':'wide');
  let share=null,drag=null;
  function refresh(){
   if(!divider.offsetHeight||!aside.clientHeight)return;
   const available=aside.clientHeight;
-  const max=Math.max(48,available-divider.offsetHeight-actorScreen.querySelector('.bar').offsetHeight-88);
+  const pictureChrome=actorScreen.offsetHeight-stage.offsetHeight;
+  const max=Math.max(48,available-divider.offsetHeight-pictureChrome-transport.offsetHeight-44);
   const min=Math.min(82,max);
+  aside.style.setProperty('--picture-height-limit',max+'px');
   if(share===null)aside.style.removeProperty('--picture-height');
   else aside.style.setProperty('--picture-height',Math.max(min,Math.min(max,available*share))+'px');
   divider.setAttribute('aria-valuemin',Math.floor(min/available*100));
@@ -3854,7 +3861,7 @@ const restoreColumnWidth=(()=>{
   e.stopPropagation();e.preventDefault();share=next/aside.clientHeight;refresh();remember();
  };
  narrow.addEventListener('change',restore);
- const observer=new ResizeObserver(refresh);observer.observe(aside);observer.observe(divider);
+ const observer=new ResizeObserver(refresh);observer.observe(aside);observer.observe(divider);observer.observe(transport);
  restore();
 }
 const creation=$('projectDialog'),projectForm=$('projectForm');
