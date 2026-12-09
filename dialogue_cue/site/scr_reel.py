@@ -120,20 +120,40 @@ def translate(segments, folder, ask, progress):
     """Persist completed translation batches independently of dialogue matching."""
     import hashlib
     folder.mkdir(exist_ok=True)
-    for start in range(0,len(segments),32):
-        batch=segments[start:start+32]
-        texts=[s['text'] for s in batch]
-        digest=hashlib.sha256(json.dumps(texts,ensure_ascii=False).encode()).hexdigest()
-        path=folder/f'zh-{digest}.json'
-        progress(f'翻译原声 · {start+1}–{start+len(batch)} / {len(segments)} 段')
-        if path.exists():values=json.loads(path.read_text())
-        else:
-            result=ask('请把电影原声逐段翻译成简体中文。忠实保留语义，不补写台词。每个输入元素对应一个译文，顺序相同。返回 {"zh":["译文"]}。',texts)
-            values=result.get('zh')
-            if not isinstance(values,list) or len(values)!=len(batch) or not all(isinstance(v,str) and v.strip() for v in values):
-                raise ValueError('原声中文译文与分段数量不一致，请重试此段')
-            put(path,values)
-        for s,zh in zip(batch,values):s['zh']=zh
+    def translate_batch(start, end):
+        batch = segments[start:end]
+        texts = [segment['text'] for segment in batch]
+        digest = hashlib.sha256(json.dumps(texts, ensure_ascii=False).encode()).hexdigest()
+        path = folder / f'zh-{digest}.json'
+        split = path.with_suffix('.split')
+
+        def valid(values):
+            return (isinstance(values, list) and len(values) == len(batch)
+                    and all(isinstance(value, str) and value.strip() for value in values))
+
+        values = json.loads(path.read_text()) if path.exists() else None
+        if not valid(values):
+            progress(f'翻译原声 · {start+1}–{end} / {len(segments)} 段')
+            if not split.exists():
+                try:
+                    result = ask('请把电影原声逐段翻译成简体中文。忠实保留语义，不补写台词。'
+                                 '每个输入元素对应一个译文，顺序相同。返回 {"zh":["译文"]}。', texts)
+                    values = result.get('zh') if isinstance(result, dict) else None
+                except json.JSONDecodeError:
+                    pass
+            if not valid(values):
+                if end - start == 1:
+                    raise ValueError(f'第 {start+1} 段原声中文翻译未完成，请继续识别后重试此段')
+                split.touch(exist_ok=True)
+                middle = (start + end) // 2
+                values = translate_batch(start, middle) + translate_batch(middle, end)
+            put(path, values)
+        for segment, value in zip(batch, values):
+            segment['zh'] = value
+        return values
+
+    for start in range(0, len(segments), 32):
+        translate_batch(start, min(start + 32, len(segments)))
 
 
 class InvalidMatchFormat(ValueError):
