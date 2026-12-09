@@ -525,9 +525,13 @@ const CueTools=(()=>{
   path.setAttribute('d','M4 10h10a6 6 0 0 1 0 12M9 5l-5 5 5 5');svg.append(path);return svg;
  }
  function alignTimingIcon(){
-  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const boundaries=document.createElementNS(svg.namespaceURI,'path'),arrows=document.createElementNS(svg.namespaceURI,'path');
   svg.setAttribute('viewBox','0 0 16 16');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','cueAlignTimingIcon');
-  path.setAttribute('d','M2.5 3.5v9m11-9v9M5.5 8h5m-3.5-2-2 2 2 2m2-4 2 2-2 2');svg.append(path);return svg;
+  boundaries.setAttribute('d','M2.5 3.5v9m11-9v9');
+  arrows.setAttribute('d','M5 8h6m-4-2-2 2 2 2m2-4 2 2-2 2');
+  arrows.setAttribute('stroke-width','0.85');
+  svg.append(boundaries,arrows);return svg;
  }
  function recognitionLabel(text){
   return (text||'').replace(/(?:MOSS\s*(?:原声转写|识别原声|转写)|实录转写)/gi,'对白识别').replace(/等待 MOSS 超时/gi,'等待对白识别超时');

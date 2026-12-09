@@ -459,28 +459,27 @@ def process_scr_media(key):
                 if row is None or (latest['revision']!=revision and row!=before):
                     continue
                 if (row.get('human_confirmed') or row.get('timing_edit') or row.get('words_edited') or
-                        row.get('spans') or row.get('kind') or row['status'] in ('excluded','merged')
+                        row.get('foreign_review_kept_time') or row.get('spans') or row.get('kind') or row['status'] in ('excluded','merged')
                         or row.get('reason')=='台词待定位确认'):
                     continue
+                if foreign and candidate['status']=='ready':
+                    timing = foreign_speech_timecodes(draft,foreign_linked_speech(draft,candidate))
+                    if timing:
+                        row.update(timing,status='ready',reason='对白语义匹配 · 已对齐原声',ids=candidate['ids'])
+                        continue
                 anchor = source_intervals.get(indices[candidate['line']])
                 if not foreign and anchor and not row.get('in'):
                     row.update({'in': clock(offset + anchor[0], rate, drop), 'out': clock(offset + anchor[1], rate, drop)})
                 if foreign and anchor:
                     first, last = anchor
-                    source = row['source_values']
                     overlap = [i for i in candidate['ids'] if
                                draft['segments'][i]['start'] * rate < last and draft['segments'][i]['end'] * rate > first]
-                    complete = bool(source.get('in') and source.get('out'))
-                    matched = candidate['status'] == 'ready' and bool(candidate['ids']) and (not complete or bool(overlap))
-                    reason = candidate['reason']
-                    if matched:
-                        suffix = ' · 出点为估算' if not source.get('out') else ' · 入点为估算' if not source.get('in') else ''
-                        reason = '对白语义匹配' + suffix
-                    elif candidate['status'] == 'ready':
-                        reason = '原声与原台本时段不重合，待核对'
+                    reason = '原声时段不可用，待核对' if candidate['status']=='ready' else candidate['reason']
                     row.update({'in': clock(offset + first, rate, drop), 'out': clock(offset + last, rate, drop),
-                                'status': 'ready' if matched else 'review', 'reason': reason,
-                                'ids': candidate['ids'] if matched else overlap})
+                                'status':'review', 'reason':reason, 'ids':overlap})
+                    continue
+                if foreign and candidate['status']=='ready':
+                    row.update(status='review',reason='原声时段不可用，待核对',ids=[])
                     continue
                 if not candidate.get('in') or not candidate.get('out'):
                     if foreign:

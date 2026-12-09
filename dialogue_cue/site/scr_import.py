@@ -359,6 +359,7 @@ def cue_references(job):
         if start < end <= limit:
             refs[i] = [start,end]
     for i, pair in (source_intervals(job).items() if job.get('scr_scenario') else ()):
-        if source_timing_pending(job['rows'][i]):
+        row = job['rows'][i]
+        if source_timing_pending(row) and not (job['scr_scenario']=='foreign' and row['status']=='ready' and i in fixed):
             refs[i] = pair
     return refs
