@@ -1149,7 +1149,8 @@ customElements.define('cue-range',class extends HTMLElement{
    }else hint?.remove();
    for(const [i,verb] of ['平移','调整入点','调整出点'].entries()){const control=track.children[i];control.setAttribute('aria-label',(this.config.readOnly?'定位':verb)+' · '+(item.screenHint?item.note:item.text))}
    let approve=track.querySelector('.approveCue');
-   const align=Boolean(item.alignToSpeech&&this.config.alignTiming);
+   const alignOriginal=Boolean(item.alignToOriginal&&this.config.alignTiming);
+   const align=alignOriginal||Boolean(item.alignToSpeech&&this.config.alignTiming);
    band.classList.toggle('alignTimingBand',align);
    if(!align)band.classList.remove('alignTimingAttached');
    if(align||(this.config.tracks?.approve&&!this.config.temporary&&item.a!=null&&item.pendingMatch)){
@@ -1162,7 +1163,9 @@ customElements.define('cue-range',class extends HTMLElement{
      if(align)approve.replaceChildren(CueTools.alignTimingIcon());
      else approve.textContent='↑';
     }
-    approve.title=align?'对齐实录':'确认加入正式台词';approve.setAttribute('aria-label',approve.title+' · '+item.text);
+    approve.classList.toggle('alignOriginalCue',alignOriginal);
+    approve.title=alignOriginal?'对齐原声':align?'对齐实录':'确认加入正式台词';
+    approve.setAttribute('aria-label',approve.title+' · '+item.text);
     approve.onclick=align?()=>this.config.alignTiming?.(item,approve):()=>this.config.tracks.approve(item.row);
    }else approve?.remove();
    let pending=lane.querySelector('.pendingCue');
@@ -1469,6 +1472,8 @@ customElements.define('cue-range',class extends HTMLElement{
  .fixedTracks .rangeLane:has(.approveCue):is(:hover,:focus-within){z-index:2}
  .rangeTrack:has(.approveCue) button[data-part=out]::before{right:0}
  .fixedTracks .approveCue:hover,.fixedTracks .approveCue:focus-visible{background:#eed07a;color:#3d2b08}
+ .fixedTracks .approveCue.alignOriginalCue{background:#fff1c7;border-left-color:#d8c58d}
+ .fixedTracks .approveCue.alignOriginalCue:is(:hover,:focus-visible){background:#ffebad}
  .fixedTracks .rangeLane .alignCue:not([hidden]){display:grid;place-items:center;opacity:1;pointer-events:auto;z-index:3}
  .cueAlignTimingIcon{width:16px;height:16px;vertical-align:-3px;margin-inline-end:.25em;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
  .fixedTracks .alignCue .cueAlignTimingIcon{margin:0}

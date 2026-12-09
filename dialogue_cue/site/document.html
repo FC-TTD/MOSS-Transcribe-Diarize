@@ -146,6 +146,7 @@
 }
 .captionPaper{max-width:36em;margin:0 auto;padding:12px 4px 20px;text-align:center;font-family:Songti SC,SimSun,serif}.captionPaper>strong{font-size:20px}.captionPaper section{margin:24px auto;text-align:left}.captionPaper section h3{font-size:inherit;margin:0 0 6px;padding-inline-start:calc(max(6em,30%) + 12px)}
 .captionPaper section h3 button{padding:0;font-weight:inherit}
+.captionPaper section h3.captionOtherActors{padding-inline-start:calc(max(6em,30%) - 4em)}
 .captionPaper section h3 button span{color:inherit;margin-inline-start:4px}
 .captionActorOptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr));gap:2px 12px;max-height:42dvh;overflow:auto}
 dialog.paperEditDialog .captionActorOptions label{display:flex;align-items:center;gap:6px;margin:0;padding:4px 2px;overflow-wrap:anywhere}
@@ -1072,8 +1073,27 @@ function trackInterval(j){
 }
 function trackItem(j){
  const pair=trackInterval(j),row=d.rows[j];
- return {row:j,a:pair?.[0]??null,b:pair?.[1]??null,...trackLabel(j),pendingMatch:CueTools.pendingCandidate(row),added:row.added,
-  alignToSpeech:reviewOpen&&d.scr_role!=='reader'&&row.foreign_review?.timing_pending&&!row.foreign_review.words};
+ const pendingMatch=CueTools.pendingCandidate(row),timing=row.foreign_align;
+ return {row:j,a:pair?.[0]??null,b:pair?.[1]??null,...trackLabel(j),pendingMatch,added:row.added,
+  alignToOriginal:reviewOpen&&d.scr_role!=='reader'&&pair&&!pendingMatch&&timing&&(row.in!==timing.in||row.out!==timing.out)};
+}
+async function alignOriginalTiming(item,button){
+ const range=$('docRange');
+ if(locked()||range.pointerEditing)return;
+ const returnFocus=button.matches(':focus-visible');
+ button.disabled=true;
+ try{
+  if(!await clean()||!reviewOpen)return;
+  const index=d.rows.findIndex(row=>row.cue_id===item.cueId);
+  if(index<0)return;
+  const source=d.rows[index].source;
+  if(source==null)return;
+  pause();
+  setSelected(index);
+  if(await frame.contentWindow.alignForeignReview?.(source)){
+   if(returnFocus&&selected===index)range.querySelector('.activeLane .rangeBand')?.focus({preventScroll:true});
+  }else $('message').textContent=frame.contentDocument?.getElementById('topnote')?.textContent||'本句时码未保存';
+ }finally{if(button.isConnected)button.disabled=false}
 }
 function setRangeEditor(i=selected,{keepView=false}={}){
  if(usesReviewTimeline()){
@@ -1123,7 +1143,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
    if(editing!==j)openEdit(j,true);
    if(editing===j)rowNodes[j].scrollIntoView({block:'nearest'});
   },
-  alignTiming:reviewOpen?(item)=>frame.contentWindow.alignForeignReview?.(d.rows[item.row].source):undefined,
+  alignTiming:reviewOpen?alignOriginalTiming:undefined,
   highlightSource:j=>{if(reviewOpen)frame.contentWindow.highlightRailSource?.(d.rows[j])},
   locateHint:j=>{
    const pair=trackInterval(j);if(pair)locateRangeStart(pair[0]);setSelected(j);
@@ -2499,7 +2519,9 @@ async function showScheduleDelivery(visible) {
     const section=document.createElement('section');
     if(group.heading){
      const heading=document.createElement('h3');
-     if(editable&&group.heading==='其他配音演员'){
+     const otherActors=group.heading==='其他配音演员';
+     heading.classList.toggle('captionOtherActors',otherActors);
+     if(editable&&otherActors){
       const choose=document.createElement('button');choose.type='button';
       choose.textContent=group.heading;choose.onclick=()=>chooseOtherCaptionActors(data);
       const icon=document.createElement('span');icon.textContent=' ＋';icon.setAttribute('aria-hidden','true');
