@@ -1343,6 +1343,7 @@ function updateAnalysis(state){
  summary.title=status.textContent;
  button.hidden=d.scr_role==='reader'||!['failed','off'].includes(state.scr_analysis);
  button.textContent=state.scr_analysis==='failed'?'继续识别':'识别原声';
+ CueTools.refreshExport();
  if(['queued','transcribing'].includes(state.scr_analysis))analysisTimer=setTimeout(async()=>{
    try{const next=await(await request(url+'/dialogue-analysis')).json();
     for(const field of ['scr_analysis','scr_analysis_message','scr_analysis_at'])d[field]=next[field];
@@ -3768,20 +3769,34 @@ $('download').onclick=async()=>{await cellQueue;
 };
 async function exportConfiguredScript(decorate,frozen=null){
  let delivery=d;
- if(assignedWorkspace&&d.scr_director_confirmation){
-  const rows=d.rows.filter(deliveryEligible);delivery={...d,rows,intervals:rows.map(r=>r.in&&r.out)};
- }else if(d.source_review){try{delivery=await(await request(url+'/workspace')).json()}catch(e){$('message').textContent=e.message;return}}
+ const recording=assignedWorkspace&&d.scr_director_confirmation;
+ function currentDelivery(){
+  if(!recording)return delivery;
+  const rows=d.rows.filter(deliveryEligible);
+  return {...d,rows,intervals:rows.map(r=>r.in&&r.out)};
+ }
+ if(!recording&&d.source_review){try{delivery=await(await request(url+'/workspace')).json()}catch(e){$('message').textContent=e.message;return}}
  return CueTools.singleExport(url,d.title,request,edition=>{
+ const {rows}=currentDelivery();
  if(cellError)return '请先修正表格中的编辑。';
  if(editDirty())return '请先保存或取消右侧正在编辑的字幕。';
  if($('docRange').pending||$('docRange').failed)return '请先核对区段保存状态。';
  if(blocked)return '当前修改有冲突，请刷新后再导出。';
  if(punch)return '请先暂停，保存本次重拍。';
- if(!delivery.rows.some(r=>edition!=='source'||!r.added))return '当前选择仅有新增内容，请选择“含新增内容”。';
+ if(!rows.length){
+  if(['queued','transcribing'].includes(d.scr_analysis)){
+   const progress=$('scrAnalysisProgress').textContent;
+   return progress||'等待对白分析';
+  }
+  if(d.scr_analysis==='failed')return '对白分析未完成，请继续处理或先确认可交接台词。';
+  return '暂无可交接台词，请先确认要交接的台词。';
+ }
+ if(edition==='source'&&!rows.some(r=>!r.added))return '当前选择仅有新增内容，请选择“含新增内容”。';
 
  return changes!==saved?'拍点尚未保存，保存完成后即可导出。':'';
 },{revision:delivery.revision,submittedRevision:frozen||delivery.submitted_revision,decorate,initialFrozen:Boolean(frozen),clientDelivery:assignedWorkspace&&clientPaper(),allowExcludedNames:assignedWorkspace,hasAdditions:!assignedWorkspace&&delivery.rows.some(r=>r.added),advisory:(edition,formats)=>{
- const pending=delivery.intervals.filter((pair,i)=>!pair&&(edition!=='source'||!delivery.rows[i].added)).length;
+ const {rows,intervals}=currentDelivery();
+ const pending=intervals.filter((pair,i)=>!pair&&(edition!=='source'||!rows[i].added)).length;
  if(!pending)return '';
  const handling=formats.includes('srt')?'SRT 仅写入已定位台词。':formats.includes('json')?'未定位台词单列在 JSON 的 unplaced_cues 中。':'这些台词会保留，时间码栏标为“待定位”。';
  return pending+' 句待定位。'+handling;

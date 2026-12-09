@@ -626,7 +626,7 @@ def frozen_workbench_script(job, revision, *, synthetic):
 def recording_script(snapshot, *, synthetic):
     layout = [['time'], ['role'], ['text'], ['note', 'work_note']] if snapshot.get('rec_work_notes') else None
     export = render_export(snapshot, 'json', layout=snapshot.get('rec_columns',layout), submitted=True,
-                           private_notes=snapshot.get('rec_work_notes'))
+                           private_notes=snapshot.get('rec_work_notes'), rec_screen_text=snapshot.get('rec_screen_text', False))
     script = {field: export[field] for field in ('frame_rate', 'characters', 'delivery_table', 'normalized_document', 'source_timeline')}
     script.update(synthetic=synthetic, cues=[], review_edition={'job': snapshot['id'], 'revision': snapshot['revision']})
     for cue in export['cues'] + export['unplaced_cues']:
@@ -814,7 +814,8 @@ def review_snapshot(key,work):
 
 
 def review_script(snapshot):
-    script=recording_script(snapshot,synthetic=scr_workspace.preview())
+    # The compare pass uses spoken dialogue and the original source offsets.
+    script=recording_script({**snapshot,'rec_screen_text':False},synthetic=scr_workspace.preview())
     speakers = {row['cue_id']:row['speaker_parts'] for row in
                 snapshot['rows']+snapshot.get('added_subtitles',[]) if row.get('speaker_parts')}
     for cue in script['cues']:
@@ -4864,6 +4865,7 @@ def submit_edition(key:str,body:dict,request:Request=None):
             if columns is not None:snapshot['rec_columns']=columns
             if workspace:
                 snapshot['scr_schedule_package']=True
+                snapshot['rec_screen_text']=True
                 snapshot['confirmed_content_only']=bool(d.get('scr_director_confirmation'))
             if share_work_notes:
                 notes = cue_notes.WorkNotes(STATE).read(key,request.state.author)
@@ -5222,7 +5224,7 @@ def export_view(data):
 
 
 def render_export(data,kind,layout=None,edition='full',submitted=False,private_notes=None,selected_cues=None,
-                  include_excluded_names=True,*,client_delivery=False):
+                  include_excluded_names=True,*,client_delivery=False,rec_screen_text=False):
     if edition not in ('full','source'):raise HTTPException(422,'请选择有效的台本版本')
     d=formal_view(data,submitted)
     if kind in ('print','docx','xlsx'):
@@ -5280,7 +5282,11 @@ def render_export(data,kind,layout=None,edition='full',submitted=False,private_n
         recording_note='' if client_delivery else r.get('note','') if legacy else cue_notes.plain_hint(r.get('note'))
         if legacy:recording_note=' '.join(filter(None,(recording_note,cues[-1].get('source_note',''))))
         if r.get('cue_id'):cues[-1]['cue_id']=r['cue_id']
-        if recording_note:cues[-1]['recording_note']=recording_note
+        if rec_screen_text:
+            hint = cue_notes.screen_information(r,d['lines'])
+            if hint:
+                cues[-1]['text'] = '\n'.join(filter(None,(text, '（上屏提示：'+hint+'）')))
+        elif recording_note:cues[-1]['recording_note']=recording_note
         if r.get('section'):cues[-1]['section']=r['section']
         time=(r['in']+' – '+r['out']) if r.get('in') and r.get('out') else '待定位'
         values=dict(time=time,role=r.get('role',''),section=r.get('section',''),
