@@ -7,34 +7,7 @@ window.ScrDelivery = (() => {
     label.append(text,input);
     return label;
   }
-  function reviewOption(value,label,description,selected,onChange){
-    const option=document.createElement('label');option.className='reviewOption';option.title=description;
-    const radio=document.createElement('input');radio.type='radio';radio.name='reviewChoice';
-    radio.value=value;radio.checked=value===selected;radio.setAttribute('aria-label',description);
-    radio.onchange=()=>onChange(value);
-    option.append(radio,label);return option;
-  }
-  function markText(node,text,positions=[],adoptions=[]){
-    const chars=Array.from(text), marked=new Set(positions), adopted=new Set(adoptions);
-    const styleAt=i=>marked.has(i)?'reviewDiff':adopted.has(i)?'reviewInsertion':'';
-    node.replaceChildren();
-    for(let i=0;i<chars.length;){
-      const style=styleAt(i);
-      let end=i+1;
-      while(end<chars.length&&styleAt(end)===style)end++;
-      const run=chars.slice(i,end).join('');
-      if(style){
-        const mark=document.createElement(style==='reviewDiff'?'mark':'span');mark.className=style;mark.textContent=run;node.append(mark);
-      }else node.append(run);
-      i=end;
-    }
-  }
-  function comparisonLine(label,text,positions,side){
-    const line=document.createElement('span'),key=document.createElement('strong'),words=document.createElement('span');
-    line.className='reviewComparison';key.textContent=label;
-    if(side)line.dataset.side=side;
-    markText(words,text||'—',positions);line.append(key,words);return line;
-  }
+  const {reviewOption,markText,comparisonLine}=CueTools;
   function reviewResultLine(cue){
     const line=comparisonLine('审核结果',cue.text);
     line.classList.add('reviewResult');

@@ -1068,7 +1068,8 @@ function trackInterval(j){
 }
 function trackItem(j){
  const pair=trackInterval(j),row=d.rows[j];
- return {row:j,a:pair?.[0]??null,b:pair?.[1]??null,...trackLabel(j),pendingMatch:CueTools.pendingCandidate(row),added:row.added};
+ return {row:j,a:pair?.[0]??null,b:pair?.[1]??null,...trackLabel(j),pendingMatch:CueTools.pendingCandidate(row),added:row.added,
+  alignToSpeech:reviewOpen&&d.scr_role!=='reader'&&row.foreign_review?.timing_pending&&!row.foreign_review.words};
 }
 function setRangeEditor(i=selected,{keepView=false}={}){
  if(usesReviewTimeline()){
@@ -1109,6 +1110,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
   },
   edit:j=>{
    if(recording)return;
+   if(reviewOpen&&d.rows[j]?.foreign_review&&frame.contentWindow.openForeignReview?.(d.rows[j].source))return;
    if(reviewOpen&&d.rows[j]?.source!=null){frame.contentWindow.focusSource?.(d.rows[j].source);frame.contentWindow.manuscriptTrack?.(d.rows[j].source);return}
    if(reviewOpen){setSelected(j);if(d.rows[j]?.added_id&&!d.rows[j].screen_hint)frame.contentWindow.focusAddedDialogue?.(d.rows[j].added_id);return}
    if(panel.classList.contains('deliveryView')){
@@ -1117,6 +1119,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
    if(editing!==j)openEdit(j,true);
    if(editing===j)rowNodes[j].scrollIntoView({block:'nearest'});
   },
+  alignTiming:reviewOpen?(item)=>frame.contentWindow.alignForeignReview?.(d.rows[item.row].source):undefined,
   highlightSource:j=>{if(reviewOpen)frame.contentWindow.highlightRailSource?.(d.rows[j])},
   locateHint:j=>{
    const pair=trackInterval(j);if(pair)locateRangeStart(pair[0]);setSelected(j);
@@ -1780,6 +1783,13 @@ window.previewSpeechSegment=k=>{
  });
 };
 window.selectSourceRow=source=>{if($('docRange').pointerEditing||!reviewOpen||locked()||opened!==null||punch)return;const i=d.rows.findIndex(r=>r.source===source);if(i>=0)setSelected(i)};
+window.listenForeignReview=(source,start,end,play)=>{
+ if(!reviewOpen||punch||opened!==null||!Number.isInteger(start)||!Number.isInteger(end)||start<0||start>=end||end>maxFrame())return;
+ const i=d.rows.findIndex(r=>r.source===source);
+ if(i<0)return;
+ candidatePreview=null;setSelected(i);gotoFrame(start);
+ if(play){previewEnd=end;run()}
+};
 let cellQueue=Promise.resolve(),formWrite=Promise.resolve(),cellError=null,pcReview=false;
 const panel=$('list').closest('.panel');
 let sourceListOrder=[];

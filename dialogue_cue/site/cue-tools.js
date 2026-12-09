@@ -420,6 +420,34 @@ const CueTools=(()=>{
   }
   out.append(chars.slice(pos).join(''));return out;
  }
+  function reviewOption(value,label,description,selected,onChange){
+    const option=document.createElement('label');option.className='reviewOption';option.title=description;
+    const radio=document.createElement('input');radio.type='radio';radio.name='reviewChoice';
+    radio.value=value;radio.checked=value===selected;radio.setAttribute('aria-label',description);
+    radio.onchange=()=>onChange(value);
+    option.append(radio,label);return option;
+  }
+  function markText(node,text,positions=[],adoptions=[]){
+    const chars=Array.from(text), marked=new Set(positions), adopted=new Set(adoptions);
+    const styleAt=i=>marked.has(i)?'reviewDiff':adopted.has(i)?'reviewInsertion':'';
+    node.replaceChildren();
+    for(let i=0;i<chars.length;){
+      const style=styleAt(i);
+      let end=i+1;
+      while(end<chars.length&&styleAt(end)===style)end++;
+      const run=chars.slice(i,end).join('');
+      if(style){
+        const mark=document.createElement(style==='reviewDiff'?'mark':'span');mark.className=style;mark.textContent=run;node.append(mark);
+      }else node.append(run);
+      i=end;
+    }
+  }
+  function comparisonLine(label,text,positions,side){
+    const line=document.createElement('span'),key=document.createElement('strong'),words=document.createElement('span');
+    line.className='reviewComparison';key.textContent=label;
+    if(side)line.dataset.side=side;
+    markText(words,text||'—',positions);line.append(key,words);return line;
+  }
  function trackComment(change){
   const quote=parts=>parts.map(part=>'「'+part+'」').join('、');
   if(change.action==='speech_insert')return '转写增词 · '+quote(change.after);
@@ -504,7 +532,7 @@ const CueTools=(()=>{
  function recognitionLabel(text){
   return (text||'').replace(/(?:MOSS\s*(?:原声转写|识别原声|转写)|实录转写)/gi,'对白识别').replace(/等待 MOSS 超时/gi,'等待对白识别超时');
  }
- return {recognitionLabel,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing};
+ return {reviewOption,markText,comparisonLine,recognitionLabel,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing};
 })();
 
 // One amplitude sample per 10 ms, in 32-second chunks relative to media start.

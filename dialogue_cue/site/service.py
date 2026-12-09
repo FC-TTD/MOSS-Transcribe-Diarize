@@ -3807,49 +3807,70 @@ def cancelled_split_ranges(rows):
 
 def foreign_review_options(job, row):
     if (job.get('scr_scenario') != 'foreign' or job.get('scr_analysis') in ('queued', 'transcribing')
-            or not mw.pending_candidate(row) or row.get('kind')
+            or row['status'] not in ('review', 'ready') or row.get('kind')
             or row.get('role') in ('画面字幕', '上屏字幕', '片头字幕')):
         return None
+    words_pending = mw.pending_candidate(row)
+    if not words_pending and not row.get('foreign_review_confirmed_text'):
+        return None
+    unplaced = not (row.get('in') and row.get('out'))
+    options = dict(words=words_pending, unplaced=unplaced)
     segments = job.get('segments', [])
-    selected = sorted({i for i in row.get('ids', []) if type(i) is int and 0 <= i < len(segments)})
-    if not selected:
-        return {}
-    rate, drop, origin = dt.base(job)
-    speech = sorted((segments[i] for i in selected), key=lambda segment: segment['start'])
-    start = max(0, math.floor(Fraction(str(speech[0]['start'])) * rate))
-    end = min(math.ceil(job['duration'] * rate),
-              max(math.ceil(Fraction(str(segment['end'])) * rate) for segment in speech))
-    translations = [(segment.get('zh') or '').strip() for segment in speech]
-    text = ' '.join(translations) if all(translations) else ''
-    options = {'translation': text} if 0 < len(text) <= 12000 else {}
-    if start < end:
-        options['timing'] = dict(zip(('in', 'out'), (clock(origin + t, rate, drop) for t in (start, end))))
-    return options
+    speech = sorted((segments[i] for i in set(row.get('ids', []))
+                     if type(i) is int and 0 <= i < len(segments)), key=lambda segment: segment['start'])
+    if speech:
+        rate, drop, origin = dt.base(job)
+        start = max(0, math.floor(Fraction(str(speech[0]['start'])) * rate))
+        end = min(math.ceil(job['duration'] * rate),
+                  max(math.ceil(Fraction(str(segment['end'])) * rate) for segment in speech))
+        if start < end:
+            pair = {key:clock(origin + t,rate,drop) for key,t in (('in',start),('out',end))}
+            options['timing'] = pair
+            options['timing_pending'] = (not row.get('foreign_review_kept_time') and not row.get('timing_edit')
+                                         and any(row.get(key) != time for key,time in pair.items()))
+        translations = [(segment.get('zh') or '').strip() for segment in speech]
+        translation = ' '.join(translations) if all(translations) else ''
+        if words_pending and 0 < len(translation) <= 12000:
+            options['translation'] = translation
+            source = row.get('subtitle_text', dialogue_text(job, row))
+            if len(source) + len(translation) <= 2000:
+                changes = [op for op in SequenceMatcher(None,source,translation).get_opcodes() if op[0]!='equal']
+                options['source_diff'] = [i for _,a,b,_,_ in changes for i in range(a,b)]
+                options['translation_diff'] = [i for _,_,_,a,b in changes for i in range(a,b)]
+    return options if words_pending or unplaced or options.get('timing_pending') else None
 
 
 def apply_foreign_review(job, index, body, change):
     row = job['rows'][index]
     choice = body.get('choice')
+    labels = {'retain':'保留台本','adopt':'采用中文译文','edit':'改词',
+              'align':'对齐原声时码','keep_time':'保留原时间'}
     options = foreign_review_options(job, row)
-    if options is None or choice not in ('retain', 'adopt', 'align'):
+    if options is None or choice not in labels:
         raise ValueError('本句已无待审操作，请刷新后核对')
-    align = choice == 'align' or body.get('align') is True
-    if align and not options.get('timing'):
-        raise ValueError('没有可用于对齐的原声时段')
-    if choice == 'adopt' and not options.get('translation'):
-        raise ValueError('没有可采用的中文译文')
-    if align:
-        row.update(options['timing'], timing_edit=job['revision'] + 1)
-        validate_range(job, row)
-    if choice != 'align':
+    if choice in ('align', 'keep_time'):
+        if not options.get('timing_pending') or (choice=='keep_time' and options['unplaced']):
+            raise ValueError('本句时码已处理，请刷新后核对')
+        if choice == 'align':
+            row.update(options['timing'], timing_edit=job['revision'] + 1)
+            validate_range(job, row)
+        else:
+            row['foreign_review_kept_time'] = True
+    else:
+        if not options['words']:
+            raise ValueError('本句台词已确认，请刷新后核对')
+        text = options.get('translation') if choice=='adopt' else body.get('text') if choice=='edit' else None
+        if choice!='retain' and (not isinstance(text,str) or not text.strip() or len(text)>12000):
+            raise ValueError('没有可采用的译文或改词内容')
         if row.get('in') and row.get('out'):
             adopt_row(job, index, {'action': 'accept_match'})
         else:
             row.update(human_confirmed=True, reason='台词需定位')
-        if choice == 'adopt':
-            row.update(subtitle_text=options['translation'], words_edited=True)
+        row['foreign_review_confirmed_text'] = True
+        if choice!='retain' and text.strip()!=row.get('subtitle_text',dialogue_text(job,row)):
+            row.update(subtitle_text=text.strip(), words_edited=True)
             record_source_edit(job, change, 'line', [change['before']], [index])
-    change['label'] = {'retain': '保留台本', 'adopt': '采用中文译文', 'align': '对齐原声时码'}[choice]
+    change['label'] = labels[choice]
 
 
 def review_view(d):

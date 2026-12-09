@@ -162,6 +162,7 @@ const manuscript = (() => {
   context.hidden=!context.childNodes.length;positionPopup();
  }
  let insertionSlots=new Map();
+ let spacedReviewRows=new Set();
  function positionNotes(){
   const anchors=new Map();
   for(const line of text.querySelectorAll('[data-book-line]')){
@@ -174,6 +175,17 @@ const manuscript = (() => {
    if(b.hidden!==hidden)b.hidden=hidden;
    if(!hidden)visible.push([b,b.hasAttribute('data-foreign-review')?anchor.querySelector('.sourceDialogueCell')||anchor:anchor]);
   }
+  const heights=new Map();
+  for(const [card,anchor] of visible){
+   if(!card.hasAttribute('data-foreign-review'))continue;
+   const paragraph=anchor.closest('p');
+   if(!paragraph)continue;
+   const offset=anchor.getBoundingClientRect().top-paragraph.getBoundingClientRect().top;
+   heights.set(paragraph,(heights.get(paragraph)??offset)+card.offsetHeight+8);
+  }
+  for(const paragraph of spacedReviewRows)if(!heights.has(paragraph))paragraph.style.minHeight='';
+  for(const [paragraph,height] of heights)paragraph.style.minHeight=Math.ceil(height)+'px';
+  spacedReviewRows=new Set(heights.keys());
   const origin=rail.getBoundingClientRect().top;
   const measurements=insertionSlots.size?null:visible.map(([b,a])=>[a.getBoundingClientRect().top-origin,b.offsetHeight]);
   let bottom=0;
@@ -508,18 +520,31 @@ const manuscript = (() => {
    if(!card.personal.length&&!card.history&&card.review==null)return upper;
    const wrap=node('div','marginComment noteCard');wrap.dataset.anchor=card.anchor;
    if(card.review!=null){
-    const i=card.review,r=job.rows[i],options=r.foreign_review,actions=node('div','foreignReviewActions');
+    const i=card.review,r=job.rows[i],options=r.foreign_review,issues=node('div','foreignIssues');
     wrap.dataset.foreignReview='';
-    actions.setAttribute('role','group');actions.setAttribute('aria-label','待审台词 · 原稿第 '+(r.line+1)+' 行');
-    const add=(label,title,enabled,run)=>{
-     const control=button(label,run);control.disabled=!enabled;control.title=title;
-     actions.append(control);
+    issues.setAttribute('role','group');issues.setAttribute('aria-label','待审差异 · 原稿第 '+(r.line+1)+' 行');
+    const editable=parent.canRestoreTrackMark?.();
+    const issue=(kind,label,quick,save)=>{
+     const line=node('div','foreignIssueLine');
+     const detail=button(label,()=>window.openForeignReview(i,kind));detail.className='reviewIssue';
+     line.append(detail);
+     if(editable&&quick){
+      const action=button(quick,async()=>{
+       action.disabled=true;
+       try{if(!await save())prompt(el('topnote').textContent)}
+       finally{action.disabled=false}
+      });
+      action.className='issueQuick';
+      if(kind==='timing')action.prepend(CueTools.alignTimingIcon());
+      line.append(action);
+     }
+     issues.append(line);
     };
-    add('采用',options.translation?'采用中文译文':'没有可采用的中文译文',Boolean(options.translation),()=>openForeignReview(i,'adopt'));
-    add('保留','保留当前台本台词',true,()=>openForeignReview(i,'retain'));
-    if(options.timing)add('对齐','按原声时段对齐时码',true,()=>openForeignReview(i,'align'));
-    else add('定位','在时间轴手动定位',true,()=>openCue(i,true));
-    wrap.append(actions);
+    if(options.words)issue('words',options.translation?'字词差异':CueTools.recognitionLabel(r.reason)||'未找到对应原声',
+      '保留原文',()=>saveForeignReview(i,'retain'));
+    if(options.timing_pending)issue('timing','时间偏移','对齐原声',()=>saveForeignReview(i,'align'));
+    else if(options.unplaced)issue('locate','待定位');
+    wrap.append(issues);
    }
    if(upper){upper.classList.replace('marginComment','noteCardPrompt');wrap.append(upper)}
    for(const {target,row,line} of card.personal){
