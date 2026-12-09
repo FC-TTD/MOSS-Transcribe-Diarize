@@ -408,13 +408,13 @@ def process_scr_media(key):
         if not draft['segments']:
             raise ValueError('没有识别到对白，请核对所选音轨')
         foreign=draft.get('scr_scenario')=='foreign'
+        source_intervals = scr_import.source_intervals(draft)
         use_original_time = draft.get('scr_source_mode') != 'untimed'
         if foreign:
             scr_reel.translate(draft['segments'],scr_media_cache(draft, 'translations'),ask,progress)
         for i,row in enumerate(draft['rows']):
-            if use_original_time:
-                source=row.get('source_values',{}).get('in','')
-                at=scr_import.source_frame(source,rate,drop,offset)
+            if not foreign and use_original_time:
+                at = scr_import.source_frame(row.get('source_values',{}).get('in'),rate,drop,offset)
                 if at is not None and not 0<=at<draft['duration']*rate:continue
             if row.get('role') in ('画面字幕','上屏字幕','片头字幕'):continue
             indices.append(i)
@@ -425,14 +425,13 @@ def process_scr_media(key):
                 instructions=prompt+'\n译制片可按原声译文和上下文匹配，不改写导演台词。'
                 return scr_reel.match_batches(data,lambda batch:match_once(key,instructions,batch,recover_format=True))
             speech=[{**s,'original':s['text'],'text':s.get('zh') or s['text']} for s in draft['segments']]
-            references=None
-            if foreign and any(draft['rows'][i].get('source_values') for i in indices):
-                references=[]
+            references = None
+            if foreign:
+                references = []
                 for i in indices:
-                    row=draft['rows'][i]
-                    start = (scr_import.source_frame(row.get('source_values',{}).get('in'),rate,drop,offset)
-                             if use_original_time else None)
-                    references.append(dict(role=row.get('role',''),seconds=None if start is None else float(start/rate)))
+                    interval = source_intervals.get(i)
+                    start = interval[0] if interval else None
+                    references.append(dict(role=draft['rows'][i].get('role',''),seconds=None if start is None else float(start/rate)))
             candidates=align(originals,speech,rate,drop,offset,performance=True,call=match,references=references)
     except (ValueError, OSError, httpx.HTTPError, KeyError, TypeError, IndexError,subprocess.SubprocessError) as exc:
         error=str(exc)[:220] if isinstance(exc,ValueError) else '对白分析中断（'+type(exc).__name__+'），可继续处理。'
@@ -463,37 +462,43 @@ def process_scr_media(key):
                         row.get('spans') or row.get('kind') or row['status'] in ('excluded','merged')
                         or row.get('reason')=='台词待定位确认'):
                     continue
-                if references is not None and not candidate['ids'] and candidate.get('fit') in ('equivalent','adapted','uncertain','unlocated'):
-                    row.update(status='review',reason=candidate['reason'],ids=[])
-                    if not row.get('source_values',{}).get('out'):
-                        row.pop('in',None)
-                        row.pop('out',None)
+                anchor = source_intervals.get(indices[candidate['line']])
+                if not foreign and anchor and not row.get('in'):
+                    row.update({'in': clock(offset + anchor[0], rate, drop), 'out': clock(offset + anchor[1], rate, drop)})
+                if foreign and anchor:
+                    first, last = anchor
+                    source = row['source_values']
+                    overlap = [i for i in candidate['ids'] if
+                               draft['segments'][i]['start'] * rate < last and draft['segments'][i]['end'] * rate > first]
+                    complete = bool(source.get('in') and source.get('out'))
+                    matched = candidate['status'] == 'ready' and bool(candidate['ids']) and (not complete or bool(overlap))
+                    reason = candidate['reason']
+                    if matched:
+                        suffix = ' · 出点为估算' if not source.get('out') else ' · 入点为估算' if not source.get('in') else ''
+                        reason = '对白语义匹配' + suffix
+                    elif candidate['status'] == 'ready':
+                        reason = '原声与原台本时段不重合，待核对'
+                    row.update({'in': clock(offset + first, rate, drop), 'out': clock(offset + last, rate, drop),
+                                'status': 'ready' if matched else 'review', 'reason': reason,
+                                'ids': candidate['ids'] if matched else overlap})
                     continue
                 if not candidate.get('in') or not candidate.get('out'):
+                    if foreign:
+                        row.update(status='review', reason=candidate['reason'], ids=[])
+                        row.pop('in', None)
+                        row.pop('out', None)
                     continue
                 timing = {k:candidate[k] for k in ('in','out','ids')}
                 try:
                     validate_range(latest,timing)
                 except ValueError:
                     continue
-                if references is not None:
-                    if candidate['reason']=='多句共用语音段，请核对边界':
-                        row.update(status='review',reason=candidate['reason'],ids=[])
-                        if not row.get('source_values',{}).get('out'):
-                            row.pop('in',None)
-                            row.pop('out',None)
-                        continue
-                    if row.get('in') and row.get('source_values',{}).get('out'):
-                        row['ids']=timing['ids']
-                    else:
-                        row.update(timing)
-                    if use_original_time or candidate['status'] == 'review':
-                        row.update(status=candidate['status'],reason=candidate['reason'])
-                    else:
-                        row.update(status='review',reason='原声语义匹配，待导演核对')
+                if foreign:
+                    row.update(timing, status=candidate['status'], reason=candidate['reason'])
                 elif row.get('in'):
                     if not row.get('ids'):row['ids']=timing['ids']
-                else:row.update(timing,status='review',reason='对白分析候选，待导演核对')
+                else:
+                    row.update(timing,status='review',reason='对白分析候选，待导演核对')
             latest['revision'] += 1
         elif not error:
             error = '分析期间台本已更新，保留人工修改。'
@@ -2285,6 +2290,7 @@ def scr_attach_media(draft, media, digest, duration, analysis):
     draft.pop('other_rows')
     draft.update(kind='media',media=media.name,media_sha256=digest,duration=duration,match_policy=3,
                  subtitle_settings={'timing':'tap'},scr_analysis='queued' if analysis else 'off')
+    scr_import.place_source_timing(draft)
 
 
 def scr_import_scope(project):
@@ -2524,6 +2530,7 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint):
                          scr_media_name=Path(media.filename or filename).name, duration=duration, origin=origin,
                          revision=revision + 1, segments=[], scr_analysis='queued',
                          scr_analysis_message='等待识别原声', scr_analysis_at=time.time())
+            scr_import.place_source_timing(draft)
             save(draft)
 
     pool.submit(process_scr_media, key)

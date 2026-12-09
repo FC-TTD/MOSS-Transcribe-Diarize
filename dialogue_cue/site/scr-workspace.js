@@ -266,9 +266,12 @@ function renderFiles() {
     const modeHint = document.createElement('small');
     modeHint.className = 'import-hint';
     modeField.append(modeHint);
+    const foreignHint = document.createElement('p');
+    foreignHint.className = 'destination import-hint';
+    foreignHint.textContent = '沿用原台本时码，按原声核对。缺少出点时给出估算区间。';
     const analysisField = field('识别原声对白', analysis, 'checkbox');
     grid.append(field('项目类型', scenario, 'destination'), field(mediaFirst?'配套台本（可选）':'原片视频或原声音频（可选）', media, 'destination'),
-      modeField, analysisField, overrideField, rateField, startField);
+      modeField, foreignHint, analysisField, overrideField, rateField, startField);
     const result = document.createElement('output');
     const previewStatus = document.createElement('output');
     const feedback = document.createElement('div');
@@ -289,13 +292,12 @@ function renderFiles() {
       const canAlign = selectedMedia && (!mediaFirst || !!media.files.length);
       const foreign = scenario.value === 'foreign';
       const inheritedBase = !!lookup(target.value)?.time_base;
-      modeField.hidden = !canAlign;
-      if (!canAlign || resetMode) mode.value = canAlign && foreign ? 'untimed' : 'auto';
-      mode.options[1].textContent = foreign ? '按原声语义对本' : '按对白重新定位';
+      modeField.hidden = !canAlign || foreign;
+      foreignHint.hidden = !canAlign || !foreign;
+      if (!canAlign || resetMode || foreign) mode.value = 'auto';
+      mode.options[1].textContent = '按对白辅助定位';
       modeHint.textContent = mode.value === 'untimed'
-        ? foreign
-          ? 'MOSS 转写原声后，按语义匹配台本原句，时间作为导演核对的建议。'
-          : '识别原声对白，用实际对白的时间辅助定位台词。'
+        ? '先保留已有时码，缺少时码的台词可按对白辅助定位。'
         : '沿用台本已有时间码。';
       analysisField.hidden = !selectedMedia || (canAlign && (foreign || mode.value === 'untimed'));
       analysis.disabled = analysisField.hidden;
@@ -365,7 +367,7 @@ el('import').onsubmit = async event => {
         form.append('scenario', item.scenario.value);
         if (media) {
           form.append('media',media);
-          form.append('analysis', String(item.mode.value === 'untimed' || (!item.analysis.disabled && item.analysis.checked)));
+          form.append('analysis', String(item.scenario.value === 'foreign' && !!script || item.mode.value === 'untimed' || (!item.analysis.disabled && item.analysis.checked)));
         }
         if (target === 'new') {
           form.append('task_name', item.taskNameForFile);
@@ -558,15 +560,16 @@ async function updateSingleImport() {
     label.title = files[index]?.name || '';
   });
   const align = !!script && hasMedia;
-  if (!align || semanticDefault !== (align && foreign)) el('singleMode').value = align && foreign ? 'untimed' : 'auto';
+  if (!align || foreign || semanticDefault !== (align && foreign)) el('singleMode').value = 'auto';
   semanticDefault = align && foreign;
-  el('singleMode').options[1].textContent = foreign ? '按原声语义对本' : '按对白重新定位';
+  el('singleMode').options[1].textContent = '按对白辅助定位';
   const retime = el('singleMode').value === 'untimed';
   el('singleSettings').hidden = !scenario || (!script && !hasMedia);
-  el('singleModeField').hidden = el('singleModeHint').hidden = !align;
-  el('singleModeHint').textContent = retime
-    ? (foreign ? 'MOSS 转写原声，按语义匹配台本原句，时间由导演核对。' : '识别原声对白，用实际对白的时间辅助定位。')
-    : '沿用台本已有时间码。';
+  el('singleModeField').hidden = !align || foreign;
+  el('singleModeHint').hidden = !align;
+  el('singleModeHint').textContent = foreign
+    ? '沿用原台本时码，按原声核对。缺少出点时给出估算区间。'
+    : retime ? '先保留已有时码，缺少时码的台词可按对白辅助定位。' : '沿用台本已有时间码。';
   const showAnalysis = hasMedia && !(align && (foreign || retime));
   el('singleAnalysis').disabled = el('singleAnalysisField').hidden = !showAnalysis;
   const inherited = !!singleTask?.time_base;

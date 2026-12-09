@@ -1,4 +1,6 @@
 """Read SCR source cues without rewriting their original timecodes."""
+from bisect import bisect_left, bisect_right
+import math
 import re
 from fractions import Fraction
 
@@ -223,9 +225,75 @@ def _group_starts(starts):
     return groups
 
 
+def source_intervals(job):
+    """Map supplied source timecodes to picture-relative review intervals."""
+    if 'duration' not in job or job.get('kind') != 'media':
+        return {}
+    rate, drop, origin = timing.base(job)
+    separator = ';' if drop else ':'
+    last_frame = frame(f'23:59:59{separator}{round(rate)-1:02}', rate, drop)
+    limit = min(math.ceil(job['duration'] * rate), last_frame - origin)
+    sources = {}
+    for index, row in enumerate(job['rows']):
+        if row['status'] in ('excluded', 'merged') or row.get('kind') or row.get('spans'):
+            continue
+        if row.get('role') in ('画面字幕', '上屏字幕', '片头字幕'):
+            continue
+        source = row.get('source_values') or {}
+        start, end = (source_frame(source.get(field), rate, drop, origin) for field in ('in', 'out'))
+        if start is not None and 0 <= start < limit:
+            sources[index] = (start, end)
+        elif not source.get('in') and end is not None and 0 < end <= limit:
+            sources[index] = (None, end)
+
+    starts = sorted({start for start, _ in sources.values() if start is not None})
+    intervals = {}
+    for index, (start, end) in sources.items():
+        row = job['rows'][index]
+        source = row['source_values']
+        length = timing.reading_frames(row.get('subtitle_text') or source.get('text', ''), rate, 230)
+        length = min(math.ceil(rate * 8), max(math.ceil(rate * 1.2), length))
+        if start is None:
+            previous = bisect_left(starts, end)
+            floor = starts[previous - 1] if previous else 0
+            start = max(floor, end - length)
+        elif end is None or not start < end <= limit:
+            next_start = bisect_right(starts, start)
+            ceiling = starts[next_start] if next_start < len(starts) else limit
+            end = min(ceiling, start + length)
+        if start < end:
+            intervals[index] = [start, end]
+    return intervals
+
+
+def source_timing_pending(row):
+    return (not row.get('human_confirmed') and not row.get('timing_edit')
+            and row.get('reason') not in ('人工确认', '台词待定位确认'))
+
+
+def place_source_timing(job):
+    intervals = source_intervals(job)
+    if not intervals:
+        return
+    rate, drop, origin = timing.base(job)
+    for index, pair in intervals.items():
+        row = job['rows'][index]
+        if not source_timing_pending(row):
+            continue
+        if job.get('scr_scenario') != 'foreign' and row.get('in') and row.get('out'):
+            continue
+        start, end = (clock(origin + offset, rate, drop) for offset in pair)
+        source = row['source_values']
+        reason = '原台本时码，待核对'
+        if not source.get('out'):
+            reason = '原台本入点，出点待核对'
+        elif not source.get('in'):
+            reason = '原台本出点，入点待核对'
+        row.update({'in': start, 'out': end, 'status': 'review', 'reason': reason})
+
+
 def cue_references(job):
     """One proposed interval per imported line. None means it needs manual location."""
-    import math
     from collections import Counter
     if not job.get('scr_source_type') or 'duration' not in job:
         return {}
@@ -290,4 +358,7 @@ def cue_references(job):
             end = min(next_start,start+max(math.ceil(rate*1.2),length))
         if start < end <= limit:
             refs[i] = [start,end]
+    for i, pair in (source_intervals(job).items() if job.get('scr_scenario') else ()):
+        if source_timing_pending(job['rows'][i]):
+            refs[i] = pair
     return refs

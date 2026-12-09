@@ -86,7 +86,7 @@ DUBBING_PROMPT = """你为译制片导演逐行对本。script 是有稳定行�
 speech 是带 segment_index、起止秒数、英语等原声和中文参考译文的语音段。结合原声、同一轮发言、原稿时间和相邻对白选择语音段。
 对每个 script 行号返回 {"lines":[{"line":整数,"parts":[{"ids":[连续的语音段编号],"fit":"equivalent"}]}]}。
 每行一个整句判断。一句可跨多个连续语音段。只使用给出的行号和段编号。原台本逐字保留，由系统按行号关联。
-equivalent 表示整句说的是同一件事，或在追问、要求、回答同一个问题。按配音导演听感宽松判断。
+equivalent 表示大意一致。只要核心行动、事实、意图或所回答的问题相同，即使逐字不一致、换了句式或省略非关键细节，也判 equivalent。时间接近可辅助区分同义或重复台词。
 称呼、表演提示（气、笑、停顿）、催促或礼貌词、语序、增减衔接词、口语化、非关键细节以及本土化表达可以不同。
 adapted 表示核心意思明显改变，例如把同意说成拒绝、改变关键动作对象、问的或答的是另一件事。仍给出实际对应时段供导演回听。
 uncertain 表示无法判断是否对应，如只有相同人名、多人争用同段或时序存在歧义。没有对应语音则 parts 为空。独立的笑声、叹气、呼吸等声音提示，须有相应的声音转写证据才匹配。"""
@@ -308,13 +308,14 @@ def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True,
             if 0<=start<end:
                 row.update({'in':clock(offset+math.floor(start*rate),rate,drop),
                             'out':clock(offset+math.ceil(end*rate),rate,drop)})
-    for i, reason in clear_timed_matches(rows, lines, segments).items():
-        rows[i].update(status='ready', reason=reason)
+    if references is None:
+        for i, reason in clear_timed_matches(rows, lines, segments).items():
+            rows[i].update(status='ready', reason=reason)
     # A model may append the opening of a neighbouring line to an otherwise
     # sound match. Preserve the proposal for audition when the tail contains
     # a distinctive phrase from a nearby untimed line, absent from this one.
     for i,r in enumerate(rows):
-        if r['status']!='ready' or len(r['ids'])<2:continue
+        if references is not None or r['status']!='ready' or len(r['ids'])<2:continue
         tail=normalized(segments[r['ids'][-1]]['text'])
         source=normalized(lines[r['line']][r['a']:r['b']])
         grams={tail[n:n+3] for n in range(len(tail)-2)}
@@ -341,7 +342,7 @@ def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True,
                 reason='对白意思明显不同，待核对'
             elif not near:
                 reason='与原台本时间偏离，待核对'
-            elif r.get('fit')!='equivalent' or tuple(ids)!=r.get('semantic_ids') or r['status']!='ready':
+            elif r.get('fit')!='equivalent' or tuple(ids)!=r.get('semantic_ids'):
                 reason='对白含义或边界待核对'
             else:
                 reason='译制对白语义匹配'
