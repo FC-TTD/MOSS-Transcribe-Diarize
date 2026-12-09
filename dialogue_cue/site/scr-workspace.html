@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>台本审校 · 项目管理</title>
+  <link rel="stylesheet" href="./scr-workspace.css">
+  <script src="./scr-review-settings.js" defer></script>
+  <script src="./scr-workspace.js" defer></script>
+  <link rel="stylesheet" href="./scr-source-table.css">
+  <script src="./cue-tools.js" defer></script>
+  <script src="./scr-delivery.js" defer></script>
+<style>
+#mediaEntry{margin-inline-start:6px}
+#taskReviewExportDialog{box-sizing:border-box;width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid #4a6053;border-radius:12px;background:#1b2520;color:#f2f7f3;color-scheme:dark}
+#taskReviewExportDialog::backdrop{background:#07100bb8}
+</style>
+</head>
+<body>
+<header class="header">
+  <strong>台本审校</strong>
+  <div class="session"><span id="account"></span><button id="logout" hidden>退出登录</button></div>
+</header>
+<main>
+  <section id="login" class="sign-in" hidden>
+    <h1>登录台本审校</h1>
+    <a class="primary" id="company" hidden>企业微信扫码登录</a>
+    <a id="legacy" href="/" hidden>返回字幕工作台</a>
+    <button id="demo" hidden>使用演示账号</button>
+    <form id="stageLogin" hidden>
+      <p>Stage 测试账号</p>
+      <label>账号<input name="username" autocomplete="username" required maxlength="120"></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+      <button class="primary">登录</button>
+    </form>
+    <p id="loginStatus" role="alert"></p>
+  </section>
+  <section id="workspace" hidden>
+    <div class="heading"><h1>项目管理</h1><div><a id="otherTools" href="/" hidden>字幕工作台</a> <button id="refresh">刷新</button></div></div>
+    <div id="importRuns" aria-label="素材导入状态" hidden></div>
+    <div class="panes">
+      <section aria-labelledby="projectsHeading">
+        <h2 id="projectsHeading">项目 <button type="button" id="addprojects" aria-label="新建项目">＋</button></h2>
+        <input id="query" type="search" placeholder="搜索项目或任务" aria-label="搜索项目或任务">
+        <div id="projects" class="items"></div>
+      </section>
+      <section aria-labelledby="tasksHeading">
+        <h2 id="tasksHeading">任务 <button type="button" id="addtasks" aria-label="新建任务">＋</button></h2>
+        <div id="tasks" class="items"></div>
+        <button id="batch" hidden>批量导入台本</button>
+      </section>
+      <section id="taskDetail" aria-labelledby="title">
+        <h2 id="title">任务详情</h2>
+        <section id="scriptSubtask" class="task-stage" aria-labelledby="scriptSubtaskTitle">
+          <h3 id="scriptSubtaskTitle" class="task-stage-title">台本审校</h3>
+          <div class="task-stage-body">
+            <p class="muted" id="permission"></p>
+            <p id="delivery" class="muted"></p>
+            <a class="primary" id="open" hidden>开始审校</a>
+            <button type="button" id="editScrSettings" hidden>设置</button>
+            <button type="button" id="mediaEntry" hidden>导入素材</button>
+            <button type="button" id="taskReviewExport" hidden>导出</button>
+
+            <form id="import" hidden>
+              <label>选择批量导入文件<input id="files" name="script" type="file" required multiple accept=".mp4,.mov,.mkv,.m4v,.webm,.avi,.wav,.mp3,.aac,.ogg,.flac,.txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md"></label>
+              <details class="importInfo"><summary aria-label="查看素材导入说明">ⓘ</summary><p id="importHelp"></p></details>
+              <div id="fileSettings"></div>
+              <button class="primary" id="submitImport" disabled>确认批量导入</button>
+              <button type="button" id="cancelBatch" hidden>返回任务详情</button>
+            </form>
+            <p class="muted" id="scopeStatus" role="status"></p>
+          </div>
+        </section>
+        <section id="reviewSubtask" class="task-stage" hidden aria-labelledby="reviewSubtaskTitle">
+          <h3 id="reviewSubtaskTitle" class="task-stage-title">对白录音复核与交付</h3>
+          <div class="task-stage-body">
+            <p id="reviewSummary" class="muted" role="status"></p>
+            <div id="reviewInputs"></div>
+          </div>
+        </section>
+
+      </section>
+    </div>
+  </section>
+  <dialog id="taskReviewExportDialog" class="taskImportDialog" aria-labelledby="taskReviewExportTitle">
+    <div class="heading"><h2 id="taskReviewExportTitle">对白复核</h2><button id="closeTaskReviewExport" type="button">关闭</button></div>
+    <div id="taskReviewExportBody"></div>
+  </dialog>
+  <dialog id="taskImportDialog" aria-labelledby="taskImportTitle">
+    <h2 id="taskImportTitle">导入审校素材</h2>
+    <form id="singleImport">
+      <label id="importScenarioField" class="import-mode">项目类型
+        <select id="importScenario" required autofocus>
+          <option value="">请选择项目类型</option>
+          <option value="original">中文片配音</option>
+          <option value="foreign">外语片译制</option>
+        </select>
+      </label>
+      <fieldset class="import-materials" id="importMaterials" disabled>
+        <legend>素材</legend>
+        <p id="currentScrMedia" class="import-hint" hidden></p>
+        <div class="material-row" id="importScriptRow">
+          <label for="importScript">台本</label><span id="importScriptName" class="material-name">未选择</span>
+          <input id="importScript" type="file" aria-label="选择台本" accept=".txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md">
+          <button type="button" data-pick="importScript" aria-label="选择台本">选择文件</button>
+        </div>
+        <div class="material-row">
+          <label for="importVideo">原片视频</label><span id="importVideoName" class="material-name">未选择</span>
+          <input id="importVideo" type="file" aria-label="选择原片视频" accept=".mp4,.mov,.mkv,.m4v,.webm,.avi">
+          <button type="button" data-pick="importVideo" aria-label="选择原片视频">选择文件</button>
+        </div>
+        <div class="material-row">
+          <label for="importAudio">原声音频</label><span id="importAudioName" class="material-name">未选择</span>
+          <input id="importAudio" type="file" aria-label="选择原声音频" accept=".wav,.mp3,.m4a,.flac,.aac,.ogg">
+          <button type="button" data-pick="importAudio" aria-label="选择原声音频">选择文件</button>
+        </div>
+        <p class="import-hint" id="importMaterialHint">视频和音频任选其一，至少选择一份素材。</p>
+      </fieldset>
+      <div class="settings-grid" id="singleSettings" hidden>
+        <label id="singleModeField" class="destination">对本方式
+          <select id="singleMode" aria-describedby="singleModeHint">
+            <option value="auto">保留台本时间</option>
+            <option value="untimed">按原声语义对本</option>
+          </select>
+        </label>
+        <p class="destination import-hint" id="singleModeHint" hidden></p>
+        <label class="checkbox" id="singleAnalysisField"><input type="checkbox" id="singleAnalysis">识别原声对白</label>
+        <label class="checkbox" id="singleOverrideField"><input type="checkbox" id="singleOverride">手动指定帧率和起点</label>
+        <label id="singleRateField">帧率<select id="singleRate"></select></label>
+        <label id="singleStartField">起始时间码<input id="singleStart" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}"></label>
+      </div>
+      <p class="import-hint" id="timecodeHint" hidden></p>
+      <div class="import-dialog-footer">
+        <div class="single-import-feedback">
+          <p class="muted" id="singleFeedback" role="status"></p>
+          <button type="button" id="singleRetry" hidden>重试预检</button>
+        </div>
+        <button type="button" id="closeTaskImport">取消</button>
+        <button class="primary" id="singleSubmit" disabled>导入并打开</button>
+      </div>
+    </form>
+  </dialog>
+  <p role="status" id="status">正在检查登录状态…</p>
+</main><div id="newUnit" hidden><form><label id="unitLabel" for="unitName"></label><input id="unitName" maxlength="120" required><button class="primary" value="create">创建</button><button value="cancel" formnovalidate>取消</button></form></div>
+</body>
+</html>

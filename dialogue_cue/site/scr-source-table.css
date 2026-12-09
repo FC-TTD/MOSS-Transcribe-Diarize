@@ -1,0 +1,45 @@
+.sourceSheet{--source-cols:minmax(12rem,1fr);min-width:0}
+.sourceSheetRow{display:grid;grid-template-columns:2.2rem var(--source-cols);min-width:0;max-width:none;background:#fff}
+.sourceSheetRow::before{content:attr(data-sheet-row);text-align:center;padding:7px 1px;background:#f0f4f1;border-block-end:1px solid #d3dfd7;color:#506b5c;font:12px/1.7 system-ui}
+.sourceSheetRow:has(.bookAir,.bookCurrent)::before{
+  background:#cce4d5;
+  color:#285445;
+  font-weight:650;
+}
+.sourceSheetCell{position:relative;min-width:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;padding:7px 8px;border-inline-start:1px solid #dae4dc;border-block-end:1px solid #dae4dc}
+.sourceSheetCell.sourceTimecode{white-space:nowrap;font:13px/1.7 ui-monospace,monospace}
+.sourceSheetCell.sourceFullRow{grid-column:2/-1}
+.sourceSheetHeader,.sourceSheetHeader::before{background:#eaf1ec;color:#325446;font-weight:650}
+.sourceSheetDelimiter{position:absolute;inline-size:1px;block-size:1px;white-space:pre;clip-path:inset(50%);overflow:hidden}
+.sourcePanel .sourceSheet{overflow:auto;padding:0}
+.scrSourcePanel:not(.listTools) #manuscript.sourceSheet #bookPaper{padding:12px 9px 28px;gap:8px;grid-template-columns:minmax(0,1fr) minmax(108px,21%)}
+.scrSourcePanel:not(.listTools) #manuscript.sourceSheet #bookPaper:has(#marginNotes:empty){grid-template-columns:minmax(0,1fr)}
+.sourcePanel .sourceSheet #manuscriptText{overflow-x:auto;width:100%;border-inline:1px solid #dae4dc}
+.sourcePanel .sourceSheet #manuscriptText p{margin:0;min-width:100%}
+.sourcePanel .sourceSheet #manuscriptText .bookLine{line-height:1.55;white-space:normal;font-family:system-ui,sans-serif}
+.sourcePanel .sourceSheet #manuscriptText .sourceSheetRow{display:grid;text-indent:0}
+@media(max-width:760px){.sourcePanel .sourceSheet #manuscriptText p{min-width:100%}}
+.sourcePanel section[aria-label="配音工作台账号"]{display:none!important}
+.roleFiltered,.sourcePanel .sourceSheet .sourceSheetRow.roleFiltered{display:none!important}.roleFilter{vertical-align:middle;max-width:100%;font:12px system-ui;color:inherit;background:inherit;border:1px solid #92a89a;border-radius:4px;padding:2px}
+
+.roleFilterIcon{position:relative;display:inline-block;vertical-align:middle;width:20px;height:20px;margin-inline-start:3px;border-radius:4px;color:inherit}
+.roleFilterIcon::before{content:"";display:block;width:14px;height:14px;margin:3px;background:currentColor;clip-path:polygon(5% 12%,95% 12%,61% 53%,61% 82%,41% 93%,41% 53%)}
+.roleFilterIcon:focus-within,.roleFilterIcon[data-active=true]{background:#d2e8dc;color:#164b39;outline:1px solid currentColor}
+.roleFilterIcon select.roleFilter{position:absolute;inset:0;opacity:0;width:100%;height:100%;min-width:0;cursor:pointer}
+:has(>.roleFilterIcon):is(th,.sourceSheetCell){white-space:nowrap}
+
+#scheduleDelivery tr[data-paper-kind="candidate"] td:nth-child(3){background:#fff3c9;color:#493a14}
+#scheduleDelivery tr[data-paper-kind="hint"] td:nth-child(3){background:#f1ebf5;color:#543660}
+#scheduleDelivery tr[data-paper-kind] .paperCell{color:inherit}
+
+#scheduleDelivery th:has([aria-label="筛选台词与上屏信息"]){white-space:normal}
+.originalPassage{border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.originalPassage[data-kinds~="confirmed"]{background:var(--dialogue-approved-fill);color:#204635}
+.originalPassage[data-kinds~="candidate"]{background:var(--dialogue-candidate-fill);color:#574314}
+.originalPassage[data-kinds="hint"]{background:#efe8f4;color:#533667}
+.originalPassage[data-kinds~="excluded"]{background:#edf0ed;color:#505e55}
+.originalState{display:inline-block;font:600 12px/1.4 system-ui;margin-inline-end:4px;border-radius:3px;padding:0 4px;vertical-align:1px}
+.originalState[data-kind=confirmed]{background:#b6d9c2;color:#204635}
+.originalState[data-kind=candidate]{background:#fae09b;color:#574314}
+.originalState[data-kind=hint]{background:#e3d3ee;color:#533667}
+.originalState[data-kind=excluded]{background:#dbe2dc;color:#39493e}

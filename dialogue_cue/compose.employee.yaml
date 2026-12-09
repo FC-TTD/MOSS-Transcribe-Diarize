@@ -1,0 +1,51 @@
+services:
+  scr:
+    image: dialogue-cue-documents@sha256:ac426025ee4cee99fd8216915b7ecbe5c059a0ab96b5e905832353941cf6dcfc
+    pull_policy: never
+    working_dir: /cue
+    entrypoint:
+      - python
+      - -m
+      - uvicorn
+      - service:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --ssl-certfile
+      - /run/scr/origin.pem
+      - --ssl-keyfile
+      - /run/scr/origin.key
+      - --ssl-cert-reqs
+      - "2"
+      - --ssl-ca-certs
+      - /run/scr/gateway-client-ca.pem
+      - --no-access-log
+    environment:
+      CUE_ACCESS_MODE: employee-workspace
+      CUE_INGRESS_CLIENT_TLS: "1"
+      CUE_SCR_IAM_ORIGIN: https://prompter-accounts.ttd
+      CUE_SCR_IAM_CA_FILE: /run/scr/iam-ca.pem
+      CUE_SCR_WORKSPACE_PROOF: /run/scr/workspace-proof
+      CUE_STATE: /state
+      CUE_DATA: /data
+    volumes:
+      - ./site:/cue:ro
+      - /opt/dialogue-cue-employee/state:/state
+      - "/mnt/TTD/04_应用/dialogue-cue-preview/employee-workspace:/data"
+      - /opt/dialogue-cue-employee/private:/run/scr:ro
+      - type: bind
+        source: /opt/dialogue-cue-employee/private/luna.env
+        target: /run/luna.env
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "192.168.100.18:17988:8000"
+    restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.247.97.16/28
