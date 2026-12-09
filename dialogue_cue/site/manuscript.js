@@ -61,6 +61,7 @@ const manuscript = (() => {
  const actions={
   '标为台词':['check','标为台词','#26734c'],
   '非台词':['exclude','非台词','#86602e'],
+  '对齐原声':[CueTools.alignTimingIcon,'对齐原声','#305946'],
   '修改':['editWords','修改','#285d9c'],
   '上屏提示':['commentAdd','上屏提示','#8047a1'],
   '工作备注':[CueTools.workNoteIcon,'工作备注','var(--work-note-ink)'],
@@ -72,6 +73,7 @@ const manuscript = (() => {
   const [symbol,caption,color]=actions[label],b=button(label,run);
   b.replaceChildren(typeof symbol==='function'?symbol():icon(symbol),node('span','',caption));b.title=caption;b.setAttribute('aria-label',caption);
   if(symbol===CueTools.workNoteIcon)b.classList.add('workNoteAction');
+  if(symbol===CueTools.alignTimingIcon)b.firstElementChild.classList.add('ico');
   b.style.setProperty('--action-ink',color);return b;
  }
  function noteForSelection(excerpt){
@@ -149,7 +151,20 @@ const manuscript = (() => {
      }));
     }else context.append(tool('非台词',()=>classify(false,i)));
    }else{
-    context.append(tool('非台词',()=>classify(false,i)),tool('修改',()=>editBookWords(i)),
+    if(job.scr_scenario==='foreign'&&document.body.classList.contains('scrSourcePanel')){
+     const timing=r.foreign_align,matched=timing&&r.in===timing.in&&r.out===timing.out;
+     const align=tool('对齐原声',async()=>{
+      align.disabled=true;
+      try{if(!await window.alignForeignReview(i))prompt(el('topnote').textContent||'本句时码未保存')}
+      finally{if(align.isConnected)align.disabled=false}
+     });
+     align.disabled=!timing||Boolean(matched)||!parent.canRestoreTrackMark?.();
+     if(!timing)align.title='本句没有可对齐的原声时段';
+     else if(matched)align.title='本句时码已与原声对齐';
+     else align.title='对齐原声 · '+timing.in+' – '+timing.out;
+     context.append(align);
+    }else context.append(tool('非台词',()=>classify(false,i)));
+    context.append(tool('修改',()=>editBookWords(i)),
      tool('上屏提示',()=>editLaneNote(i)),tool('工作备注',()=>workNote(r)),tool('移除',()=>command('delete')));
     if(r.reason==='台词待定位确认'||!r.in||!r.out)context.append(node('span','bookLocateHint','需定位'));
    }

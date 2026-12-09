@@ -978,7 +978,9 @@ function saveForeignReview(i,choice,extra={}){
  return manuscript.keepPosition(()=>changeRow('foreign_review',i,null,null,{choice,...extra}));
 }
 window.alignForeignReview=i=>{
- if(job?.rows[i]?.foreign_review?.timing_pending&&parent.canRestoreTrackMark?.())return saveForeignReview(i,'align');
+ const r=job?.rows[i],timing=r?.foreign_align;
+ const canAlign=r?.foreign_review?.timing_pending||timing&&(r.in!==timing.in||r.out!==timing.out);
+ if(canAlign&&parent.canRestoreTrackMark?.())return saveForeignReview(i,'align');
 };
 window.openForeignReview=(i,kind)=>embedded&&parent.openSourceReviewDecision?.(i,kind);
 window.commitForeignReview=async (i,revision,choice,text)=>{

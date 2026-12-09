@@ -3805,26 +3805,43 @@ def cancelled_split_ranges(rows):
     return result
 
 
-def foreign_review_options(job, row):
-    if (job.get('scr_scenario') != 'foreign' or job.get('scr_analysis') in ('queued', 'transcribing')
-            or row['status'] not in ('review', 'ready') or row.get('kind')
-            or row.get('role') in ('画面字幕', '上屏字幕', '片头字幕')):
+def foreign_dialogue_reviewable(job, row):
+    return (job.get('scr_scenario') == 'foreign' and job.get('scr_analysis') not in ('queued', 'transcribing')
+            and row['status'] in ('review', 'ready') and not row.get('kind')
+            and row.get('role') not in ('画面字幕', '上屏字幕', '片头字幕'))
+
+
+def foreign_linked_speech(job, row):
+    segments = job.get('segments', [])
+    return sorted((segments[i] for i in set(row.get('ids') or ())
+                   if type(i) is int and 0 <= i < len(segments)), key=lambda segment: segment['start'])
+
+
+def foreign_speech_timecodes(job, speech):
+    if not speech:
+        return None
+    rate, drop, origin = dt.base(job)
+    start = max(0, math.floor(Fraction(str(speech[0]['start'])) * rate))
+    end = min(math.ceil(job['duration'] * rate),
+              max(math.ceil(Fraction(str(segment['end'])) * rate) for segment in speech))
+    if start < end:
+        return {key:clock(origin + t,rate,drop) for key,t in (('in',start),('out',end))}
+    return None
+
+
+def foreign_review_options(job, row, speech=None):
+    if not foreign_dialogue_reviewable(job,row):
         return None
     words_pending = mw.pending_candidate(row)
     if not words_pending and not row.get('foreign_review_confirmed_text'):
         return None
     unplaced = not (row.get('in') and row.get('out'))
     options = dict(words=words_pending, unplaced=unplaced)
-    segments = job.get('segments', [])
-    speech = sorted((segments[i] for i in set(row.get('ids', []))
-                     if type(i) is int and 0 <= i < len(segments)), key=lambda segment: segment['start'])
+    if speech is None:
+        speech = foreign_linked_speech(job,row)
     if speech:
-        rate, drop, origin = dt.base(job)
-        start = max(0, math.floor(Fraction(str(speech[0]['start'])) * rate))
-        end = min(math.ceil(job['duration'] * rate),
-                  max(math.ceil(Fraction(str(segment['end'])) * rate) for segment in speech))
-        if start < end:
-            pair = {key:clock(origin + t,rate,drop) for key,t in (('in',start),('out',end))}
+        pair = foreign_speech_timecodes(job,speech)
+        if pair:
             options['timing'] = pair
             options['timing_pending'] = (not row.get('foreign_review_kept_time') and not row.get('timing_edit')
                                          and any(row.get(key) != time for key,time in pair.items()))
@@ -3845,6 +3862,16 @@ def apply_foreign_review(job, index, body, change):
     choice = body.get('choice')
     labels = {'retain':'保留台本','adopt':'采用中文译文','edit':'改词',
               'align':'对齐原声时码','keep_time':'保留原时间'}
+    if choice=='align' and foreign_dialogue_reviewable(job,row) and not mw.pending_candidate(row):
+        pair = foreign_speech_timecodes(job,foreign_linked_speech(job,row))
+        if not pair:
+            raise ValueError('本句没有可对齐的原声时段')
+        if all(row.get(key)==time for key,time in pair.items()):
+            raise ValueError('本句时码已与原声对齐')
+        row.update(pair,timing_edit=job['revision'] + 1)
+        validate_range(job,row)
+        change['label'] = '对齐原声'
+        return
     options = foreign_review_options(job, row)
     if options is None or choice not in labels:
         raise ValueError('本句已无待审操作，请刷新后核对')
@@ -3897,9 +3924,13 @@ def review_view(d):
     cancelled=cancelled_split_ranges(rows)
     for i,r in enumerate(rows):
         copy=dict(r)
-        options = foreign_review_options(d, r)
-        if options is not None:
-            copy['foreign_review'] = options
+        if foreign_dialogue_reviewable(d,r):
+            speech = foreign_linked_speech(d,r)
+            options = foreign_review_options(d,r,speech)
+            if options is not None:
+                copy['foreign_review'] = options
+            if not mw.pending_candidate(r):
+                copy['foreign_align'] = foreign_speech_timecodes(d,speech)
         if i in cancelled:copy['cancelled_range']=cancelled[i]
         if i in references:copy['reference_interval']=references[i]
         recovered=historical_split_role(d,r) if not r.get('speaker_parts') else None
