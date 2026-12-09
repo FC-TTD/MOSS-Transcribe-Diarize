@@ -31,7 +31,8 @@ def plan(duration, pauses=()):
 def audio_plan(media,duration):
     run=subprocess.run(['ffmpeg','-nostdin','-hide_banner','-i',str(media),'-map','0:a:0',
                         '-af','silencedetect=n=-35dB:d=0.35','-f','null','-'],
-                       stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True,check=True)
+                       stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True,check=True,
+                        timeout=max(180, min(3600, math.ceil(duration))))
     pauses=[round((float(end)-float(length)/2)*1000) for end,length in
             re.findall(r'silence_end: ([\d.]+) \| silence_duration: ([\d.]+)',run.stderr)]
     return plan(duration,pauses)
@@ -50,6 +51,19 @@ def transcribe_chunks(media, duration, folder, endpoint, progress, check_active=
     return segments
 
 
+def read_moss(client, url, **kwargs):
+    for attempt in range(3):
+        try:
+            response = client.get(url, timeout=30, **kwargs)
+        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+            if attempt == 2:
+                raise
+        else:
+            if response.status_code not in (429, 502, 503, 504) or attempt == 2:
+                return response
+        time.sleep(attempt + 1)
+
+
 def chunk(client,endpoint,media,folder,a,b,check_active=None):
     if check_active:check_active()
     path=folder/f'{a}-{b}.json'
@@ -61,7 +75,7 @@ def chunk(client,endpoint,media,folder,a,b,check_active=None):
         with tempfile.TemporaryDirectory() as tmp:
             wav=Path(tmp)/'part.wav'
             subprocess.run(['ffmpeg','-nostdin','-v','error','-ss',str(a/1000),'-i',str(media),
-                            '-t',str(length),'-map','0:a:0','-ac','1','-ar','16000',str(wav)],check=True)
+                            '-t',str(length),'-map','0:a:0','-ac','1','-ar','16000',str(wav)],check=True,timeout=180)
             with wave.open(str(wav)) as source:
                 silent=not any(source.readframes(source.getnframes()))
             if silent:
@@ -76,7 +90,7 @@ def chunk(client,endpoint,media,folder,a,b,check_active=None):
             state['job']=response.json()['id']
             put(path,state)
     if 'job' not in state:
-        listing=client.get(endpoint);listing.raise_for_status()
+        listing=read_moss(client,endpoint);listing.raise_for_status()
         matches=[j for j in listing.json()['jobs'] if j.get('media_name')==state['name']]
         if len(matches)!=1:raise ValueError('MOSS 分段接单回执待核对')
         state['job']=matches[0]['id'];put(path,state)
@@ -84,17 +98,19 @@ def chunk(client,endpoint,media,folder,a,b,check_active=None):
         url=endpoint+'/'+state['job']
         for poll in range(7200):
             if check_active:check_active()
-            response=client.get(url);response.raise_for_status();job=response.json()
+            response=read_moss(client,url);response.raise_for_status();job=response.json()
+            if job['status'] == 'unknown':
+                raise ValueError('MOSS 分段执行状态待核实，可稍后继续 · ' + state['job'])
             if job['status'] in ('failed','cancelled'):
                 if 'out of memory' in (job.get('error') or '').lower() and length>=24:break
                 raise ValueError('MOSS 分段失败 · '+state['job'])
             if job['status'] in ('done','waiting_review') or job['status']=='postprocessing' and poll%10==9:
-                response=client.get(url+'/segments')
+                response=read_moss(client,url+'/segments')
                 if job['status'] != 'postprocessing':
                     response.raise_for_status()
                 rows=response.json().get('segments',[]) if response.is_success else []
                 if not rows:
-                    response=client.get(url+'/download',params={'kind':'transcript'})
+                    response=read_moss(client,url+'/download',params={'kind':'transcript'})
                     if response.is_success:rows=raw_asr_segments(response.text,length)
                 if job['status']=='postprocessing' and not rows:
                     time.sleep(2);continue

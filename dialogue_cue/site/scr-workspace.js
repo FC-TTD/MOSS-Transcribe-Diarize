@@ -110,7 +110,8 @@ function draw() {
   el('delivery').textContent = !batch && submitted != null ?
     (adopted === submitted ? 'REC 已接收 · v' + adopted : '等待 REC 接收 · v' + submitted) : '';
   el('open').hidden = batch || !task?.ready;
-  el('editTimecode').hidden = batch || !task?.ready || task.role === 'reader';
+  el('editScrSettings').hidden = batch || !task?.ready || task.role === 'reader';
+  el('editScrSettings').disabled = !!importRuns.get(task?.id)?.pending;
   renderProjectReview(!batch&&isTask(task)?task.id:null);
   el('addtasks').disabled=busy||root?.role!=='owner';
   if (task?.ready) {
@@ -386,16 +387,19 @@ el('import').onsubmit = async event => {
 const singleDialog = el('taskImportDialog');
 const singleSlots = ['importScript', 'importVideo', 'importAudio'];
 let singleTask, previewSequence = 0, analysisTouched = false, semanticDefault = false;
-let previewRequest, timecodeEdit;
+let previewRequest, scrSettings;
 rates.forEach(([value, label]) => el('singleRate').add(option(label + ' fps', value)));
 const pickedFiles = () => singleSlots.map(id => el(id).files[0]);
 
 function openSingleImport(task, previous) {
-  timecodeEdit = null;
+  scrSettings = null;
   singleTask = task;
   el('taskImportTitle').textContent = '导入审校素材';
   el('importScenarioField').hidden = el('importScenario').disabled = false;
   el('importMaterials').hidden = false;
+  el('importScriptRow').hidden = false;
+  el('currentScrMedia').hidden = true;
+  el('importMaterialHint').textContent = '视频和音频任选其一，至少选择一份素材。';
   el('timecodeHint').hidden = true;
   el('singleSubmit').textContent = '导入并打开';
   el('singleImport').reset();
@@ -424,31 +428,43 @@ el('mediaEntry').onclick = () => {
   const task = lookup(selected);
   if (writable(task) && isTask(task)) openSingleImport(task, importRuns.get(task.id)?.retry);
 };
-el('editTimecode').onclick = async () => {
+el('editScrSettings').onclick = () => void openScrSettings();
+async function openScrSettings(previous) {
   const task = lookup(selected);
-  if (!task?.ready || task.role === 'reader') return;
-  const button = el('editTimecode');
+  if (!task?.ready || task.role === 'reader' || importRuns.get(task.id)?.pending) return;
+  const button = el('editScrSettings');
   const path = 'projects/' + task.id + '/timecode';
   button.disabled = true;
   el('scopeStatus').textContent = '';
   try {
     const settings = await web(path);
     if (selected !== task.id || singleDialog.open) return;
-    timecodeEdit = {...settings, path};
+    scrSettings = {...settings, path, task};
     el('singleImport').reset();
-    el('taskImportTitle').textContent = '时间码设置';
+    el('taskImportTitle').textContent = '台本审校设置';
     el('importScenarioField').hidden = el('importScenario').disabled = true;
-    el('importMaterials').hidden = el('importMaterials').disabled = true;
+    const processing = ['queued','transcribing'].includes(settings.analysis);
+    el('importMaterials').hidden = false;
+    el('importMaterials').disabled = processing;
+    el('importScriptRow').hidden = true;
+    el('currentScrMedia').hidden = !settings.media_name;
+    el('currentScrMedia').textContent = settings.media_name ? '当前素材 · ' + settings.media_name : '';
+    el('importMaterialHint').textContent = processing
+      ? '原声正在处理，完成后可更换素材。' : '选择一份视频或音频，可更换台本审校使用的素材。';
     el('singleSettings').hidden = el('singleRateField').hidden = el('singleStartField').hidden = false;
     for (const id of ['singleModeField','singleModeHint','singleAnalysisField','singleOverrideField','singleRetry']) el(id).hidden = true;
     el('singleRate').value = settings.rate;
     el('singleRate').disabled = true;
     el('singleStart').value = settings.origin;
-    el('singleStart').disabled = false;
-    el('timecodeHint').hidden = false;
-    el('singleFeedback').textContent = '';
-    el('singleSubmit').textContent = '保存时间码';
-    el('singleSubmit').disabled = true;
+    el('singleStart').disabled = processing;
+    if (previous && !processing) {
+      const transfer = new DataTransfer();
+      transfer.items.add(previous.file);
+      el(previous.slot).files = transfer.files;
+      el('singleStart').value = previous.origin;
+    }
+    updateScrSettings();
+    if (processing) el('singleSubmit').disabled = true;
     singleDialog.showModal();
     el('singleStart').focus();
     el('singleStart').setSelectionRange(0, 2);
@@ -457,18 +473,32 @@ el('editTimecode').onclick = async () => {
   } finally {
     button.disabled = false;
   }
-};
-el('singleStart').oninput = () => {
-  if (!timecodeEdit || el('closeTaskImport').disabled) return;
+}
+
+function updateScrSettings() {
+  const files = pickedFiles();
+  for (const [index, id] of singleSlots.entries()) {
+    el(id + 'Name').textContent = files[index]?.name || '未选择';
+    el(id + 'Name').title = files[index]?.name || '';
+  }
+  const replacing = !!(files[1] || files[2]);
+  el('timecodeHint').hidden = false;
+  el('timecodeHint').textContent = replacing
+    ? '更换后会按新素材重新识别和对本。系统保留旧素材和旧审校稿作为备份。'
+    : '仅修改首帧时，台词在画面中的位置保持一致。';
   el('singleFeedback').textContent = '';
-  el('singleSubmit').disabled = el('singleStart').value === timecodeEdit.origin;
+  el('singleSubmit').textContent = replacing ? '更换并分析' : '保存设置';
+  el('singleSubmit').disabled = !replacing && el('singleStart').value === scrSettings.origin;
+}
+el('singleStart').oninput = () => {
+  if (scrSettings && !el('closeTaskImport').disabled) updateScrSettings();
 };
 singleDialog.addEventListener('cancel', event => {
   if (el('closeTaskImport').disabled) event.preventDefault();
 });
 
 async function submitTimecode() {
-  const {path, id, revision} = timecodeEdit;
+  const {path, id, revision} = scrSettings;
   const input = el('singleStart');
   const origin = input.value;
   const save = el('singleSubmit');
@@ -498,12 +528,13 @@ for (const button of el('importMaterials').querySelectorAll('[data-pick]')) {
 for (const id of singleSlots) {
   el(id).onchange = () => {
     if (id !== 'importScript' && el(id).files.length) el(id === 'importVideo' ? 'importAudio' : 'importVideo').value = '';
-    void updateSingleImport();
+    if (scrSettings) updateScrSettings();
+    else void updateSingleImport();
   };
 }
 for (const id of ['importScenario','singleMode','singleOverride','singleRate','singleStart','singleAnalysis']) {
   el(id).onchange = () => {
-    if (timecodeEdit) return;
+    if (scrSettings) return;
     if (id === 'singleAnalysis') { analysisTouched = true; return; }
     if (id === 'importScenario') analysisTouched = false;
     if (id === 'singleRate' && el(id).value !== '30000/1001') el('singleStart').value = el('singleStart').value.replace(';', ':');
@@ -614,14 +645,15 @@ function finishSingleImport(run, message, result) {
   run.xhr = null;
   if (!result) {
     draw();
-    paintImport(run, message, '重新导入', () => {
+    paintImport(run, message, run.replacement ? '重新选择素材' : '重新导入', () => {
       choose(run.task.id, mountedTask(run.task));
-      if (writable(lookup(run.task.id))) openSingleImport(lookup(run.task.id), run.retry);
+      if (run.replacement) void openScrSettings(run.retry);
+      else if (writable(lookup(run.task.id))) openSingleImport(lookup(run.task.id), run.retry);
     });
     return;
   }
   run.retry = null;
-  paintImport(run, '素材已导入', '');
+  paintImport(run, run.replacement ? (result.replaced ? '素材已更换' : '设置已保存') : '素材已导入', '');
   const link = run.link = document.createElement('a');
   link.href = editorLink(result.job);
   link.textContent = '打开台本';
@@ -630,25 +662,26 @@ function finishSingleImport(run, message, result) {
   draw();
   if (run.autoOpen && link.target !== '_blank' && selected === run.task.id && !singleDialog.open) location.assign(link.href);
   else void load({keepImport:true});
-  if (run.analysis) void watchImportedAnalysis(run, result.job);
+  if (run.replacement ? result.analysis : run.analysis) void watchImportedAnalysis(run, result.job);
 }
 
 async function watchImportedAnalysis(run, job) {
+  const done = run.replacement ? '素材已更换' : '素材已导入';
   const labels = {queued:'等待识别原声', transcribing:'正在识别原声',
     failed:'原声识别失败，可打开台本重试', ready:'原声已识别'};
-  paintImport(run, '素材已导入 · 等待识别原声');
+  paintImport(run, done + ' · 等待识别原声');
   while (run.element.isConnected && !el('workspace').hidden) {
     try {
       const response = await fetch('./api/jobs/' + encodeURIComponent(job) + '/dialogue-analysis', {redirect:'manual'});
       if (!response.ok) break;
       const {scr_analysis:state, scr_analysis_message:message} = await response.json();
-      paintImport(run, labels[state] ? '素材已导入 · ' + labels[state] : '素材已导入');
+      paintImport(run, labels[state] ? done + ' · ' + labels[state] : done);
       if (state === 'failed' && message) run.message.title = message;
       if (state !== 'queued' && state !== 'transcribing') return;
     } catch { break; }
     await new Promise(resolve => setTimeout(resolve, 5000));
   }
-  paintImport(run, '素材已导入 · 打开台本查看识别进度');
+  paintImport(run, done + ' · 打开台本查看识别进度');
 }
 
 async function cancelSingleImport(run) {
@@ -727,13 +760,23 @@ async function runSingleImport(run, form) {
 el('singleImport').onsubmit = event => {
   event.preventDefault();
   if (el('singleSubmit').disabled) return;
-  if (timecodeEdit) {
-    void submitTimecode();
+  const files = pickedFiles();
+  const [script, video, audio] = files;
+  if (scrSettings) {
+    const media = video || audio;
+    if (!media) {
+      void submitTimecode();
+      return;
+    }
+    const {task, id, revision} = scrSettings;
+    const origin = el('singleStart').value;
+    const form = new FormData();
+    for (const [field, value] of Object.entries({media, origin, replace_id:id, replace_revision:revision})) form.append(field,value);
+    startMediaImport(task, form, {replacement:true, autoOpen:false,
+      retry:{file:media, slot:video ? 'importVideo' : 'importAudio', origin}});
     return;
   }
   if (!singleTask || importRuns.get(singleTask.id)?.pending) return;
-  const files = pickedFiles();
-  const [script, video, audio] = files;
   const form = new FormData();
   if (script) form.append('script', script);
   if (video || audio) form.append('media', video || audio);
@@ -746,18 +789,23 @@ el('singleImport').onsubmit = event => {
   form.append('analysis', String(analysis));
   const settings = Object.fromEntries(['importScenario','singleMode','singleRate','singleStart','singleOverride','singleAnalysis']
     .map(id => [id, el(id).type === 'checkbox' ? el(id).checked : el(id).value]));
+  startMediaImport(singleTask, form, {analysis, autoOpen:true, retry:{files,settings}});
+};
+
+function startMediaImport(task, form, options) {
+  if (importRuns.get(task.id)?.pending) return;
   const element = document.createElement('article');
   element.className = 'import-run';
   const notice = document.createElement('div');
   const title = document.createElement('strong');
-  title.textContent = singleTask.name;
+  title.textContent = task.name;
   const message = document.createElement('p');
   message.setAttribute('role','status');
   const button = document.createElement('button');
   button.type = 'button';
   notice.append(title, message);
   element.append(notice, button);
-  const run = {task:singleTask, element, message, button, analysis, pending:true, autoOpen:true, retry:{files,settings}};
+  const run = {task, element, message, button, pending:true, ...options};
   const previous = importRuns.get(run.task.id);
   if (previous) previous.element.replaceWith(element);
   else el('importRuns').prepend(element);
@@ -767,7 +815,7 @@ el('singleImport').onsubmit = event => {
   singleDialog.close();
   draw();
   void runSingleImport(run, form);
-};
+}
 for (const event of ['pointerdown','keydown']) {
   el('workspace').addEventListener(event, () => {
     for (const run of importRuns.values()) run.autoOpen = false;
