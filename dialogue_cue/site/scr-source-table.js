@@ -47,12 +47,10 @@
     const original=Array.from(lineNode.childNodes);
     let cell,column=0;
     const labels=header?.split('\t')||[];
-    const values=line.split('\t');
     function addCell() {
       cell=document.createElement('span');
       cell.className='sourceSheetCell';
       if(dialogueHeader.test(labels[column]?.trim()||''))cell.classList.add('sourceDialogueCell');
-      if(!values[column]?.trim())cell.classList.add('sourceEmptyCell');
       if(line!==header&&timingHeader.test(labels[column]||''))cell.classList.add('sourceTimecode');
       column++;
       lineNode.append(cell);

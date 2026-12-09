@@ -1790,6 +1790,54 @@ window.listenForeignReview=(source,start,end,play)=>{
  candidatePreview=null;setSelected(i);gotoFrame(start);
  if(play){previewEnd=end;run()}
 };
+window.openSourceReviewDecision=(source,kind)=>{
+ if(!reviewOpen)return false;
+ const index=d.rows.findIndex(row=>row.source===source),row=d.rows[index],options=row?.foreign_review;
+ if(!options)return false;
+ const mode=kind||(options.words?'words':options.timing_pending?'timing':'locate');
+ if(mode==='timing'&&!options.timing_pending)return false;
+ const revision=d.revision,child=frame.contentWindow;
+ panel.querySelector('dialog.sourceReviewDecision')?.close();
+ const dialog=ScrDelivery.decisionDialog(row.role);
+ dialog.classList.add('sourceReviewDecision');
+ const cue={id:row.cue_id,role:row.role,text:words(index),originalText:words(index),start:row.in,end:row.out};
+ const timing=mode==='timing',editable=d.scr_role!=='reader';
+ const speech=(row.ids||[]).map(id=>d.segments[id]).filter(Boolean);
+ const actual=timing?speech.map(segment=>segment.zh||segment.text).join(' '):options.translation;
+ const playback=options.timing||(row.in&&row.out?row:null);
+ const item={kind:timing?'时间偏移':mode==='locate'?'待定位':'改词',actual,source:cue.text,
+  start:playback?.in,end:playback?.out,changes:[{actual:options.translation_diff,source:options.source_diff}]};
+ const issue={f:item,part:!timing&&actual?0:undefined,
+  label:timing||mode==='locate'?item.kind:CueTools.recognitionLabel(row.reason)||'未找到对应转写'};
+ const state={scope:{director:editable&&mode!=='locate'},return:{},final:false};
+ const message=document.createElement('p');message.setAttribute('role','status');
+ const report=text=>{message.textContent=text};
+ function listen(play){
+  if(playback)window.listenForeignReview(source,toFrame(playback.in)-origin,toFrame(playback.out)-origin,play);
+  else setSelected(index);
+ }
+ async function save(button,choice,text){
+  button.disabled=true;report('');
+  try{
+   await child.commitForeignReview(source,revision,choice,text);
+   dialog.close();
+  }catch(error){report(error.message);button.disabled=false}
+ }
+ const block=ScrDelivery.renderReviewEntry(state,issue,cue,dialog.querySelector('.decisionHead'),{
+  listen:()=>listen(true),report,canKeepTime:!options.unplaced,
+  save:(button,action)=>save(button,timing?(action==='actual'?'align':'keep_time'):(action==='actual'?'adopt':'retain')),
+  previewDecision:action=>({text:action==='actual'?actual:cue.text,adopted:action==='actual'?options.translation_diff:[],revision})
+ });
+ if(mode==='words'&&editable)ScrDelivery.addLineEditor(block,block.querySelector('[data-side=source]'),cue,(text,button)=>save(button,'edit',text));
+ if(mode==='locate'&&editable){
+  const locate=document.createElement('button');locate.type='button';locate.textContent='定位时间';
+  locate.onclick=()=>{dialog.close();child.locateForeignReview(source)};
+  block.querySelector('.quickActions').append(locate);
+ }
+ block.append(message);dialog.append(block);listen(false);
+ ScrDelivery.showReviewDialog(dialog,'台词复核',panel);
+ return true;
+};
 let cellQueue=Promise.resolve(),formWrite=Promise.resolve(),cellError=null,pcReview=false;
 const panel=$('list').closest('.panel');
 let sourceListOrder=[];
@@ -2629,6 +2677,7 @@ async function switchView(target,initial=false){
  if(!initial){
   if(!await clean())return;
   if(reviewOpen && frame.contentWindow?.flushSourceFields && !await frame.contentWindow.flushSourceFields())return;
+  panel.querySelector('dialog.sourceReviewDecision')?.close();
  }
  const at=initial?null:now();
  const id=d.rows[selected]?.cue_id;

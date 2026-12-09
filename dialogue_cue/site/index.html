@@ -247,49 +247,8 @@ main>header{max-width:900px;margin-inline:auto}
 .noteCard:has(>.noteHistory:first-child)::before{border-color:#aaa}
 .laneNotes .marginComment{position:relative;inset:auto}.laneNotes .marginComment::before{display:none}
 .noteCard>button:hover{text-decoration:underline}.noteCard>button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
-.foreignIssues{display:grid;gap:3px;font:12px/1.45 system-ui}
-.foreignIssueLine{display:flex;flex-wrap:wrap;align-items:center;gap:3px}
-.foreignIssues button{font:inherit;text-align:start;white-space:normal;overflow-wrap:anywhere;border-radius:2px;padding:2px 5px}
-.foreignIssues .reviewIssue{border:0;border-inline-start:2px solid #ad761e;background:#ffefb0;color:#5c400d}
-.foreignIssues .issueQuick{border:1px solid #9eb6a6;background:#f5f7f4;color:#305946}
-.foreignIssues .ico{width:12px;height:12px;margin-inline-end:3px;vertical-align:-2px}
-.sourcePanel:not(.listTools) #manuscript #bookPaper:has(.foreignIssues){grid-template-columns:minmax(0,1fr) minmax(122px,23%)}
-#foreignReviewDecision{box-sizing:border-box;width:min(460px,calc(100% - 12px));max-height:calc(100% - 12px);margin:auto;padding:15px 17px;background:#fff;color:#203b30;border:1px solid #a8bfb0;border-radius:9px;box-shadow:0 5px 20px #152e2433;overflow:hidden;font:13px/1.45 system-ui}
-#foreignReviewDecision[open]{display:flex;flex-direction:column}
-#foreignReviewDecision::backdrop{background:transparent}
-#foreignReviewDecision header{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-#foreignReviewDecision header strong{font-size:16px}
-#foreignReviewDecision header button{margin-inline-start:auto}
-#foreignReviewDecision article{border:1px solid #cad8ce;border-radius:6px;padding:8px;min-height:0;overflow:auto}
-#foreignReviewDecision .reviewHeader{display:flex;align-items:center;justify-content:space-between;gap:4px}
-#foreignReviewDecision .reviewComparison{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;align-items:baseline;gap:6px;margin-top:5px;overflow-wrap:anywhere}
-#foreignReviewDecision .reviewComparison>strong{font:650 12px/1.4 system-ui;padding:1px 5px;border-radius:3px;color:#425e50;background:#e8eeea}
-#foreignReviewDecision .reviewComparison[data-side=actual]>strong{background:#fff0c2;color:#604616}
-#foreignReviewDecision .reviewDiff{background:#ffe6a0;color:#482f09;border-radius:2px;padding:0}
-#foreignReviewDecision .reviewInsertion{text-decoration:underline solid #176268 2px;text-underline-offset:2px}
-#foreignReviewDecision .reviewResult{padding:6px 8px;border-radius:4px;background:#e4f1e9}
-#foreignReviewDecision .reviewLineActions,#foreignReviewDecision footer{display:flex;justify-content:flex-end;align-items:center;gap:5px;flex-wrap:wrap}
-#foreignReviewDecision footer{margin-top:6px;flex:none}
-#foreignReviewDecision button,#foreignReviewDecision label{font:12px/1.45 system-ui}
-#foreignReviewDecision label{display:flex;align-items:center;gap:3px;white-space:nowrap}
-#foreignReviewDecision input{accent-color:#348262}
-#foreignReviewDecision textarea{width:100%;min-height:3.5em;margin-top:6px;font:13px/1.5 system-ui;resize:vertical}
-#foreignReviewDecision output:not(:empty){display:block;margin-top:5px;color:#a33e38}
-@media(max-width:490px){#foreignReviewDecision{padding:8px 10px}#foreignReviewDecision article{padding:5px}#foreignReviewDecision .reviewLineActions{gap:2px}}
-@media(prefers-color-scheme:dark){
- #foreignReviewDecision{background:#232e27;color:#e8f1eb;border-color:#768e80}
- #foreignReviewDecision article{border-color:#586c60}
- #foreignReviewDecision .reviewResult{color:#203b30}
- #foreignReviewDecision output:not(:empty){color:#ffbcb4}
-}
-@media(max-width:490px){
- .scrSourcePanel #bookPaper:has(.foreignIssues) .sourceSheetRow:has(.sourceDialogueCell){grid-template-columns:1.5rem minmax(0,1fr);border-block-end:1px solid #dae4dc}
- .scrSourcePanel #bookPaper:has(.foreignIssues) .sourceSheetRow:has(.sourceDialogueCell)::before{grid-row:1/-1;border-block-end:0}
- .scrSourcePanel #bookPaper:has(.foreignIssues) .sourceSheetRow:has(.sourceDialogueCell) .sourceSheetCell{grid-column:2;padding:2px 5px;border-block-end:0}
- .scrSourcePanel #bookPaper:has(.foreignIssues) .sourceSheetRow.sourceSheetHeader:has(.sourceDialogueCell){display:flex;flex-wrap:wrap;font-size:12px}
- .scrSourcePanel #bookPaper:has(.foreignIssues) .sourceSheetRow .sourceEmptyCell{display:none}
- .scrSourcePanel #bookPaper:has(.foreignIssues) .sourceSheetRow .sourceTimecode{font-size:12px;white-space:normal}
-}
+#marginNotes .noteCard[data-foreign-review]::before{display:none}
+#marginNotes .reviewIssues{padding:3px}
 @media(max-width:460px){.sourcePanel:not(.listTools) #bookPaper{padding:12px 7px;gap:10px;grid-template-columns:minmax(0,1fr) 84px}.marginComment{font-size:12px}}
 .sourcePanel #manuscriptText{border:0;background:none;padding:0;border-radius:0}
 .sourcePanel.listTools .columns{grid-template-columns:minmax(0,1fr) minmax(90px,24%)}
@@ -413,7 +372,7 @@ button.marginComment,.noteCard>.noteCardPrompt{white-space:pre-wrap}
 </div><div class="review-right"><div class="comparison-title"><h2>对白与剧本</h2><small id="coverage"></small><div class="review-status"><button id="bookList" type="button">分行展示</button><button id="undo" title="撤销本集上一步（⌘Z / Ctrl+Z）" disabled>撤销</button><span id="topnote" role="status"></span><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div></div><div id="viewFilter" role="group" aria-label="筛选对照行"></div>
 <div id="bulkTools" hidden><label><input type="checkbox" id="selectCandidates"> 选择当前筛选</label><button id="adoptSelected" hidden></button></div>
 <div class="comparison"><div id="laneHead"><div class="columns headings"><b>#</b><b>语音转写 <small>IN / OUT</small></b><b>角色</b><b>完整原文</b><b>上屏提示</b></div></div>
-<button id="captureNote" type="button" hidden>＋ 加入逐句备注</button><dialog id="sortDialog"><form id="sortForm"></form></dialog><dialog id="foreignReviewDecision" aria-label="台词复核"></dialog>
+<button id="captureNote" type="button" hidden>＋ 加入逐句备注</button><dialog id="sortDialog"><form id="sortForm"></form></dialog>
 <div id="bookContext" hidden></div><div id="bookMessage" role="status"></div>
 <div id="manuscript" aria-label="原稿阅读"><div id="bookPaper"><article id="manuscriptText"></article><aside id="marginNotes" aria-label="逐句批注"></aside></div></div>
 <div id="pairs" role="region" aria-label="逐行对白与剧本对照" tabindex="0"></div><p id="emptyFilter" hidden>当前筛选没有符合条件的行</p></div>
@@ -423,7 +382,7 @@ button.marginComment,.noteCard>.noteCardPrompt{white-space:pre-wrap}
 <label class="toolSelect" title="播放倍速"><span data-icon="speed"></span><select id="speed" aria-label="播放倍速"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
 <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="画面播放位置"><output id="position"></output><button id="sound">静音</button><button id="full">全屏</button></div></div></div>
 </section></main>
-<script src="./cue-tools.js"></script><script>
+<script src="./cue-tools.js"></script><script src="./scr-delivery.js"></script><script>
 const el=id=>document.getElementById(id);
 const modalCreate=window.frameElement?.id==='projectForm'&&new URLSearchParams(location.search).get('panel')==='create';
 if(modalCreate){
@@ -1021,92 +980,12 @@ function saveForeignReview(i,choice,extra={}){
 window.alignForeignReview=i=>{
  if(job?.rows[i]?.foreign_review?.timing_pending&&parent.canRestoreTrackMark?.())return saveForeignReview(i,'align');
 };
-window.openForeignReview=(i,kind)=>{
- const r=job?.rows[i],options=r?.foreign_review,revision=job?.revision;
- if(!options||!embedded)return false;
- const mode=kind||(options.words?'words':options.timing_pending?'timing':'locate');
- const dialog=el('foreignReviewDecision');
- if(dialog.open)return true;
- const editable=parent.canRestoreTrackMark?.();
- const makeButton=(text,onclick,cls='')=>{const b=node('button',cls,text);b.type='button';b.onclick=onclick;return b};
- const title=node('header'),heading=node('strong','','台词复核');
- const close=makeButton('×',()=>dialog.close());close.setAttribute('aria-label','关闭');
- title.append(heading,node('span','',roleText(i)),close);
- const block=node('article'),head=node('div','reviewHeader'),footer=node('footer'),message=node('output');
- message.setAttribute('role','status');
- const line=CueTools.comparisonLine;
- const reason=CueTools.recognitionLabel(r.reason);
- head.append(node('strong','',mode==='timing'?'时间偏移':mode==='locate'?'待定位':options.translation?'字词差异':reason||'未找到对应原声'));
- const playback=options.timing||(r.in&&r.out?r:null);
- const stampText=range=>range?.in&&range?.out?range.in+' – '+range.out:'尚未定位';
- function audition(play){
-  if(!playback)return;
-  const offset=frames(job.origin);
-  parent.listenForeignReview?.(i,frames(playback.in)-offset,frames(playback.out)-offset,play);
- }
- if(playback)head.append(makeButton('▶ 回听',()=>audition(true)));
- block.append(head);
- async function save(control,choice,text){
-  if(job.revision!==revision){message.textContent='台本已更新，请关闭后重新选择';return}
-  for(const b of dialog.querySelectorAll('button,input,textarea'))b.disabled=true;
-  try{
-   if(await saveForeignReview(i,choice,{text})){dialog.close();return}
-   message.textContent=el('topnote').textContent||'未能保存，请重试';
-  }finally{
-   for(const b of dialog.querySelectorAll('button,input,textarea'))b.disabled=false;
-   if(choice==='edit'&&text?.trim()==='')control.disabled=true;
-  }
- }
- if(mode==='timing'){
-  block.append(line('识别时间',stampText(options.timing),undefined,'actual'),line('台本时间',stampText(r),undefined,'source'));
-  if(editable&&options.timing_pending){
-   if(!options.unplaced)footer.append(makeButton('保留原时间',e=>save(e.currentTarget,'keep_time')));
-   const align=makeButton('对齐原声',e=>save(e.currentTarget,'align'),'primary');
-   align.prepend(CueTools.alignTimingIcon());footer.append(align);
-  }
- }else{
-  const source=r.review_text??cueText(r);
-  if(mode==='locate'){
-   block.append(line('台本',source));
-  }else{
-   const actual=line('识别',options.translation,options.translation_diff,'actual');
-   const original=line('台本',source,options.source_diff,'source');
-   const result=line('审核结果',source);result.classList.add('reviewResult');
-   result.lastElementChild.setAttribute('aria-live','polite');
-   const edit=node('textarea');edit.value=source;edit.hidden=true;edit.maxLength=12000;edit.setAttribute('aria-label','修改台词');
-   if(editable){
-    let choice;
-    const confirm=makeButton('确认',e=>save(e.currentTarget,choice,choice==='edit'?edit.value:undefined),'primary');
-    confirm.disabled=true;
-    function preview(next){
-     choice=next;edit.hidden=choice!=='edit';
-     const changed=choice==='edit'?edit.value:choice==='adopt'?options.translation:source;
-     const words=result.children[1];
-     CueTools.markText(words,changed||'—',[],choice==='adopt'?options.translation_diff:[]);
-     confirm.disabled=!changed?.trim();
-     if(choice==='edit')for(const radio of block.querySelectorAll('input[type=radio]'))radio.checked=false;
-    }
-    edit.oninput=()=>preview('edit');
-    if(options.translation){
-     const actions=node('span','reviewLineActions');
-     actions.append(CueTools.reviewOption('adopt','采用','采用识别译文',null,preview));actual.append(actions);
-    }
-    const actions=node('span','reviewLineActions');
-    actions.append(makeButton('改词',()=>{preview('edit');edit.focus()}),CueTools.reviewOption('retain','保留','保留台本原文',null,preview));
-    original.append(actions);
-    footer.append(confirm);
-   }
-   block.append(actual,original,edit,result);
-  }
-  if(editable&&options.unplaced&&!options.timing_pending){
-   footer.prepend(makeButton('定位时间',()=>{dialog.close();openCue(i,true)}));
-  }
- }
- block.append(message);dialog.replaceChildren(title,block);
- if(footer.childElementCount)dialog.append(footer);
- dialog.showModal();audition(false);
- return true;
+window.openForeignReview=(i,kind)=>embedded&&parent.openSourceReviewDecision?.(i,kind);
+window.commitForeignReview=async (i,revision,choice,text)=>{
+ if(job.revision!==revision)throw Error('台本已更新，请关闭后重新选择');
+ if(!await saveForeignReview(i,choice,{text}))throw Error(el('topnote').textContent||'未能保存，请重试');
 };
+window.locateForeignReview=i=>openCue(i,true);
 function nearbyNoteTargets(anchor,preferred,skip){
  const entries=[];
  function add(key,label,parts){

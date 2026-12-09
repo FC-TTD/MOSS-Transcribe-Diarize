@@ -207,6 +207,177 @@ window.ScrDelivery = (() => {
     .reviewExport .exportResult{border-top:1px solid #839a8c80;margin-top:8px;padding-top:8px}
   `;
   document.head.append(css);
+  function decisionDialog(name){
+    const dialog=CueTools.modal('台词复核');dialog.classList.add('reviewDecision','reviewCueDecision','reviewExport');
+    const heading=document.createElement('div');heading.className='decisionHead';
+    heading.append(dialog.querySelector('h2'));
+    const role=document.createElement('span');role.className='subjectRole';role.textContent=name;
+    const close=document.createElement('button');close.type='button';close.className='closeDecision';
+    close.textContent='×';close.title='关闭';close.setAttribute('aria-label','关闭');close.onclick=()=>dialog.close();heading.append(role,close);dialog.append(heading);
+    return dialog;
+  }
+  function showReviewDialog(dialog,label,panel){
+    dialog.setAttribute('aria-label',label);
+    if(panel){
+      panel.append(dialog);
+      dialog.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();dialog.close()}});
+      dialog.show();
+    }else dialog.showModal();
+  }
+
+  function issueLine(issue,open){
+    const line=document.createElement('div');line.className='reviewIssueLine';
+    const btn=document.createElement('button');btn.type='button';btn.className='reviewIssue';
+    btn.dataset.time=Boolean(isTiming(issue.f));btn.dataset.done=Boolean(issue.choice&&issue.choice.action!=='retake');
+    if(btn.dataset.done==='true'){
+      btn.textContent=compactIssue(issue);
+      btn.setAttribute('aria-label',issue.label+' · '+btn.textContent);
+    }else if(issue.part!=null){
+      btn.append(comparisonLine('识别',changedText(issue.f,issue.part,'actual')),
+        comparisonLine('定稿',changedText(issue.f,issue.part,'source')));
+    }else btn.textContent=issue.label;
+    btn.onclick=e=>{e.stopPropagation();open()};line.append(btn);
+    return line;
+  }
+
+  function lineActions(line){
+    let actions=line.querySelector('.reviewLineActions');
+    if(!actions){
+      actions=document.createElement('span');actions.className='reviewLineActions';line.append(actions);
+    }
+    return actions;
+  }
+  function addLineEditor(block,source,cue,saveWords){
+    const actions=block.querySelector('.reviewExtraForm,.quickActions');
+    const edit=document.createElement('button');edit.type='button';edit.className='editReviewWords';edit.textContent='改词';
+    if(block.classList.contains('compactReview'))actions.prepend(edit);
+    else lineActions(source).prepend(edit);
+    edit.onclick=()=>{
+      actions.hidden=true;
+      const compareActions=block.querySelectorAll('.reviewLineActions');
+      for(const controls of compareActions)controls.hidden=true;
+      const form=document.createElement('form');form.className='reviewLineEditor';
+      const text=document.createElement('textarea');text.rows=3;text.maxLength=12000;text.required=true;text.value=cue.text;
+      const current=block.querySelector('.reviewResult');
+      if(current)current.hidden=true;
+      const controls=document.createElement('div');controls.className='editCommands';
+      const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';
+      cancel.onclick=()=>{
+        form.remove();actions.hidden=false;if(current)current.hidden=false;
+        for(const rowActions of compareActions)rowActions.hidden=false;
+        edit.focus();
+      };
+      const save=document.createElement('button');save.type='submit';save.textContent='保存';save.className='primary';
+      controls.append(cancel,save);
+      form.append(fieldLabel('台词',text),controls);
+      form.onsubmit=e=>{
+        e.preventDefault();
+        void saveWords(text.value,save);
+      };
+      source.after(form);text.focus();
+    };
+    return edit;
+  }
+  function listenButton(){
+    const button=document.createElement('button');button.type='button';button.className='reviewListen';
+    button.textContent='回听';button.setAttribute('aria-label','播放本段回听');return button;
+  }
+
+  function renderReviewEntry(desk,issue,cue,dialogHead,{listen,save,previewDecision,report,showExtra,canKeepTime=true}){
+    const {f:item,part,choice}=issue, timing=isTiming(item);
+    const block=document.createElement('article');
+    const compact=Boolean(choice&&choice.action!=='retake'&&!timing&&item.kind!=='增录');
+    block.classList.toggle('compactReview',compact);
+    const heading=compact?dialogHead:document.createElement('div');
+    if(!compact){
+      heading.className='decisionSummary';
+      const title=document.createElement('h3');
+      title.textContent=(part!=null?'字词差异':issue.label)+(choice?' · '+issueStatus(issue):'');
+      heading.append(title);block.append(heading);
+    }
+    if(item.start){
+      const hear=listenButton();
+      hear.onclick=listen;
+      if(compact)heading.lastElementChild.before(hear);
+      else heading.append(hear);
+    }
+    if(item.kind==='增录'){
+      showExtra(block);
+      return block;
+    }
+    block.append(comparisonLine('识别',item.actual,item.changes?.[part]?.actual,'actual'),
+      comparisonLine('定稿',item.source,item.changes?.[part]?.source,'source'));
+    const result=timing?null:reviewResultLine(cue);
+    const resultWords=result?.lastElementChild;
+    if(result)block.append(result);
+    else if(cue.text!==cue.originalText)block.append(comparisonLine('复核结果',cue.text));
+    if(timing){
+      const times=document.createElement('div');times.className='reviewTimingDetails';
+      const stored=desk.return.cue_timing?.[cue.id];
+      times.append(comparisonLine('识别时间',[item.start,item.end].filter(Boolean).join(' – ')),
+        comparisonLine('定稿时间',[cue.start,cue.end].filter(Boolean).join(' – ')));
+      if(stored?.mode==='manual'){
+        times.append(comparisonLine('当前时间',[stored.start,stored.end].filter(Boolean).join(' – ')));
+      }
+      block.append(times);
+    }
+    const actions=document.createElement('div');actions.className='quickActions';block.append(actions);
+    function button(label,callback){
+      const btn=document.createElement('button');btn.type='button';btn.textContent=label;
+      btn.onclick=()=>callback(btn);actions.append(btn);return btn;
+    }
+    if(!desk.scope.director||desk.final)return block;
+    if(item.kind==='漏录')button('标为非台词',btn=>save(btn,'non_dialogue'));
+    if(timing){
+      if(canKeepTime)button('保留原时间',btn=>save(btn,'keep')).classList.add('keepWords');
+      if(item.actual){
+        const align=button('对齐实录',btn=>save(btn,'actual'));
+        align.classList.add('useSpeech');
+        align.prepend(CueTools.alignTimingIcon());
+      }
+    }else if(!cue.edited){
+      const chosen=['actual','keep'].includes(choice?.action)?choice.action:'';
+      let selected=chosen, previewRevision, sequence=0;
+      const confirm=button('确认',btn=>save(btn,selected,{},part!=null,previewRevision));
+      confirm.className='primary reviewConfirm';confirm.disabled=true;
+      async function preview(action){
+        const requestId=++sequence;
+        selected=action;confirm.disabled=true;
+        report('');
+        if(action===chosen){
+          markText(resultWords,cue.text||'—',[],cue.adoptedPositions);
+          return;
+        }
+        resultWords.textContent='正在预览…';
+        try{
+          const result=await previewDecision(action);
+          if(requestId!==sequence||!resultWords.isConnected)return;
+          markText(resultWords,result.text||'—',[],result.adopted);
+          previewRevision=result.revision;
+          confirm.disabled=false;
+        }catch(error){
+          if(requestId!==sequence||!resultWords.isConnected)return;
+          markText(resultWords,cue.text||'—',[],cue.adoptedPositions);
+          report(error.message);
+        }
+      }
+      for(const [side,value,label,text] of [['actual','actual','采用转写','采用'],['source','keep','保留原文','保留']]){
+        if(value==='actual'&&!item.actual)continue;
+        const option=reviewOption(value,text,label,chosen,preview);
+        if(compact)confirm.before(option);
+        else lineActions(block.querySelector('[data-side="'+side+'"]')).append(option);
+      }
+    }
+    return block;
+  }
+
+  function quickIssue(label,run,timing=''){
+    const button=document.createElement('button');button.type='button';button.className='issueQuick';
+    button.textContent=label;
+    if(timing){button.title=timing;button.prepend(CueTools.alignTimingIcon())}
+    button.onclick=e=>{e.stopPropagation();void run(button)};
+    return button;
+  }
   function mount(host,project,onState,playAt,onSelect,decorateRole) {
     host.innerHTML=`
       <div class="reviewExport">
@@ -250,12 +421,8 @@ window.ScrDelivery = (() => {
       highlight(id,false,true);
       if(!open){dialog?.close();return}
       dialog?.close();
-      dialog=CueTools.modal('台词复核');dialog.classList.add('reviewDecision','reviewCueDecision','reviewExport');
-      const heading=document.createElement('div');heading.className='decisionHead';
-      heading.append(dialog.querySelector('h2'));
-      const role=document.createElement('span');role.className='subjectRole';role.textContent=cue.role||(cue.screen_hint?'上屏提示':'');
-      const close=document.createElement('button');close.type='button';close.className='closeDecision';
-      close.textContent='×';close.title='关闭';close.setAttribute('aria-label','关闭');close.onclick=()=>dialog.close();heading.append(role,close);dialog.append(heading);
+      dialog=decisionDialog(cue.role||(cue.screen_hint?'上屏提示':''));
+      const heading=dialog.querySelector('.decisionHead'),close=heading.lastElementChild;
       const notes=issues(cue,finalDesk.decisions);
       if(focusIssue||notes.some(x=>!x.choice||x.choice.action==='retake')){
         const issue=focusIssue||notes.find(x=>!x.choice)||notes[0];
@@ -295,7 +462,10 @@ window.ScrDelivery = (() => {
         if(cue.confirmed||wordFinding){
           const block=dialog.querySelector('article');
           const line=block.querySelector('[data-side="source"]')||block.querySelector('[data-side="actual"]');
-          if(line)editButton=addLineEditor(block,line,cue,finalDesk,cue.confirmed?null:wordFinding);
+          if(line)editButton=addLineEditor(block,line,cue,(text,save)=>{
+            if(!cue.confirmed&&wordFinding)return finalChange(finalDesk,'/review',{finding:wordFinding.id,choice:{action:'edit',text}},save);
+            return editCue({action:'line',cues:[cue.id],text},save);
+          });
         }
       }
       if(cue.reviewable&&finalDesk.return.status==='ready'&&finalDesk.scope.director&&!finalDesk.final){
@@ -318,13 +488,7 @@ window.ScrDelivery = (() => {
       if(startEditing)editButton?.click();
     }
     function showDialog(label){
-      dialog.setAttribute('aria-label',label);
-      const panel=host.closest('#workspace .panel');
-      if(panel){
-        panel.append(dialog);
-        dialog.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.currentTarget.close()}});
-        dialog.show();
-      }else dialog.showModal();
+      showReviewDialog(dialog,label,host.closest('#workspace .panel'));
     }
     function canChangeRole(cue,desk){
       return cue.reviewable&&!cue.screen_hint&&desk.scope.director&&!desk.final&&desk.return.status==='ready';
@@ -379,49 +543,6 @@ window.ScrDelivery = (() => {
         if(!save.disabled)void editCue({action:'role',cues:[cue.id],role:roles.picked()},save);
       };
       showDialog('更换角色');roles.select.focus();
-    }
-    function lineActions(line){
-      let actions=line.querySelector('.reviewLineActions');
-      if(!actions){
-        actions=document.createElement('span');actions.className='reviewLineActions';line.append(actions);
-      }
-      return actions;
-    }
-    function addLineEditor(block,source,cue,desk,wordFinding){
-      const actions=block.querySelector('.reviewExtraForm,.quickActions');
-      const edit=document.createElement('button');edit.type='button';edit.className='editReviewWords';edit.textContent='改词';
-      if(block.classList.contains('compactReview'))actions.prepend(edit);
-      else lineActions(source).prepend(edit);
-      edit.onclick=()=>{
-        actions.hidden=true;
-        const compareActions=block.querySelectorAll('.reviewLineActions');
-        for(const controls of compareActions)controls.hidden=true;
-        const form=document.createElement('form');form.className='reviewLineEditor';
-        const text=document.createElement('textarea');text.rows=3;text.maxLength=12000;text.required=true;text.value=cue.text;
-        const current=block.querySelector('.reviewResult');
-        if(current)current.hidden=true;
-        const controls=document.createElement('div');controls.className='editCommands';
-        const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';
-        cancel.onclick=()=>{
-          form.remove();actions.hidden=false;if(current)current.hidden=false;
-          for(const rowActions of compareActions)rowActions.hidden=false;
-          edit.focus();
-        };
-        const save=document.createElement('button');save.type='submit';save.textContent='保存';save.className='primary';
-        controls.append(cancel,save);
-        form.append(fieldLabel('台词',text),controls);
-        form.onsubmit=e=>{
-          e.preventDefault();
-          if(wordFinding)void finalChange(desk,'/review',{finding:wordFinding.id,choice:{action:'edit',text:text.value}},save);
-          else void editCue({action:'line',cues:[cue.id],text:text.value},save);
-        };
-        source.after(form);text.focus();
-      };
-      return edit;
-    }
-    function listenButton(){
-      const button=document.createElement('button');button.type='button';button.className='reviewListen';
-      button.textContent='回听';button.setAttribute('aria-label','播放本段回听');return button;
     }
     function listenCue(cueId,start,end){
       const ref=finalDesk.return,saved=ref.cue_timing?.[cueId];
@@ -559,30 +680,12 @@ window.ScrDelivery = (() => {
           badge.onclick=e=>{e.stopPropagation();choose(cue.id)};side.append(badge);
         }
         for(const issue of notes){
-          const line=document.createElement('div');line.className='reviewIssueLine';side.append(line);
-          const btn=document.createElement('button');btn.type='button';btn.className='reviewIssue';
-          btn.dataset.time=Boolean(isTiming(issue.f));btn.dataset.done=Boolean(issue.choice&&issue.choice.action!=='retake');
-          if(btn.dataset.done==='true'){
-            btn.textContent=compactIssue(issue);
-            btn.setAttribute('aria-label',issue.label+' · '+btn.textContent);
-          }else if(issue.part!=null){
-            btn.append(comparisonLine('识别',changedText(issue.f,issue.part,'actual')),
-              comparisonLine('定稿',changedText(issue.f,issue.part,'source')));
-          }else btn.textContent=issue.label;
-          btn.onclick=e=>{e.stopPropagation();choose(cue.id,true,issue)};line.append(btn);
+          const line=issueLine(issue,()=>choose(cue.id,true,issue));side.append(line);
           if(!issue.choice&&state.scope.director&&!state.final){
             const timing=isTiming(issue.f);
-            const quick=document.createElement('button');quick.type='button';quick.className='issueQuick';
-            quick.textContent=timing?'对齐实录':issue.f.cue?'保留原文':'忽略增录';
-            if(timing){
-              quick.title=issue.f.start+' – '+issue.f.end;
-              quick.prepend(CueTools.alignTimingIcon());
-            }
-            quick.onclick=e=>{
-              e.stopPropagation();
-              void finalChange(state,'/review',{finding:issue.f.id,...(issue.part!=null?{part:issue.part}:{}),
-                choice:{action:timing?'actual':'keep'}},quick);
-            };
+            const quick=quickIssue(timing?'对齐实录':issue.f.cue?'保留原文':'忽略增录',
+              button=>finalChange(state,'/review',{finding:issue.f.id,...(issue.part!=null?{part:issue.part}:{}),
+                choice:{action:timing?'actual':'keep'}},button),timing?issue.f.start+' – '+issue.f.end:'');
             line.append(quick);
             if(issue.f.kind==='漏录'){
               const exclude=document.createElement('button');exclude.type='button';exclude.className='issueQuick';
@@ -682,94 +785,15 @@ window.ScrDelivery = (() => {
       };
     }
     function reviewEntry(desk,issue,cue,dialogHead){
-      const {f:item,part,choice}=issue, timing=isTiming(item);
-      const block=document.createElement('article');
-      const compact=Boolean(choice&&choice.action!=='retake'&&!timing&&item.kind!=='增录');
-      block.classList.toggle('compactReview',compact);
-      const heading=compact?dialogHead:document.createElement('div');
-      if(!compact){
-        heading.className='decisionSummary';
-        const title=document.createElement('h3');
-        title.textContent=(part!=null?'字词差异':issue.label)+(choice?' · '+issueStatus(issue):'');
-        heading.append(title);block.append(heading);
-      }
-      if(item.start){
-        const hear=listenButton();
-        hear.onclick=()=>listenCue(cue.id,item.start,item.end);
-        if(compact)heading.lastElementChild.before(hear);
-        else heading.append(hear);
-      }
+      const item=issue.f,part=issue.part;
       const save=(btn,action,values={},word=false,expectedRevision)=>finalChange(desk,'/review',{
         finding:item.id,...(word?{part}:{}),choice:{action,...values}},btn,expectedRevision);
-      if(item.kind==='增录'){
-        showExtraDecision(block,desk,issue,cue,save);
-        return block;
-      }
-      block.append(comparisonLine('识别',item.actual,item.changes?.[part]?.actual,'actual'),
-        comparisonLine('定稿',item.source,item.changes?.[part]?.source,'source'));
-      const result=timing?null:reviewResultLine(cue);
-      const resultWords=result?.lastElementChild;
-      if(result)block.append(result);
-      else if(cue.text!==cue.originalText)block.append(comparisonLine('复核结果',cue.text));
-      if(timing){
-        const times=document.createElement('div');times.className='reviewTimingDetails';
-        const stored=desk.return.cue_timing?.[cue.id];
-        times.append(comparisonLine('识别时间',[item.start,item.end].filter(Boolean).join(' – ')),
-          comparisonLine('定稿时间',[cue.start,cue.end].filter(Boolean).join(' – ')));
-        if(stored?.mode==='manual'){
-          times.append(comparisonLine('当前时间',[stored.start,stored.end].filter(Boolean).join(' – ')));
-        }
-        block.append(times);
-      }
-      const actions=document.createElement('div');actions.className='quickActions';block.append(actions);
-      function button(label,callback){
-        const btn=document.createElement('button');btn.type='button';btn.textContent=label;
-        btn.onclick=()=>callback(btn);actions.append(btn);return btn;
-      }
-      if(!desk.scope.director||desk.final)return block;
-      if(item.kind==='漏录')button('标为非台词',btn=>save(btn,'non_dialogue'));
-      if(timing){
-        button('保留原时间',btn=>save(btn,'keep')).classList.add('keepWords');
-        if(item.actual){
-          const align=button('对齐实录',btn=>save(btn,'actual'));
-          align.classList.add('useSpeech');
-          align.prepend(CueTools.alignTimingIcon());
-        }
-      }else if(!cue.edited){
-        const chosen=['actual','keep'].includes(choice?.action)?choice.action:'';
-        let selected=chosen, previewRevision, sequence=0;
-        const confirm=button('确认',btn=>save(btn,selected,{},part!=null,previewRevision));
-        confirm.className='primary reviewConfirm';confirm.disabled=true;
-        async function preview(action){
-          const requestId=++sequence;
-          selected=action;confirm.disabled=true;
-          finalMessage('');
-          if(action===chosen){
-            markText(resultWords,cue.text||'—',[],cue.adoptedPositions);
-            return;
-          }
-          resultWords.textContent='正在预览…';
-          try{
-            const result=await ScrReview.load(project,'/review-preview',post({finding:item.id,
-              ...(part!=null?{part}:{}),choice:{action},reference:desk.return.id,revision:desk.revision}));
-            if(requestId!==sequence||!resultWords.isConnected)return;
-            markText(resultWords,result.text||'—',[],result.adopted);
-            previewRevision=result.revision;
-            confirm.disabled=false;
-          }catch(error){
-            if(requestId!==sequence||!resultWords.isConnected)return;
-            markText(resultWords,cue.text||'—',[],cue.adoptedPositions);
-            finalMessage(error.message);
-          }
-        }
-        for(const [side,value,label,text] of [['actual','actual','采用转写','采用'],['source','keep','保留原文','保留']]){
-          if(value==='actual'&&!item.actual)continue;
-          const option=reviewOption(value,text,label,chosen,preview);
-          if(compact)confirm.before(option);
-          else lineActions(block.querySelector('[data-side="'+side+'"]')).append(option);
-        }
-      }
-      return block;
+      return renderReviewEntry(desk,issue,cue,dialogHead,{
+        listen:()=>listenCue(cue.id,item.start,item.end),
+        save,report:finalMessage,showExtra:block=>showExtraDecision(block,desk,issue,cue,save),
+        previewDecision:action=>ScrReview.load(project,'/review-preview',post({finding:item.id,
+          ...(part!=null?{part}:{}),choice:{action},reference:desk.return.id,revision:desk.revision}))
+      });
     }
 
     function creditsSection(desk,table) {
@@ -964,7 +988,7 @@ window.ScrDelivery = (() => {
       }
       return Math.max(0,(frames(value)-frames(desk.origin))/rate);
     }
-  return {mount,timeInAudio,markText,issues,issueStatus,speechDiffs};
+  return {mount,timeInAudio,markText,issues,issueStatus,speechDiffs,decisionDialog,showReviewDialog,renderReviewEntry,addLineEditor,issueLine,quickIssue};
 })();
 if(document.getElementById('reviewSubtask')){
     function renderProjectReview(project,refresh=false) {

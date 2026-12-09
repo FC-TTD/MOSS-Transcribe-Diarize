@@ -520,30 +520,31 @@ const manuscript = (() => {
    if(!card.personal.length&&!card.history&&card.review==null)return upper;
    const wrap=node('div','marginComment noteCard');wrap.dataset.anchor=card.anchor;
    if(card.review!=null){
-    const i=card.review,r=job.rows[i],options=r.foreign_review,issues=node('div','foreignIssues');
+    const i=card.review,r=job.rows[i],options=r.foreign_review,issues=node('div','reviewIssues');
     wrap.dataset.foreignReview='';
     issues.setAttribute('role','group');issues.setAttribute('aria-label','待审差异 · 原稿第 '+(r.line+1)+' 行');
-    const editable=parent.canRestoreTrackMark?.();
-    const issue=(kind,label,quick,save)=>{
-     const line=node('div','foreignIssueLine');
-     const detail=button(label,()=>window.openForeignReview(i,kind));detail.className='reviewIssue';
-     line.append(detail);
-     if(editable&&quick){
-      const action=button(quick,async()=>{
-       action.disabled=true;
-       try{if(!await save())prompt(el('topnote').textContent)}
-       finally{action.disabled=false}
-      });
-      action.className='issueQuick';
-      if(kind==='timing')action.prepend(CueTools.alignTimingIcon());
-      line.append(action);
-     }
+    const issue=(kind,entry,extra)=>{
+     const line=ScrDelivery.issueLine(entry,()=>window.openForeignReview(i,kind));
+     line.firstElementChild.setAttribute('aria-label',entry.label);
+     if(extra)line.append(extra);
      issues.append(line);
     };
-    if(options.words)issue('words',options.translation?'字词差异':CueTools.recognitionLabel(r.reason)||'未找到对应原声',
-      '保留原文',()=>saveForeignReview(i,'retain'));
-    if(options.timing_pending)issue('timing','时间偏移','对齐原声',()=>saveForeignReview(i,'align'));
-    else if(options.unplaced)issue('locate','待定位');
+    const quick=(choice,label,timing)=>parent.canRestoreTrackMark?.()&&ScrDelivery.quickIssue(label,async control=>{
+     control.disabled=true;
+     try{if(!await saveForeignReview(i,choice))prompt(el('topnote').textContent)}
+     finally{control.disabled=false}
+    },timing);
+    if(options.words){
+     const label=options.translation?'字词差异':CueTools.recognitionLabel(r.reason)||'未找到对应转写';
+     const actual=options.translation_diff?.slice(0,16)||[],source=options.source_diff?.slice(0,16)||[];
+     const entry={label,f:{kind:'改词',actual:options.translation,source:r.review_text??cueText(r),changes:[{actual,source}]}};
+     if(actual.length||source.length)entry.part=0;
+     issue('words',entry,options.translation&&quick('retain','保留原文'));
+    }
+    if(options.timing_pending){
+     const label='时间偏移';
+     issue('timing',{label,f:{kind:label}},quick('align','对齐实录',options.timing.in+' – '+options.timing.out));
+    }else if(options.unplaced)issue('locate',{label:'待定位',f:{kind:'待定位'}});
     wrap.append(issues);
    }
    if(upper){upper.classList.replace('marginComment','noteCardPrompt');wrap.append(upper)}
