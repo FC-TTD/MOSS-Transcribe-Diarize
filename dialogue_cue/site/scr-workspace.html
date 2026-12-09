@@ -57,6 +57,7 @@
             <p class="muted" id="permission"></p>
             <p id="delivery" class="muted"></p>
             <a class="primary" id="open" hidden>开始审校</a>
+            <button type="button" id="editTimecode" hidden>时间码设置</button>
             <button type="button" id="mediaEntry" hidden>导入素材</button>
             <button type="button" id="taskReviewExport" hidden>导出</button>
 
@@ -88,7 +89,7 @@
   <dialog id="taskImportDialog" aria-labelledby="taskImportTitle">
     <h2 id="taskImportTitle">导入审校素材</h2>
     <form id="singleImport">
-      <label class="import-mode">项目类型
+      <label id="importScenarioField" class="import-mode">项目类型
         <select id="importScenario" required autofocus>
           <option value="">请选择项目类型</option>
           <option value="original">中文片配音</option>
@@ -127,6 +128,7 @@
         <label id="singleRateField">帧率<select id="singleRate"></select></label>
         <label id="singleStartField">起始时间码<input id="singleStart" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}"></label>
       </div>
+      <p class="import-hint" id="timecodeHint" hidden>保存后，台词在画面中的位置保持一致。</p>
       <div class="import-dialog-footer">
         <div class="single-import-feedback">
           <p class="muted" id="singleFeedback" role="status"></p>

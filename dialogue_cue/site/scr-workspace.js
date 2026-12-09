@@ -110,6 +110,7 @@ function draw() {
   el('delivery').textContent = !batch && submitted != null ?
     (adopted === submitted ? 'REC 已接收 · v' + adopted : '等待 REC 接收 · v' + submitted) : '';
   el('open').hidden = batch || !task?.ready;
+  el('editTimecode').hidden = batch || !task?.ready || task.role === 'reader';
   renderProjectReview(!batch&&isTask(task)?task.id:null);
   el('addtasks').disabled=busy||root?.role!=='owner';
   if (task?.ready) {
@@ -385,12 +386,18 @@ el('import').onsubmit = async event => {
 const singleDialog = el('taskImportDialog');
 const singleSlots = ['importScript', 'importVideo', 'importAudio'];
 let singleTask, previewSequence = 0, analysisTouched = false, semanticDefault = false;
-let previewRequest;
+let previewRequest, timecodeEdit;
 rates.forEach(([value, label]) => el('singleRate').add(option(label + ' fps', value)));
 const pickedFiles = () => singleSlots.map(id => el(id).files[0]);
 
 function openSingleImport(task, previous) {
+  timecodeEdit = null;
   singleTask = task;
+  el('taskImportTitle').textContent = '导入审校素材';
+  el('importScenarioField').hidden = el('importScenario').disabled = false;
+  el('importMaterials').hidden = false;
+  el('timecodeHint').hidden = true;
+  el('singleSubmit').textContent = '导入并打开';
   el('singleImport').reset();
   analysisTouched = false;
   semanticDefault = false;
@@ -417,6 +424,67 @@ el('mediaEntry').onclick = () => {
   const task = lookup(selected);
   if (writable(task) && isTask(task)) openSingleImport(task, importRuns.get(task.id)?.retry);
 };
+el('editTimecode').onclick = async () => {
+  const task = lookup(selected);
+  if (!task?.ready || task.role === 'reader') return;
+  const button = el('editTimecode');
+  const path = 'projects/' + task.id + '/timecode';
+  button.disabled = true;
+  el('scopeStatus').textContent = '';
+  try {
+    const settings = await web(path);
+    if (selected !== task.id || singleDialog.open) return;
+    timecodeEdit = {...settings, path};
+    el('singleImport').reset();
+    el('taskImportTitle').textContent = '时间码设置';
+    el('importScenarioField').hidden = el('importScenario').disabled = true;
+    el('importMaterials').hidden = el('importMaterials').disabled = true;
+    el('singleSettings').hidden = el('singleRateField').hidden = el('singleStartField').hidden = false;
+    for (const id of ['singleModeField','singleModeHint','singleAnalysisField','singleOverrideField','singleRetry']) el(id).hidden = true;
+    el('singleRate').value = settings.rate;
+    el('singleRate').disabled = true;
+    el('singleStart').value = settings.origin;
+    el('singleStart').disabled = false;
+    el('timecodeHint').hidden = false;
+    el('singleFeedback').textContent = '';
+    el('singleSubmit').textContent = '保存时间码';
+    el('singleSubmit').disabled = true;
+    singleDialog.showModal();
+    el('singleStart').focus();
+    el('singleStart').setSelectionRange(0, 2);
+  } catch (error) {
+    if (selected === task.id) el('scopeStatus').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+el('singleStart').oninput = () => {
+  if (!timecodeEdit || el('closeTaskImport').disabled) return;
+  el('singleFeedback').textContent = '';
+  el('singleSubmit').disabled = el('singleStart').value === timecodeEdit.origin;
+};
+singleDialog.addEventListener('cancel', event => {
+  if (el('closeTaskImport').disabled) event.preventDefault();
+});
+
+async function submitTimecode() {
+  const {path, id, revision} = timecodeEdit;
+  const input = el('singleStart');
+  const origin = input.value;
+  const save = el('singleSubmit');
+  const cancel = el('closeTaskImport');
+  save.disabled = cancel.disabled = input.disabled = true;
+  try {
+    const result = await web(path, {...post({id, revision, origin}), method:'PATCH'});
+    el('scopeStatus').textContent = '起始时间码已保存 · ' + result.origin;
+    singleDialog.close();
+  } catch (error) {
+    el('singleFeedback').textContent = error.message;
+  } finally {
+    save.disabled = cancel.disabled = input.disabled = false;
+  }
+}
+
 el('closeTaskImport').onclick = () => singleDialog.close();
 singleDialog.addEventListener('close', () => {
   if (singleDialog.open) return;
@@ -435,6 +503,7 @@ for (const id of singleSlots) {
 }
 for (const id of ['importScenario','singleMode','singleOverride','singleRate','singleStart','singleAnalysis']) {
   el(id).onchange = () => {
+    if (timecodeEdit) return;
     if (id === 'singleAnalysis') { analysisTouched = true; return; }
     if (id === 'importScenario') analysisTouched = false;
     if (id === 'singleRate' && el(id).value !== '30000/1001') el('singleStart').value = el('singleStart').value.replace(';', ':');
@@ -657,7 +726,12 @@ async function runSingleImport(run, form) {
 
 el('singleImport').onsubmit = event => {
   event.preventDefault();
-  if (el('singleSubmit').disabled || !singleTask || importRuns.get(singleTask.id)?.pending) return;
+  if (el('singleSubmit').disabled) return;
+  if (timecodeEdit) {
+    void submitTimecode();
+    return;
+  }
+  if (!singleTask || importRuns.get(singleTask.id)?.pending) return;
   const files = pickedFiles();
   const [script, video, audio] = files;
   const form = new FormData();

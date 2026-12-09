@@ -2287,6 +2287,72 @@ def scr_import_scope(project):
     return '/v1/scr-workspace/projects/'+project
 
 
+def scr_timecode_view(draft):
+    return {field: draft[field] for field in ('id', 'revision', 'rate', 'origin')}
+
+
+@app.get('/api/scr/projects/{project}/timecode')
+def read_scr_timecode(project: str, request: Request):
+    scope = scr_workspace.iam(request, scr_import_scope(project))
+    return scr_timecode_view(record(scope.get('job') or ''))
+
+
+def rebase_scr_timecode(draft, origin):
+    rate, drop, previous = dt.base(draft)
+    target = frame(origin, rate, drop)
+    separator = ';' if drop else ':'
+    end_of_day = frame(f'23:59:59{separator}{round(rate)-1:02}', rate, drop)
+    if target + math.ceil(draft.get('duration', 0) * rate) > end_of_day:
+        raise ValueError('起始时间码加上素材时长后超出当日范围')
+    delta = target - previous
+
+    def shift_addresses(value):
+        if isinstance(value, list):
+            for item in value:
+                shift_addresses(item)
+        elif isinstance(value, dict):
+            for field, item in value.items():
+                if field in ('in', 'out') and item:
+                    shifted = frame(item, rate, drop) + delta
+                    if not 0 <= shifted <= end_of_day:
+                        raise ValueError('修改后有时间码超出当日范围')
+                    value[field] = clock(shifted, rate, drop)
+                elif field != 'source_values':
+                    shift_addresses(item)
+
+    # Subtitle offsets, playhead frames and ASR seconds are already media-relative.
+    # Shift the saved working addresses and their edit history, preserving sheet originals.
+    for field in ('rows', 'other_rows', 'added_subtitles', 'track_comments',
+                  'undo_stack', 'redo_stack', 'document_undo', 'structure_undo'):
+        shift_addresses(draft.get(field))
+    draft.update(origin=origin, revision=draft['revision'] + 1)
+
+
+@app.patch('/api/scr/projects/{project}/timecode')
+def save_scr_timecode(project: str, request: Request, body: dict):
+    scope = scr_workspace.iam(request, scr_import_scope(project))
+    if scope['role'] == 'reader':
+        raise HTTPException(403, '当前账号只能查看台本')
+    origin = body.get('origin')
+    if not isinstance(origin, str):
+        raise HTTPException(422, '请填写起始时间码')
+    origin = origin.strip()
+    with lock:
+        draft = record(scope.get('job') or '')
+        if draft['id'] != body.get('id') or draft['revision'] != body.get('revision'):
+            raise HTTPException(409, '台本已有更新，请重新打开时间码设置')
+        if origin == draft['origin']:
+            return scr_timecode_view(draft)
+        if draft.get('status') != '待校对' or draft.get('scr_analysis') in ('queued', 'transcribing'):
+            raise HTTPException(409, '请等当前对白分析结束后再保存时间码')
+        try:
+            rebase_scr_timecode(draft, origin)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        save(draft)
+        return scr_timecode_view(draft)
+
+
 @app.post('/api/scr/projects/{project}/imports', status_code=201)
 def begin_scr_import(project: str, request: Request):
     current = scr_workspace.iam(request, scr_import_scope(project))
