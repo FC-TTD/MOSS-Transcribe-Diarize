@@ -634,10 +634,10 @@ function uploadSingleImport(run, form) {
       const percent = Math.min(99, Math.floor(100 * event.loaded / event.total));
       if (percent >= last + 5) {
         last = percent;
-        paintImport(run, '正在上传素材 · ' + percent + '%');
+        paintImport(run, '阶段 1 · 上传素材 · ' + percent + '%');
       }
     };
-    xhr.upload.onload = () => { if (!run.cancelling) paintImport(run, '上传完成，正在整理素材…'); };
+    xhr.upload.onload = () => { if (!run.cancelling) paintImport(run, '阶段 2 · 整理素材…'); };
     xhr.onload = () => {
       if (xhr.status === 201 && xhr.response?.job) resolve(xhr.response);
       else reject(Object.assign(new Error(xhr.response?.detail || '操作未完成，请重试'), {
@@ -678,14 +678,16 @@ function finishSingleImport(run, message, result) {
 async function watchImportedAnalysis(run, job) {
   const done = run.replacement ? '素材已更换' : '素材已导入';
   const labels = {queued:'等待识别原声', transcribing:'正在识别原声',
-    failed:'原声识别失败，可打开台本重试', ready:'原声已识别'};
+    failed:'对白分析失败，可打开台本重试', ready:'对白分析完成'};
   paintImport(run, done + ' · 等待识别原声');
   while (run.element.isConnected && !el('workspace').hidden) {
     try {
       const response = await fetch('./api/jobs/' + encodeURIComponent(job) + '/dialogue-analysis', {redirect:'manual'});
       if (!response.ok) break;
-      const {scr_analysis:state, scr_analysis_message:message} = await response.json();
-      paintImport(run, labels[state] ? done + ' · ' + labels[state] : done);
+      const status = await response.json();
+      const {scr_analysis:state, scr_analysis_message:message} = status;
+      const detail = state==='transcribing' && message ? CueTools.recognitionLabel(message) : labels[state];
+      paintImport(run, detail ? CueTools.analysisStage(status) + detail : done);
       if (state === 'failed' && message) run.message.title = message;
       if (state !== 'queued' && state !== 'transcribing') return;
     } catch { break; }
@@ -735,7 +737,7 @@ async function runSingleImport(run, form) {
       return;
     }
     form.append('run', ticket.run);
-    paintImport(run, '正在上传素材…');
+    paintImport(run, '阶段 1 · 上传素材…');
     const result = await uploadSingleImport(run, form);
     finishSingleImport(run, '', result);
   } catch (error) {
@@ -745,7 +747,7 @@ async function runSingleImport(run, form) {
         // A lost upload response can race the state change after saving.
         let state = await web(run.path);
         while (run.pending && ['preparing','committing'].includes(state.state)) {
-          if (!run.cancelling) paintImport(run, '正在整理素材…');
+          if (!run.cancelling) paintImport(run, '阶段 2 · 整理素材…');
           await new Promise(resolve => setTimeout(resolve, 1500));
           if (!run.pending) return;
           state = await web(run.path);
@@ -820,7 +822,7 @@ function startMediaImport(task, form, options) {
   if (previous) previous.element.replaceWith(element);
   else el('importRuns').prepend(element);
   importRuns.set(run.task.id, run);
-  paintImport(run, '正在准备上传…', '取消导入', () => void cancelSingleImport(run));
+  paintImport(run, '阶段 1 · 准备上传…', '取消导入', () => void cancelSingleImport(run));
   el('importRuns').hidden = false;
   singleDialog.close();
   draw();
@@ -913,14 +915,17 @@ for(const kind of ['projects','tasks']){
     const dialog=el('newUnit');
     el('unitLabel').textContent=parent?'任务名称':'项目名称';
     el('unitName').placeholder=el('unitLabel').textContent;el('unitName').value='';
+    el('unitError').textContent='';
     dialog.querySelector('form').onsubmit=async event=>{
       if(event.submitter?.value==='cancel'){event.preventDefault();dialog.hidden=true;return;}
       event.preventDefault();
       const submit=event.submitter;submit.disabled=true;
       try{
         await web('projects',post({id,parent,name:el('unitName').value.trim()}));
-        dialog.hidden=true;await load();choose(id,parent||id);
-      }catch(error){dialog.hidden=true;el('status').textContent=error.message;}
+        dialog.hidden=true;await load({keepImport:true});
+        if(lookup(id))choose(id,parent||id);
+        else el('status').textContent='创建已提交，请刷新项目列表确认。';
+      }catch(error){el('unitError').textContent=error.message;el('unitName').focus();}
       finally{submit.disabled=false;}
     };
     el('add'+kind).closest('h2').after(dialog);dialog.hidden=false;el('unitName').focus();

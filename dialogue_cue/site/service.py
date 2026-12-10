@@ -386,32 +386,23 @@ def process_scr_media(key):
     with lock:
         draft = record(key)
         revision = draft['revision']
-    def progress(message):
+    steps = ['transcribe']
+    def progress(phase, message):
         with lock:
             latest=record(key)
-            if latest.get('scr_analysis_message') != message or latest.get('scr_analysis') != 'transcribing':
-                latest.update(scr_analysis='transcribing',scr_analysis_message=message, scr_analysis_at=time.time())
+            if (latest.get('scr_analysis_message'), latest.get('scr_analysis_phase')) != (message, phase) or latest.get('scr_analysis') != 'transcribing':
+                latest.update(scr_analysis='transcribing',scr_analysis_message=message, scr_analysis_at=time.time(),
+                              scr_analysis_phase=phase,scr_analysis_steps=steps)
                 save(latest)
 
-    progress('正在准备原声识别')
     error = None
     candidates = []
     indices=[]
     rate, drop, offset = dt.base(draft)
     try:
-        draft['allow_raw_transcript'] = True
-        if draft['duration']>90:
-            draft['segments']=scr_reel.transcribe_chunks(ROOT/key/draft['media'],draft['duration'],
-                scr_media_cache(draft, 'asr-parts'),MOSS,progress)
-        else:
-            transcribe(key,draft,checkpoint)
-        if not draft['segments']:
-            raise ValueError('没有识别到对白，请核对所选音轨')
         foreign=draft.get('scr_scenario')=='foreign'
         source_intervals = scr_import.source_intervals(draft)
         use_original_time = draft.get('scr_source_mode') != 'untimed'
-        if foreign:
-            scr_reel.translate(draft['segments'],scr_media_cache(draft, 'translations'),ask,progress)
         for i,row in enumerate(draft['rows']):
             if not foreign and use_original_time:
                 at = scr_import.source_frame(row.get('source_values',{}).get('in'),rate,drop,offset)
@@ -419,9 +410,26 @@ def process_scr_media(key):
             if row.get('role') in ('画面字幕','上屏字幕','片头字幕'):continue
             indices.append(i)
         originals = [draft['rows'][i].get('subtitle_text','') for i in indices]
+        if foreign:steps.append('translate')
+        if originals:steps.append('match')
+        steps.append('save')
+        progress('transcribe', '正在准备原声识别')
+        draft['allow_raw_transcript'] = True
+        if draft['duration']>90:
+            draft['segments']=scr_reel.transcribe_chunks(ROOT/key/draft['media'],draft['duration'],
+                scr_media_cache(draft, 'asr-parts'),MOSS,lambda message:progress('transcribe',message))
+        else:
+            transcribe(key,draft,checkpoint)
+        if not draft['segments']:
+            raise ValueError('没有识别到对白，请核对所选音轨')
+        if foreign:
+            progress('translate', '正在准备翻译原声')
+            scr_reel.translate(draft['segments'],scr_media_cache(draft, 'translations'),ask,
+                               lambda message:progress('translate',message))
         if originals:
+            progress('match', '正在准备对照台本')
             def match(prompt,data):
-                progress(f"正在对照台本 · {min(data['script'])+1}/{len(originals)} 句")
+                progress('match',f"正在对照台本 · {min(data['script'])+1}/{len(originals)} 句")
                 instructions=prompt+'\n译制片可按原声译文和上下文匹配，不改写导演台词。'
                 return scr_reel.match_batches(data,lambda batch:match_once(key,instructions,batch,recover_format=True))
             speech=[{**s,'original':s['text'],'text':s.get('zh') or s['text']} for s in draft['segments']]
@@ -433,6 +441,7 @@ def process_scr_media(key):
                     start = interval[0] if interval else None
                     references.append(dict(role=draft['rows'][i].get('role',''),seconds=None if start is None else float(start/rate)))
             candidates=align(originals,speech,rate,drop,offset,performance=True,call=match,references=references)
+        progress('save', '正在保存对照结果')
     except (ValueError, OSError, httpx.HTTPError, KeyError, TypeError, IndexError,subprocess.SubprocessError) as exc:
         error=str(exc)[:220] if isinstance(exc,ValueError) else '对白分析中断（'+type(exc).__name__+'），可继续处理。'
     with lock:
@@ -494,10 +503,12 @@ def process_scr_media(key):
                     continue
                 if foreign:
                     row.update(timing, status=candidate['status'], reason=candidate['reason'])
-                elif row.get('in'):
+                elif row.get('in') and not row.get('scr_match_automatic') and row.get('reason')!='对白分析候选，待导演核对':
                     if not row.get('ids'):row['ids']=timing['ids']
                 else:
-                    row.update(timing,status='review',reason='对白分析候选，待导演核对')
+                    reliable = candidate['status']=='ready' and bool(candidate['ids']) and bool(row.get('role'))
+                    reason = '对白语义匹配' if reliable else (candidate['reason'] or '对白分析候选，待导演核对')
+                    row.update(timing,status='ready' if reliable else 'review',reason=reason,scr_match_automatic=True)
             latest['revision'] += 1
         elif not error:
             error = '分析期间台本已更新，保留人工修改。'
@@ -508,7 +519,8 @@ def process_scr_media(key):
 @app.get('/api/jobs/{key}/dialogue-analysis')
 def dialogue_analysis(key:str):
     draft=record(key)
-    return {k:draft.get(k) for k in ('scr_analysis','scr_analysis_message','scr_analysis_at','scr_scenario','revision')}
+    return {k:draft.get(k) for k in ('scr_analysis','scr_analysis_message','scr_analysis_at',
+                                    'scr_analysis_phase','scr_analysis_steps','scr_scenario','revision')}
 
 
 @app.post('/api/jobs/{key}/dialogue-analysis')
@@ -772,6 +784,9 @@ def new_workspace_unit(request:Request,body:dict):
     name, parent, pid = body.get('name'), body.get('parent'), body.get('id')
     if not isinstance(name,str) or not 1<=len(name.strip())<=120:raise HTTPException(422,'请填写名称')
     if parent is not None and not re.fullmatch(r'[0-9a-f-]{36}',str(parent)):raise HTTPException(422,'项目标识无效')
+    if parent is not None and not scr_workspace.session_login():
+        scr_workspace.iam(request, '/v1/scr-workspace/projects/'+parent+'/tasks', 'POST', dict(id=pid,name=name.strip()))
+        return {'id':pid}
     shell = dict(frame_rate=dict(numerator=25,denominator=1,nominal=25,drop_frame=False),
                  characters=[],cues=[],review_only=True)
     if scr_workspace.preview():shell['synthetic']=True
@@ -3106,7 +3121,8 @@ def get_workspace(key:str,source_review:bool=False,request:Request=None):
         view['scr_role']=request.state.scr_role
         view['scr_delivery']=request.state.scr_delivery
         view['scr_account']=request.state.author
-        for field in ('scr_director_confirmation','scr_confirmed','scr_analysis','scr_analysis_message','scr_analysis_at','scr_scenario','scr_media_name'):
+        for field in ('scr_director_confirmation','scr_confirmed','scr_analysis','scr_analysis_message','scr_analysis_at',
+                      'scr_analysis_phase','scr_analysis_steps','scr_scenario','scr_media_name'):
             if field in d:
                 view[field]=d[field]
     view['role_library']=d.get('role_library',{})

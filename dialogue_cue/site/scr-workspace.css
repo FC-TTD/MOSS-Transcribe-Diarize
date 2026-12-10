@@ -98,6 +98,8 @@ textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var
 @media(max-width:720px){#creditTables{grid-template-columns:1fr}.final-desk .settings-grid{grid-template-columns:1fr}}
 .panes h2 button{display:inline-grid;place-items:center;width:24px;height:24px;min-height:0;padding:0;border:0;background:transparent;color:var(--accent);font-size:18px;line-height:1}
 #newUnit form{display:flex;gap:4px;align-items:center;margin:5px 0}#newUnit input{width:0;min-width:3em;flex:1}#newUnit button{padding:4px 7px}#unitLabel{position:absolute;clip-path:inset(50%)}
+#unitError{font-size:13px;margin:4px 0 8px;color:var(--ink);overflow-wrap:anywhere}
+#unitError:empty{display:none}
 #taskDetail{
   --task-stage-heading:#dfede4;
   --task-stage-line:#b2c8ba;

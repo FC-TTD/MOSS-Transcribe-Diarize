@@ -253,6 +253,10 @@ main>header{max-width:900px;margin-inline:auto}
 .sourcePanel #manuscriptText{border:0;background:none;padding:0;border-radius:0}
 .sourcePanel.listTools .columns{grid-template-columns:minmax(0,1fr) minmax(90px,24%)}
 .sourcePanel.listTools .laneRole,.sourcePanel.listTools .headings>b:nth-child(3){display:none}
+.scrOriginal.listTools .columns{grid-template-columns:minmax(68px,.8fr) minmax(0,3fr) minmax(78px,1fr)}
+.scrOriginal.listTools .laneRole,.scrOriginal.listTools .headings>b:nth-child(3){display:block}
+.matchState{display:block;width:max-content;max-width:100%;margin:2px 0 6px;padding:1px 4px;border-radius:4px;font:600 12px/1.4 system-ui;background:#fff0bf;color:#58431a}
+.matchState[data-matched=true]{background:#d4e9db;color:#204635}
 .sourcePanel:not(.listTools) #bookContext:not([hidden]){position:fixed;z-index:15;flex-direction:column;align-items:stretch;padding:6px;border:1px solid #a4bcad;border-radius:6px;box-shadow:0 2px 7px #20362622}
 #bookContext button{white-space:normal;text-align:left;line-height:1.35}
 .sourcePanel:not(.listTools) #bookContext:not([hidden]){
@@ -447,6 +451,9 @@ el('source').onselect=()=>{const t=el('source');if(t.selectionEnd>t.selectionSta
 }};
 function render(){
  document.body.classList.add('reviewing');el('work').hidden=false;
+ const scrPanel=document.body.classList.contains('scrSourcePanel');
+ document.body.classList.toggle('scrOriginal',scrPanel&&job.scr_scenario==='original');
+ el('bookList').hidden=scrPanel&&job.scr_scenario!=='original';
  el('undo').disabled=!job.undo_depth;
  const coverage=el('coverage'),sourceCount=new Set(job.rows.map(r=>r.line)).size;
  coverage.textContent='原稿 '+sourceCount+'/'+job.lines.length+' 行 · 转写 '+job.segments.length+' 段';
@@ -1196,7 +1203,17 @@ function prepareComparison(){
   const annotations=node('div','listAnnotations');annotations.dataset.lines=(g.pieces||[]).map(p=>p.line).join(' ');notes.append(annotations);
   for(const i of g.rows){
    const r=job.rows[i];if(['merged','excluded'].includes(r.status))continue;
-   const bind=node('button','bindRole',(roleText(i)||'待绑定')+' ⌄');bind.title='从本集角色库绑定或自定义角色';bind.onclick=()=>{showRow(i);if(r.in)navigateTime((frames(r.in)-frames(job.origin))/base().rate);chooseLane('bind_role',i)};roleCell.append(bind);
+   const name=roleText(i);
+   const bind=node('button','bindRole',(name||'待绑定')+' ⌄');bind.title='从本集角色库绑定或自定义角色';bind.onclick=()=>{showRow(i);if(r.in)navigateTime((frames(r.in)-frames(job.origin))/base().rate);chooseLane('bind_role',i)};roleCell.append(bind);
+   if(job.scr_scenario==='original'){
+    if(name)CueTools.colorBadge(bind,name,job);
+    const matched=r.reason==='对白语义匹配';
+    const label=matched?'语义匹配':CueTools.pendingCandidate(r)?(r.in&&r.out?'候选':'待定位'):'';
+    if(label){
+     const status=node('span','matchState',label);status.dataset.matched=String(matched);
+     status.title=r.reason||label;roleCell.append(status);
+    }
+   }
    if(!embedded||!r.note){
     const note=node('button','noteField',r.note||'＋ 上屏提示');note.title='编辑上屏提示';
     note.onclick=()=>{player.pause();showRow(i);editLaneNote(i)};notes.append(note);

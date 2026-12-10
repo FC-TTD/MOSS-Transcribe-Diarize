@@ -536,7 +536,13 @@ const CueTools=(()=>{
  function recognitionLabel(text){
   return (text||'').replace(/(?:MOSS\s*(?:原声转写|识别原声|转写)|实录转写)/gi,'对白识别').replace(/等待 MOSS 超时/gi,'等待对白识别超时');
  }
- return {reviewOption,markText,comparisonLine,recognitionLabel,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing};
+ function analysisStage(state){
+  const phase=state.scr_analysis==='queued'?'transcribe':state.scr_analysis_phase;
+  const steps=state.scr_analysis_steps;
+  const stage=Array.isArray(steps)?steps.indexOf(phase):-1;
+  return stage<0?'':('阶段 '+(stage+3)+'/'+(steps.length+2)+' · ');
+ }
+ return {reviewOption,markText,comparisonLine,recognitionLabel,analysisStage,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing};
 })();
 
 // One amplitude sample per 10 ms, in 32-second chunks relative to media start.

@@ -141,6 +141,6 @@
     </form>
   </dialog>
   <p role="status" id="status">正在检查登录状态…</p>
-</main><div id="newUnit" hidden><form><label id="unitLabel" for="unitName"></label><input id="unitName" maxlength="120" required><button class="primary" value="create">创建</button><button value="cancel" formnovalidate>取消</button></form></div>
+</main><div id="newUnit" hidden><form><label id="unitLabel" for="unitName"></label><input id="unitName" maxlength="120" required aria-describedby="unitError"><button class="primary" value="create">创建</button><button value="cancel" formnovalidate>取消</button></form><p id="unitError" role="status"></p></div>
 </body>
 </html>

@@ -1288,7 +1288,7 @@ function updateAnalysis(state){
  const bar=$('analysisBar'),status=$('scrAnalysisStatus'),button=$('analysisRetry');
  clearTimeout(analysisTimer);
  clearInterval(analysisCountdown);
- const label={off:'原声尚未识别',queued:'等待识别原声',transcribing:'正在识别原声',failed:'原声识别失败',ready:'原声已识别'}[state.scr_analysis];
+ const label={off:'原声尚未识别',queued:'等待识别原声',transcribing:'正在分析对白',failed:'对白分析失败',ready:'对白分析完成'}[state.scr_analysis];
  const banner=$('scrAnalysisBanner'),retry=$('scrAnalysisRetry');
  retry.hidden=d.scr_role==='reader'||state.scr_analysis!=='failed';
  bar.hidden=!assignedWorkspace||!hasMedia()||!label;
@@ -1325,7 +1325,8 @@ function updateAnalysis(state){
    const percent=Math.floor(completed*100/total);
    summary=phase+' · '+percent+'%（'+completed+'/'+total+unit+'）';
   }else analysisSample=null;
-  if(progress.textContent!==summary)progress.textContent=summary;
+  const stagedSummary=CueTools.analysisStage(state)+summary;
+  if(progress.textContent!==stagedSummary)progress.textContent=stagedSummary;
   banner.title=message;
   const updateETA=()=>{
    const seconds=Math.ceil(((analysisSample?.finishAt||0)-performance.now())/1000);
@@ -1341,12 +1342,13 @@ function updateAnalysis(state){
  const summary=bar.querySelector('summary');
  summary.textContent=label;
  summary.title=status.textContent;
- button.hidden=d.scr_role==='reader'||!['failed','off'].includes(state.scr_analysis);
- button.textContent=state.scr_analysis==='failed'?'继续识别':'识别原声';
+ const canReviewAgain=state.scr_analysis==='ready' && d.scr_scenario==='original' && d.rows.length>0 && d.scr_confirmed?.revision!==d.revision;
+ button.hidden=d.scr_role==='reader'||(!canReviewAgain&&!['failed','off'].includes(state.scr_analysis));
+ button.textContent=canReviewAgain?'重新对照台本':state.scr_analysis==='failed'?'继续识别':'识别原声';
  CueTools.refreshExport();
  if(['queued','transcribing'].includes(state.scr_analysis))analysisTimer=setTimeout(async()=>{
    try{const next=await(await request(url+'/dialogue-analysis')).json();
-    for(const field of ['scr_analysis','scr_analysis_message','scr_analysis_at'])d[field]=next[field];
+    for(const field of ['scr_analysis','scr_analysis_message','scr_analysis_at','scr_analysis_phase','scr_analysis_steps'])d[field]=next[field];
     updateAnalysis(next);
     if(['ready','failed'].includes(next.scr_analysis)&&d.revision!==next.revision&&await clean()){await reload();if(reviewOpen)await frame.contentWindow?.refreshSourceReview?.()}
    }catch(error){
@@ -1369,14 +1371,19 @@ analysisDisclosure.addEventListener('keydown',event=>{
  analysisDisclosure.open=false;
  analysisDisclosure.querySelector('summary').focus();
 });
-$('analysisRetry').onclick=()=>{
+$('analysisRetry').onclick=async()=>{
+ if(!await clean())return;
  analysisDisclosure.open=false;
- const dialog=CueTools.modal('识别原声'),scene=document.createElement('select');scene.setAttribute('aria-label','项目类型');
+ const again=d.scr_analysis==='ready'&&d.scr_scenario==='original';
+ const dialog=CueTools.modal($('analysisRetry').textContent),scene=document.createElement('select');scene.setAttribute('aria-label','项目类型');
  scene.add(new Option('外语片译制','foreign'));scene.add(new Option('中文片配音','original'));scene.value=d.scr_scenario||'foreign';
  const submit=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('output');
- submit.textContent='开始识别';submit.className='primary';cancel.textContent='取消';cancel.onclick=()=>dialog.close();
+ submit.textContent=again?'开始对照':'开始识别';submit.className='primary';cancel.textContent='取消';cancel.onclick=()=>dialog.close();
  submit.onclick=async()=>{submit.disabled=true;try{const state=await(await request(url+'/dialogue-analysis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:d.revision,scenario:scene.value})})).json();Object.assign(d,state);updateAnalysis(state);dialog.close()}catch(e){msg.textContent=e.message;submit.disabled=false}};
- const actions=document.createElement('footer');actions.className='modalActions';actions.append(cancel,submit);dialog.append(scene,msg,actions);dialog.showModal();
+ const actions=document.createElement('footer');actions.className='modalActions';actions.append(cancel,submit);
+ if(again){const note=document.createElement('p');note.textContent='重新核对自动匹配，保留人工修改。';dialog.append(note);}
+ else dialog.append(scene);
+ dialog.append(msg,actions);dialog.showModal();
 };
 $('confirmRecording').onclick=async()=>{
  if(!await clean())return;

@@ -319,16 +319,18 @@ const manuscript = (() => {
    if(sheet?.table||!paragraph||!job.role_headings?.[n-1]){paragraph=node('p');text.append(paragraph)}
    else paragraph.append(document.createTextNode('\n'));
    const lineNode=node('span','bookLine');lineNode.dataset.bookLine=n;paragraph.append(lineNode);
-   if(heading&&!sheet?.table){
-    lineNode.textContent=line;
-    let target=null;
+   let headingTarget=null;
+   if(heading){
     for(let k=n+1;k<spans.length&&!job.role_headings?.[k];k++){
      const cues=spans[k].filter(s=>!s.added&&!s.note&&cue(s.i));
      const same=cues.find(s=>roleText(s.i)===heading);
-     if(same||cues.length){target=same?.i??(k===n+1?cues[0].i:null);break}
+     if(same||cues.length){headingTarget=same?.i??(k===n+1?cues[0].i:null);break}
     }
-    const display=target!=null&&job.rows[target].bound_role?roleText(target):job.heading_names?.[n]||heading;
-    roleBadge(lineNode,display,target,n);
+   }
+   const display=headingTarget!=null&&job.rows[headingTarget].bound_role?roleText(headingTarget):job.heading_names?.[n]||heading;
+   if(heading&&!sheet?.table){
+    lineNode.textContent=line;
+    roleBadge(lineNode,display,headingTarget,n);
     if(display!==heading)lineNode.title='原稿角色 '+heading+' · 绑定角色 '+display;
     return;
    }
@@ -379,6 +381,7 @@ const manuscript = (() => {
      continue;
     }
     m.dataset.cue=hit.i;
+    if(r.reason==='对白语义匹配')m.title='语义匹配';
     if(!marks.has(hit.i))marks.set(hit.i,[]);marks.get(hit.i).push(m);lineNode.append(m);
     m.onmousedown=e=>{if(e.shiftKey||e.ctrlKey||e.metaKey)e.preventDefault()};
     m.onclick=e=>{
@@ -418,7 +421,12 @@ const manuscript = (() => {
     scrSourceTable.cells(lineNode,line,n+1,sheet.header);
     const cell=scrSourceTable.roleCell(lineNode,sheet.header);
     const target=items.find(span=>!span.note&&!span.added&&cue(span.i));
-    if(cell&&target&&line!==sheet.header){
+    const headingCell=job.scr_scenario==='original'&&heading&&line!==sheet.header&&
+     [...lineNode.children].find(part=>part.textContent.trim().replace(/[：:]$/,'').trim()===heading);
+    if(headingCell){
+     lineNode.dataset.filterRole=display;
+     roleBadge(scrSourceTable.roleLabel(headingCell),display,headingTarget,n);
+    }else if(cell&&target&&line!==sheet.header){
      const name=job.rows[target.i].line===n?roleText(target.i):cell.textContent.trim();
      lineNode.dataset.filterRole=name;roleBadge(scrSourceTable.roleLabel(cell),name,target.i);
     }
