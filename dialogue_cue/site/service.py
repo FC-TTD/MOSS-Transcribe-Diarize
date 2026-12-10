@@ -2696,7 +2696,9 @@ def create_document(key,script,rate,origin,timing,pace):
 
 
 @app.get('/document')
-def document_page():
+def document_page(view: str = ''):
+    if view == 'video-window':
+        return FileResponse(Path(__file__).with_name('video-window.html'))
     path = Path(__file__).with_name('document.html')
     if not scr_workspace.enabled():
         return FileResponse(path)

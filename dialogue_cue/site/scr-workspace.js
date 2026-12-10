@@ -687,7 +687,8 @@ async function watchImportedAnalysis(run, job) {
       const status = await response.json();
       const {scr_analysis:state, scr_analysis_message:message} = status;
       const detail = state==='transcribing' && message ? CueTools.recognitionLabel(message) : labels[state];
-      paintImport(run, detail ? CueTools.analysisStage(status) + detail : done);
+      const progress = detail ? CueTools.analysisStage(status) + detail : '';
+      paintImport(run, progress && run.replacement ? done + ' · ' + progress : progress || done);
       if (state === 'failed' && message) run.message.title = message;
       if (state !== 'queued' && state !== 'transcribing') return;
     } catch { break; }
@@ -853,6 +854,12 @@ async function load({keepImport = false} = {}) {
     el('status').textContent = wantedTask() && !fromLink ? '该任务尚未授权或已移除。' : '';
     if (!keepImport) clearImport();
     draw();
+    const panel=new URL(location.href);
+    if(panel.searchParams.get('panel')==='material-settings'&&fromLink?.ready){
+      panel.searchParams.delete('panel');
+      history.replaceState(null,'',panel);
+      await openScrSettings();
+    }
     const legacy=wantedDelivery();
     if(legacy){
       const link=new URL(location.href);
@@ -931,4 +938,4 @@ for(const kind of ['projects','tasks']){
     el('add'+kind).closest('h2').after(dialog);dialog.hidden=false;el('unitName').focus();
   };
 }
-load();
+document.addEventListener('DOMContentLoaded', () => void load(), {once:true});
