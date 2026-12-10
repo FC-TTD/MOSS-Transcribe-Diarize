@@ -201,7 +201,19 @@ def preview(draft):
                              ('缺角色',not row['role']), ('缺台词',not row['corrected_text']),
                              ('时间码待核对',draft['scr_source_mode']!='untimed' and
                               not row.get('in') and (original['in'] or original['out']))) if missing)))
-    return dict(kind=draft['scr_source_type'],rows=rows,total=len(draft['rows']))
+    # The table is truncated to 30 lines. Check the entire script independently.
+    rate, drop, origin = timing.base(draft)
+    early = 0
+    first = None
+    for row in draft['rows']:
+        value = row['source_values']['in']
+        start = source_frame(value, rate, drop, origin)
+        if start is not None and start < 0:
+            early += 1
+            if first is None:
+                first = dict(line=row['line'] + 1, time=value)
+    return dict(kind=draft['scr_source_type'], rows=rows, total=len(draft['rows']),
+                before_origin=early, first_early=first, origin=draft['origin'])
 
 
 def source_frame(value, rate, drop, origin):

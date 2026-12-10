@@ -164,6 +164,13 @@ function importError(error, preview) {
   if (error.status === 403) return '当前入口或账号无法处理此请求，请从工作台重新打开。';
   return (preview ? '台本预检失败' : '导入失败') + '（' + error.status + '），请重试。';
 }
+function previewSummary(result, explicitOrigin) {
+  if (!result.before_origin) return '台本已就绪 · ' + result.total + ' 条对白';
+  const first = result.first_early;
+  const base = explicitOrigin ? '素材起点' : '预览起点';
+  return result.before_origin + ' / ' + result.total + ' 条对白早于' + base + ' ' + result.origin +
+    '，无法按原时码定位。首处为第 ' + first.line + ' 行（' + first.time + '）。请核对片卷和起始时间码。';
+}
 async function previewImport(item) {
   const sequence = ++item.sequence;
   item.previewError.textContent = '';
@@ -184,7 +191,7 @@ async function previewImport(item) {
   try {
     const result = await web('import-preview', {method:'POST', body:form});
     if (item.sequence !== sequence) return;
-    item.previewStatus.textContent = '台本已就绪 · ' + result.total + ' 条对白';
+    item.previewStatus.textContent = previewSummary(result, !item.start.disabled);
     if (!item.analysisTouched) item.analysis.checked = item.scenario.value === 'foreign' || result.kind !== 'timed';
     item.valid = true;
     item.previewError.textContent = '';
@@ -598,7 +605,7 @@ async function updateSingleImport() {
     const result = await web('import-preview', {method:'POST', body:form, signal:previewRequest.signal});
     if (sequence !== previewSequence) return;
     if (!analysisTouched) el('singleAnalysis').checked = foreign || result.kind !== 'timed';
-    feedback.textContent = '台本已就绪 · ' + result.total + ' 条对白';
+    feedback.textContent = previewSummary(result, !el('singleStart').disabled);
     el('singleSubmit').disabled = false;
   } catch (error) {
     if (sequence !== previewSequence) return;
