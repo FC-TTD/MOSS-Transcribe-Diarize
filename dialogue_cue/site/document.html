@@ -1722,7 +1722,7 @@ function showDraftRange(draft){
  const catalog=()=>[...neighbours,{...bar,a:draft.a,b:draft.b}];
  const context=[neighbours.filter(c=>c.b<=draft.a).at(-1),bar,neighbours.find(c=>c.a>=draft.b)].filter(Boolean);
  range.setRange({tracks:mediaTracks(),review:reviewOpen,row:-1,a:draft.a,b:draft.b,min:0,max:maxFrame(),rate,stamp,context,catalog,position:now(),
-  temporary:true,waveSource:hasMedia()?(reviewRoute?reviewWave:url+'/waveform/'):null,seek:gotoFrame,select:()=>{},pauseEditing:pause,
+  temporary:true,waveSource:hasMedia()?(usesReviewTimeline()?reviewWave:url+'/waveform/'):null,seek:gotoFrame,select:()=>{},pauseEditing:pause,
   edit:()=>{if(draft===newCue)$('words').focus({preventScroll:true})},
   preview:(a,b)=>{
    draft.a=a;draft.b=b;
@@ -2062,6 +2062,7 @@ function syncSCRDocumentSelection(scroll){
 }
 let activeDesk='source',reviewCatalog=[],confirmedReviewCatalog=[],reviewTrackCatalog=[],reviewSegments=[],reviewDesk=null,reviewSelection=-1,reviewWave=null,reviewReference=null,reviewTimingEditable=false,reviewUndoAvailable=false,reviewRevision=0,reviewReady=false,reviewFinal=false;
 const reviewRoute=new URLSearchParams(location.search).get('track')==='review';
+let restoreReviewRecording=false;
 function usesReviewTimeline(){return activeDesk==='dubbing'||reviewRoute&&activeDesk==='delivery'}
 function visibleReviewCatalog(){return activeDesk==='delivery'?confirmedReviewCatalog:reviewTrackCatalog}
 function selectReviewCue(cue){
@@ -2737,6 +2738,10 @@ async function switchView(target,initial=false){
   if(id)setSelected(d.rows.findIndex(row=>row.cue_id===id));
  }
  activeDesk=next;
+ if(usesReviewTimeline()&&restoreReviewRecording){
+  restoreReviewRecording=false;
+  if(!activeQC)selectQC('saved');
+ }
  $('workspace').dataset.scrDesk=next;
  $('workspace').toggleAttribute('data-review-preview',reviewRoute&&next==='delivery');
  $('reviewView').textContent=new URLSearchParams(location.search).get('track')==='review'?'复核原文':'原文对照';
@@ -2794,7 +2799,10 @@ async function switchView(target,initial=false){
   }:null,selectReviewCue,(badge,name)=>CueTools.colorBadge(badge,name,d));
  }else if(next==='cast'){
   endLocation();reviewOpen=false;pcReview=false;frame.hidden=true;
-  if(reviewRoute&&activeQC==='saved')selectQC();
+  if(reviewRoute&&activeQC==='saved'){
+   restoreReviewRecording=true;
+   selectQC();
+  }
   setRangeEditor();
   panel.classList.remove('reviewOpen','documentReview','deliveryView');panel.classList.add('castView');restoreColumnWidth('cast');
   $('submissionTools').hidden=true;$('printScript').hidden=true;
