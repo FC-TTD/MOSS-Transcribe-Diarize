@@ -1,0 +1,45 @@
+services:
+  accounts:
+    image: ${TTD_IAM_IMAGE:?load the verified Nest IAM image}
+    pull_policy: never
+    user: "10001:10001"
+    read_only: true
+    restart: unless-stopped
+    environment:
+      TTD_ACCOUNTS_FICTION_ONLY: "1"
+      TTD_ACCOUNTS_DATA: /data
+      TTD_ACCOUNTS_RELEASE: nest-project-media-preview
+    tmpfs: ["/tmp"]
+    ports: ["192.168.100.14:19228:8080"]
+    volumes:
+      - ${TTD_IAM_SOURCE:?}:/app/accounts_service:ro
+      - ${TTD_PREVIEW_STATE:?}/iam:/data
+  scr:
+    image: ${TTD_SCR_IMAGE:?load the verified Nest SCR image}
+    pull_policy: never
+    restart: unless-stopped
+    working_dir: /cue
+    entrypoint: ["python","-m","uvicorn","service:app","--host","0.0.0.0","--port","8000","--no-access-log"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CUE_ACCESS_MODE: workspace-preview
+      CUE_SCR_IAM_ORIGIN: http://accounts:8080
+      CUE_SHARED_MEDIA_ROOTS: '{"TTD":"/shared/TTD"}'
+      CUE_STATE: /state
+      CUE_DATA: /data
+    ports: ["192.168.100.14:19229:8000"]
+    volumes:
+      - ${TTD_SCR_SOURCE:?}:/cue:ro
+      - ${TTD_PREVIEW_STATE:?}/scr:/state
+      - ${TTD_PREVIEW_STATE:?}/scr-media:/data
+      - type: bind
+        source: ${TTD_FIXTURE:?}
+        target: "/shared/TTD/05_工具/11_AAX_TTD Audio Post/安装包/TTD配音提示/测试/项目媒体-Nest-20801/验收素材"
+        read_only: true
+        bind:
+          create_host_path: false
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.254.208.0/28

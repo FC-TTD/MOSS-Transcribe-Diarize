@@ -120,6 +120,11 @@
           <input id="importAudio" type="file" aria-label="选择原声音频" accept=".wav,.mp3,.m4a,.flac,.aac,.ogg">
           <button type="button" data-pick="importAudio" aria-label="选择原声音频">选择文件</button>
         </div>
+        <div class="shared-media" id="sharedMediaPanel" hidden>
+          <p id="sharedMediaCaption">任务共享素材</p>
+          <div id="sharedMediaChoices" aria-labelledby="sharedMediaCaption" role="group"></div>
+          <p class="import-hint" id="sharedMediaStatus" role="status"></p>
+        </div>
         <p class="import-hint" id="importMaterialHint">视频和音频任选其一，至少选择一份素材。</p>
       </fieldset>
       <div class="settings-grid" id="singleSettings" hidden>

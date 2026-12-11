@@ -4,6 +4,7 @@ from functools import lru_cache
 import csv
 from pydantic import BaseModel, Field
 import fcntl
+import logging
 import hashlib
 import tempfile
 import io
@@ -39,6 +40,7 @@ import scr_delivery
 import scr_import
 import scr_reel
 import scr_workspace
+import shared_media
 import delivery as delivery_fields
 import media_workspace as mw
 import document_timing as dt
@@ -238,7 +240,7 @@ def historical_transcript(key, digest, size):
             continue
         fingerprint = prior.get('media_sha256')
         if fingerprint is None:
-            source = ROOT/path.name/prior['media']
+            source = shared_media.draft_path(ROOT, prior)
             try:
                 if source.stat().st_size != size:
                     continue
@@ -256,7 +258,7 @@ class ReviewTranscriptionUnavailable(ValueError):
 
 
 def transcribe(key, d, checkpoint=save, check_active=None):
-    media = ROOT/key/d['media']
+    media = shared_media.draft_path(ROOT, d)
     digest = d.get('media_sha256')
     if not digest:
         with media.open('rb') as src:
@@ -288,7 +290,7 @@ def transcribe(key, d, checkpoint=save, check_active=None):
             if 'moss_id' not in d:
                 d['status']='MOSS 转写中'
                 checkpoint(d)
-                with (ROOT/key/d['media']).open('rb') as f:
+                with (shared_media.draft_path(ROOT, d)).open('rb') as f:
                     r=c.post(MOSS,files={'file':(d['media'],f)})
                 r.raise_for_status()
                 d['moss_id']=r.json()['id']
@@ -371,7 +373,7 @@ def scr_media_cache(draft, kind):
 
 
 def start_chapters(d):
-    return chapters.start(scr_media_cache(d, 'chapters'), ROOT/d['id']/d['media'], d)
+    return chapters.start(scr_media_cache(d, 'chapters'), shared_media.draft_path(ROOT, d), d)
 
 
 def process_scr_media(key):
@@ -428,7 +430,7 @@ def process_scr_media(key):
         progress('transcribe', '正在准备原声识别')
         draft['allow_raw_transcript'] = True
         if draft['duration']>90:
-            draft['segments']=scr_reel.transcribe_chunks(ROOT/key/draft['media'],draft['duration'],
+            draft['segments']=scr_reel.transcribe_chunks(shared_media.draft_path(ROOT, draft),draft['duration'],
                 scr_media_cache(draft, 'asr-parts'),MOSS,lambda message:progress('transcribe',message))
         else:
             transcribe(key,draft,checkpoint)
@@ -2387,6 +2389,50 @@ def scr_timecode_view(draft):
             'analysis': draft.get('scr_analysis')}
 
 
+@app.get('/api/scr/projects/{project}/shared-media')
+def read_shared_scr_media(project: str, request: Request):
+    path = scr_import_scope(project)
+    scope = scr_workspace.iam(request, path)
+    if scope['has_units']:
+        return {'choices': []}
+    plan = scr_workspace.iam(request, path+'/media')
+    return {'choices': [{key:item[key] for key in ('id','name','kind','reel','field','available')}
+                        for item in shared_media.choices(plan)]}
+
+
+def publish_scr_media(request, path, draft):
+    asset = shared_media.published_asset(draft)
+    if asset is None:
+        return
+    try:
+        scr_workspace.iam(request, path+'/media', 'POST', {'asset':asset, 'revision':draft['revision']})
+    except HTTPException as error:
+        # The local draft is already committed. An explicit retry can register it later.
+        logging.getLogger('uvicorn.error').warning('SCR shared media registration failed (%d)', error.status_code)
+
+
+@app.post('/api/scr/projects/{project}/shared-media/register')
+def register_saved_scr_media(project: str, request: Request):
+    path = scr_import_scope(project)
+    scope = scr_workspace.iam(request, path)
+    if scope['role'] == 'reader':
+        raise HTTPException(403, '当前账号只能查看台本')
+    draft = record(scope.get('job') or '')
+    if asset := shared_media.published_asset(draft):
+        return scr_workspace.iam(request, path+'/media', 'POST', {'asset':asset, 'revision':draft['revision']})
+    return {'scr': None}
+
+
+def read_scr_asset(request, path, selected, checkpoint, rate, origin, analysis):
+    asset = shared_media.selected_asset(scr_workspace.iam(request, path+'/media'), selected)
+    source = shared_media.verify(asset, checkpoint)
+    try:
+        timing = probe(source, rate, origin or asset['origin'], require_audio=analysis, checkpoint=checkpoint)
+    except (ValueError, OSError, subprocess.SubprocessError, ZeroDivisionError) as error:
+        raise HTTPException(422, str(error) if isinstance(error, ValueError) else '无法读取共享素材时间信息') from error
+    return source, asset['sha256'], timing, asset
+
+
 @app.get('/api/scr/projects/{project}/timecode')
 def read_scr_timecode(project: str, request: Request):
     scope = scr_workspace.iam(request, scr_import_scope(project))
@@ -2525,7 +2571,7 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
                        rate: str=Form(''), origin: str=Form(''),
                        task_name: str=Form(''), mode: str=Form('legacy'), scenario:str=Form('original'),
                        media: UploadFile|None=File(None), analysis: bool=Form(False), run: str=Form(''),
-                       replace_id: str=Form(''), replace_revision: int|None=Form(None)):
+                       replace_id: str=Form(''), replace_revision: int|None=Form(None), shared_media_id: str=Form('')):
     path = scr_import_scope(project)
     operation = None
     if run:
@@ -2546,13 +2592,15 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
                     update_scr_import(operation, 'committing')
 
     try:
+        if shared_media_id and (media or task_name):
+            raise HTTPException(422, '共享素材只能用于当前任务，请选择一种媒体来源')
         if replace_id:
-            if bool(media)==bool(script) or task_name:
+            if bool(media or shared_media_id)==bool(script) or task_name:
                 raise HTTPException(422, '每次请选择一份台本、视频或音频')
-            result = replace_scr_media(request, path, media, replace_id, replace_revision, origin, checkpoint, script=script)
+            result = replace_scr_media(request, path, media, replace_id, replace_revision, origin, checkpoint, script=script, shared_media_id=shared_media_id)
         else:
             result = prepare_scr_import(request, project, path, script, rate, origin, task_name,
-                                        mode, scenario, media, analysis, checkpoint)
+                                        mode, scenario, media, analysis, checkpoint, shared_media_id)
     except Exception as exc:
         if operation is not None:
             with scr_import_lock:
@@ -2566,7 +2614,7 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
     return result
 
 
-def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *, script=None):
+def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *, script=None, shared_media_id=''):
     scope = scr_workspace.iam(request, path)
     if scope['role'] == 'reader':
         raise HTTPException(403, '当前账号只能查看台本')
@@ -2604,7 +2652,7 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
             if analysis:
                 scr_attach_media(fresh,Path(draft['media']),draft.get('media_sha256'),draft['duration'],True)
                 fresh['scr_analysis_at']=time.time()
-            for field in ('scr_media_name','scr_media_generation','scr_scenario','subtitle_settings'):
+            for field in ('scr_media_name','scr_media_generation','scr_scenario','subtitle_settings','scr_shared_ref'):
                 if field in draft:fresh[field]=draft[field]
             checkpoint(commit=True)
             archive=STATE/f'{key}.script-before.{revision}'
@@ -2619,8 +2667,14 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
             save(fresh)
         if analysis:pool.submit(process_scr_media,key)
         return {**result,'analysis':analysis,'replaced':True}
-    with tempfile.TemporaryDirectory(prefix='.scr-import-', dir=ROOT) as folder:
-        source, digest, (rate, origin, duration) = scr_media(media, Path(folder), draft['rate'], origin, True, checkpoint)
+    staging = nullcontext() if shared_media_id else tempfile.TemporaryDirectory(prefix='.scr-import-', dir=ROOT)
+    with staging as folder:
+        asset = None
+        if shared_media_id:
+            source, digest, (rate, origin, duration), asset = read_scr_asset(
+                request, path, shared_media_id, checkpoint, draft['rate'], origin, True)
+        else:
+            source, digest, (rate, origin, duration) = scr_media(media, Path(folder), draft['rate'], origin, True, checkpoint)
         rate = Fraction(rate)
         drop = ';' in origin
         end = clock(frame(origin, rate, drop) + math.ceil(duration * rate), rate, drop)
@@ -2645,8 +2699,12 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 scr_reel.put(archive, json.loads((STATE / key).read_bytes()))
             filename = f'picture-{digest}{source.suffix}'
             destination = ROOT / key / filename
-            if not destination.exists():
-                source.replace(destination)
+            if asset:
+                draft['scr_shared_ref'] = asset['reference']
+            else:
+                draft.pop('scr_shared_ref', None)
+                if not destination.exists():
+                    source.replace(destination)
             if draft.get('scr_media_only'):
                 draft.update(lines=[], rows=[], groups=[], added_subtitles=[], track_comments=[])
             elif draft['kind'] == 'document':
@@ -2665,20 +2723,21 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 draft.pop(field, None)
             draft.setdefault('subtitle_settings', {'timing':'tap'}).pop('open_frame', None)
             draft.update(kind='media', media=filename, media_sha256=digest, scr_media_generation=digest[:24],
-                         scr_media_name=Path(media.filename or filename).name, duration=duration, origin=origin,
+                         scr_media_name=asset['name'] if asset else Path(media.filename or filename).name, duration=duration, origin=origin,
                          revision=revision + 1, segments=[], scr_analysis='queued',
                          scr_analysis_message='等待识别原声', scr_analysis_at=time.time())
             scr_import.place_source_timing(draft)
             save(draft)
 
+    publish_scr_media(request, path, draft)
     pool.submit(process_scr_media, key)
     return {**result, 'analysis': True, 'replaced': True}
 
 
-def prepare_scr_import(request, project, path, script, rate, origin, task_name, mode, scenario, media, analysis, checkpoint):
-    if not script and not media:raise HTTPException(422,'请选择视频、音频或台本')
+def prepare_scr_import(request, project, path, script, rate, origin, task_name, mode, scenario, media, analysis, checkpoint, shared_media_id=''):
+    if not script and not media and not shared_media_id:raise HTTPException(422,'请选择视频、音频或台本')
     if scenario not in ('foreign','original'):raise HTTPException(422,'请选择项目类型')
-    filename = (script or media).filename or ''
+    filename = (script or media).filename or '' if script or media else ''
     data = script.file.read(32_000_001) if script else b''
     current = scr_workspace.iam(request, path)
     if current['role']=='reader' or (task_name and current['role']!='owner'):
@@ -2687,8 +2746,12 @@ def prepare_scr_import(request, project, path, script, rate, origin, task_name, 
     media_selected = bool(media and media.filename)
     staging = tempfile.TemporaryDirectory(prefix='.scr-import-',dir=ROOT) if media_selected else nullcontext()
     with staging as folder:
-        source, asset = None, None
-        if media_selected:
+        source, asset, shared = None, None, None
+        if shared_media_id:
+            source, asset, (rate, origin, duration), shared = read_scr_asset(
+                request, path, shared_media_id, checkpoint, rate, origin, analysis)
+            filename = filename or shared['name']
+        elif media_selected:
             if mode=='legacy' and script:
                 raise HTTPException(422, '导入视频时请选择台本识别方式')
             source, asset, (rate,origin,duration) = scr_media(media, Path(folder), rate, origin, analysis, checkpoint)
@@ -2703,7 +2766,9 @@ def prepare_scr_import(request, project, path, script, rate, origin, task_name, 
         draft['scr_scenario']=scenario
         if source:
             scr_attach_media(draft,source,asset,duration,analysis)
-            draft['scr_media_name'] = Path(media.filename).name
+            draft['scr_media_name'] = shared['name'] if shared else Path(media.filename).name
+            if shared:
+                draft['scr_shared_ref'] = shared['reference']
             if analysis:
                 draft['scr_analysis_at'] = time.time()
         checkpoint(commit=True)
@@ -2747,9 +2812,10 @@ def store_scr_import(request, project, path, filename, data, task_name, draft, m
                 pending.chmod(0o400)
                 pending.replace(original)
             draft['scr_document_asset'] = {'file':original.name,'name':Path(filename).name,'sha256':source_hash}
-        if source:
+        if source and not draft.get('scr_shared_ref'):
             source.replace(destination/source.name)
         save(draft)
+    publish_scr_media(request, scr_import_scope(scope['project']), draft)
     if analysis:
         pool.submit(process_scr_media,job)
     return {'job':job, 'project':scope['project']}
@@ -4201,7 +4267,7 @@ def waveform(key: str, chunk: int):
     if 'media' not in job or chunk < 0 or chunk * WAVE_SECONDS >= job['duration']:
         raise HTTPException(404, '这个区段没有音轨')
     try:
-        peaks = wave_peaks(ROOT / key / job['media'], chunk)
+        peaks = wave_peaks(shared_media.draft_path(ROOT, job), chunk)
     except (OSError, subprocess.SubprocessError) as exc:
         raise HTTPException(503, '无法读取音轨波形') from exc
     return Response(peaks, media_type='application/octet-stream')
@@ -4211,7 +4277,7 @@ def waveform(key: str, chunk: int):
 def media_file(key:str):
     d=record(key)
     if 'media' not in d:raise HTTPException(404,'纯文档没有媒体轨')
-    return FileResponse(ROOT/key/d['media'])
+    return FileResponse(shared_media.draft_path(ROOT, d))
 
 
 def validate_range(d,row):

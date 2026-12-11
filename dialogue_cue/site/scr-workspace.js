@@ -435,11 +435,65 @@ let singleTask, previewSequence = 0, analysisTouched = false, semanticDefault = 
 let previewRequest, scrSettings;
 rates.forEach(([value, label]) => el('singleRate').add(option(label + ' fps', value)));
 const pickedFiles = () => singleSlots.map(id => el(id).files[0]);
+let sharedAsset, sharedRequest = 0;
+function clearSharedSelection() {
+  sharedAsset = undefined;
+  for (const input of el('sharedMediaChoices').querySelectorAll('input')) input.checked = false;
+}
+async function loadSharedMedia(task, previouslySelected) {
+  const sequence = ++sharedRequest;
+  clearSharedSelection();
+  el('sharedMediaPanel').hidden = true;
+  el('sharedMediaChoices').replaceChildren();
+  el('sharedMediaStatus').textContent = '';
+  try {
+    const result = await web('projects/' + task.id + '/shared-media');
+    if (sequence !== sharedRequest || !singleDialog.open || (scrSettings?.task || singleTask)?.id !== task.id) return;
+    const choices = el('sharedMediaChoices');
+    for (const item of result.choices) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      const name = document.createElement('span');
+      input.type = 'checkbox';
+      input.disabled = !item.available;
+      name.textContent = 'R' + item.reel + ' · ' +
+        ({video:'视频',audioA:'音轨 A',audio:'音轨 B'}[item.field]) + ' · ' + item.name +
+        (item.available ? '' : '（服务器暂无法读取）');
+      input.checked = item.available && item.id === previouslySelected;
+      if (input.checked) sharedAsset = item;
+      input.onchange = () => {
+        const enabled = input.checked;
+        clearSharedSelection();
+        input.checked = enabled;
+        if (enabled) {
+          sharedAsset = item;
+          el('importVideo').value = el('importAudio').value = '';
+          if (scrSettings) el('importScript').value = '';
+        }
+        if (scrSettings) updateScrSettings();
+        else void updateSingleImport();
+      };
+      label.append(input, name);
+      choices.append(label);
+    }
+    el('sharedMediaPanel').hidden = !result.choices.length;
+    if (sharedAsset) {
+      if (scrSettings) updateScrSettings();
+      else void updateSingleImport();
+    }
+  } catch (error) {
+    if (sequence !== sharedRequest || !singleDialog.open || error.status === 404) return;
+    el('sharedMediaPanel').hidden = false;
+    el('sharedMediaStatus').textContent = '共享素材暂时无法读取，关闭重开可重试。';
+  }
+}
+
 
 function openSingleImport(task, previous) {
   scrSettings = null;
   el('reanalyzeTask').hidden=true;
   singleTask = task;
+  clearSharedSelection();
   el('taskImportTitle').textContent = '导入审校素材';
   el('importScenarioField').hidden = el('importScenario').disabled = false;
   el('importMaterials').hidden = false;
@@ -469,6 +523,7 @@ function openSingleImport(task, previous) {
   }
   void updateSingleImport();
   singleDialog.showModal();
+  void loadSharedMedia(task, previous?.sharedID);
 }
 el('mediaEntry').onclick = () => {
   const task = lookup(selected);
@@ -486,6 +541,7 @@ async function openScrSettings(previous) {
     const settings = await web(path);
     if (selected !== task.id || singleDialog.open) return;
     scrSettings = {...settings, path, task};
+    clearSharedSelection();
     el('singleImport').reset();
     el('taskImportTitle').textContent = '台本审校设置';
     el('importScenarioField').hidden = el('importScenario').disabled = true;
@@ -503,7 +559,7 @@ async function openScrSettings(previous) {
     el('singleRate').disabled = true;
     el('singleStart').value = settings.origin;
     el('singleStart').disabled = processing;
-    if (previous && !processing) {
+    if (previous?.file && !processing) {
       const transfer = new DataTransfer();
       transfer.items.add(previous.file);
       el(previous.slot).files = transfer.files;
@@ -512,6 +568,7 @@ async function openScrSettings(previous) {
     updateScrSettings();
     if (processing) el('singleSubmit').disabled = true;
     singleDialog.showModal();
+    void loadSharedMedia(task, previous?.sharedID);
     el('singleStart').focus();
     el('singleStart').setSelectionRange(0, 2);
   } catch (error) {
@@ -526,11 +583,12 @@ function updateScrSettings() {
   for (const [index, id] of singleSlots.entries()) {
     const current=index===0 ? scrSettings.script_name || '' : scrSettings.media_name || '';
     const slot=index===0?'importScript':/\.(mp4|mov|mkv|m4v|webm|avi)$/i.test(current)?'importVideo':'importAudio';
-    const name=files[index]?.name || (slot===id && (!index || (!files[1] && !files[2])) ? current : '');
+    const shared = index && sharedAsset?.kind === (index === 1 ? 'video' : 'audio') ? sharedAsset.name : '';
+    const name=files[index]?.name || shared || (slot===id && (!index || (!files[1] && !files[2] && !sharedAsset)) ? current : '');
     el(id + 'Name').textContent = name || '未选择';
     el(id + 'Name').title = name;
   }
-  const replacing = files.some(Boolean);
+  const replacing = files.some(Boolean) || !!sharedAsset;
   const dirty=el('singleStart').value!==scrSettings.origin;
   const processing=['queued','transcribing'].includes(scrSettings.analysis);
   const retry=el('reanalyzeTask');
@@ -616,6 +674,7 @@ for (const button of el('importMaterials').querySelectorAll('[data-pick]')) {
 }
 for (const id of singleSlots) {
   el(id).onchange = () => {
+    if (el(id).files.length && (id !== 'importScript' || scrSettings)) clearSharedSelection();
     if(scrSettings && el(id).files.length){
       if(id==='importScript' && el('singleStart').value!==scrSettings.origin){
         el(id).value='';
@@ -646,14 +705,15 @@ async function updateSingleImport() {
   previewRequest?.abort();
   const files = pickedFiles();
   const [script, video, audio] = files;
-  const hasMedia = !!(video || audio);
+  const hasMedia = !!(video || audio || sharedAsset);
   const scenario = el('importScenario').value;
   const foreign = scenario === 'foreign';
   el('importMaterials').disabled = !scenario;
   singleSlots.forEach((id, index) => {
     const label = el(id + 'Name');
-    label.textContent = files[index]?.name || '未选择';
-    label.title = files[index]?.name || '';
+    const shared = index && sharedAsset?.kind === (index === 1 ? 'video' : 'audio') ? sharedAsset.name : '';
+    label.textContent = files[index]?.name || shared || '未选择';
+    label.title = files[index]?.name || shared;
   });
   const align = !!script && hasMedia;
   if (!align || foreign || semanticDefault !== (align && foreign)) el('singleMode').value = 'auto';
@@ -679,7 +739,7 @@ async function updateSingleImport() {
   if (!scenario || (!script && !hasMedia)) return;
   if (!script) {
     if (!analysisTouched) el('singleAnalysis').checked = true;
-    feedback.textContent = '素材可导入';
+    feedback.textContent = sharedAsset ? '将使用项目里的同一份素材' : '素材可导入';
     el('singleSubmit').disabled = false;
     return;
   }
@@ -867,32 +927,34 @@ el('singleImport').onsubmit = event => {
   const [script, video, audio] = files;
   if (scrSettings) {
     const media = video || audio;
-    if (!media && !script) {
+    if (!media && !script && !sharedAsset) {
       void submitTimecode();
       return;
     }
     const {task, id, revision} = scrSettings;
     const origin = el('singleStart').value;
     const form = new FormData();
-    for (const [field, value] of Object.entries({...(script?{script}:{media}), origin, replace_id:id, replace_revision:revision})) form.append(field,value);
+    const source = script ? {script} : sharedAsset ? {shared_media_id:sharedAsset.id} : {media};
+    for (const [field, value] of Object.entries({...source, origin, replace_id:id, replace_revision:revision})) form.append(field,value);
     startMediaImport(task, form, {replacement:true, autoOpen:false,
-      retry:{file:script||media, slot:script?'importScript':video ? 'importVideo' : 'importAudio', origin}});
+      retry:{file:script||media, slot:script?'importScript':video ? 'importVideo' : 'importAudio', origin, sharedID:sharedAsset?.id}});
     return;
   }
   if (!singleTask || importRuns.get(singleTask.id)?.pending) return;
   const form = new FormData();
   if (script) form.append('script', script);
+  if (sharedAsset) form.append('shared_media_id', sharedAsset.id);
   if (video || audio) form.append('media', video || audio);
   form.append('scenario', el('importScenario').value);
   form.append('mode', el('singleMode').value);
   form.append('rate', el('singleRate').disabled ? '' : el('singleRate').value);
   form.append('origin', el('singleStart').disabled ? '' : el('singleStart').value);
-  const analysis = !!(video || audio) && (el('importScenario').value === 'foreign' && !!script ||
+  const analysis = !!(video || audio || sharedAsset) && (el('importScenario').value === 'foreign' && !!script ||
     el('singleMode').value === 'untimed' || (!el('singleAnalysis').disabled && el('singleAnalysis').checked));
   form.append('analysis', String(analysis));
   const settings = Object.fromEntries(['importScenario','singleMode','singleRate','singleStart','singleOverride','singleAnalysis']
     .map(id => [id, el(id).type === 'checkbox' ? el(id).checked : el(id).value]));
-  startMediaImport(singleTask, form, {analysis, autoOpen:true, retry:{files,settings}});
+  startMediaImport(singleTask, form, {analysis, autoOpen:true, retry:{files,settings,sharedID:sharedAsset?.id}});
 };
 
 function createRun(task, options) {

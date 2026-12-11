@@ -146,3 +146,9 @@ textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var
 
 #reanalyzeConfirm{max-width:420px;overflow-wrap:anywhere}
 #reanalyzeConfirm footer{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+
+.shared-media{padding:8px 0 4px;font-size:14px}
+.shared-media #sharedMediaCaption{margin:0 0 4px;font-weight:650}
+.shared-media label{display:flex;align-items:flex-start;gap:8px;padding:5px 0;overflow-wrap:anywhere}
+.shared-media input{margin:3px 0;flex:none}
+.shared-media :disabled+span{color:var(--muted)}
