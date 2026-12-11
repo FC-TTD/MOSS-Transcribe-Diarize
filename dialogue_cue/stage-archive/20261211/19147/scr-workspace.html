@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>台本审校 · 项目管理</title>
+  <link rel="stylesheet" href="./scr-workspace.css">
+  <script src="./scr-review-settings.js" defer></script>
+  <script src="./scr-workspace.js" defer></script>
+  <link rel="stylesheet" href="./scr-source-table.css">
+  <script src="./cue-tools.js" defer></script>
+  <script src="./scr-delivery.js" defer></script>
+<style>
+#mediaEntry{margin-inline-start:6px}
+:is(#taskImportDialog,#taskReviewExportDialog){box-sizing:border-box;width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid #4a6053;border-radius:12px;background:#1b2520;color:#f2f7f3;color-scheme:dark}
+:is(#taskImportDialog,#taskReviewExportDialog)::backdrop{background:#07100bb8}
+#taskImportTitle{margin:0 0 12px;font-size:18px}
+#closeTaskImport{margin-top:12px}
+</style>
+</head>
+<body>
+<header class="header">
+  <strong>台本审校</strong>
+  <div class="session"><span id="account"></span><button id="logout" hidden>退出登录</button></div>
+</header>
+<main>
+  <section id="login" class="sign-in" hidden>
+    <h1>登录台本审校</h1>
+    <a class="primary" id="company" hidden>企业微信扫码或账号密码登录</a>
+    <a id="legacy" href="/" hidden>返回字幕工作台</a>
+    <button id="demo" hidden>使用演示账号</button>
+    <form id="stageLogin" hidden>
+      <p>Stage 测试账号</p>
+      <label>账号<input name="username" autocomplete="username" required maxlength="120"></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+      <button class="primary">登录</button>
+    </form>
+    <p id="loginStatus" role="alert"></p>
+  </section>
+  <section id="workspace" hidden>
+    <div class="heading"><h1>项目管理</h1><div><a id="otherTools" href="/" hidden>字幕工作台</a> <button id="refresh">刷新</button></div></div>
+    <div class="panes">
+      <section aria-labelledby="projectsHeading">
+        <h2 id="projectsHeading">项目 <button type="button" id="addprojects" aria-label="新建项目">＋</button></h2>
+        <input id="query" type="search" placeholder="搜索项目或任务" aria-label="搜索项目或任务">
+        <div id="projects" class="items"></div>
+      </section>
+      <section aria-labelledby="tasksHeading">
+        <h2 id="tasksHeading">任务 <button type="button" id="addtasks" aria-label="新建任务">＋</button></h2>
+        <div id="tasks" class="items"></div>
+        <button id="batch" hidden>批量导入台本</button>
+      </section>
+      <section id="taskDetail" aria-labelledby="title">
+        <h2 id="title">任务详情</h2>
+        <section id="scriptSubtask" class="task-stage" aria-labelledby="scriptSubtaskTitle">
+          <h3 id="scriptSubtaskTitle" class="task-stage-title">台本审校</h3>
+          <div class="task-stage-body">
+            <p class="muted" id="permission"></p>
+            <p id="delivery" class="muted"></p>
+            <a class="primary" id="open" hidden>开始审校</a>
+            <button type="button" id="mediaEntry" hidden>导入原始素材</button>
+            <button type="button" id="taskReviewExport" hidden>导出</button>
+
+            <div id="importHome"><form id="import" hidden>
+              <label>导入视频、音频或台本<input id="files" name="script" type="file" required accept=".mp4,.mov,.mkv,.m4v,.webm,.avi,.wav,.mp3,.aac,.ogg,.flac,.txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md"></label>
+              <details class="importInfo"><summary aria-label="查看素材导入说明">ⓘ</summary><p id="importHelp"></p></details>
+              <div id="fileSettings"></div>
+              <button class="primary" id="submitImport" disabled>导入并打开</button>
+              <button type="button" id="cancelBatch" hidden>返回任务详情</button>
+            </form></div>
+            <p class="muted" id="scopeStatus" role="status"></p>
+          </div>
+        </section>
+        <section id="reviewSubtask" class="task-stage" hidden aria-labelledby="reviewSubtaskTitle">
+          <h3 id="reviewSubtaskTitle" class="task-stage-title">对白录音复核与交付</h3>
+          <div class="task-stage-body">
+            <p id="reviewSummary" class="muted" role="status"></p>
+            <div id="reviewInputs"></div>
+          </div>
+        </section>
+
+      </section>
+    </div>
+  </section>
+  <dialog id="taskReviewExportDialog" class="taskImportDialog" aria-labelledby="taskReviewExportTitle">
+    <div class="heading"><h2 id="taskReviewExportTitle">对白复核</h2><button id="closeTaskReviewExport" type="button">关闭</button></div>
+    <div id="taskReviewExportBody"></div>
+  </dialog>
+  <dialog id="taskImportDialog" aria-labelledby="taskImportTitle">
+    <h2 id="taskImportTitle">导入媒体或台本</h2>
+    <div id="taskImportFields"></div>
+    <button id="closeTaskImport" type="button">关闭</button>
+  </dialog>
+  <p role="status" id="status">正在检查登录状态…</p>
+</main><div id="newUnit" hidden><form><label id="unitLabel" for="unitName"></label><input id="unitName" maxlength="120" required><button class="primary" value="create">创建</button><button value="cancel" formnovalidate>取消</button></form></div>
+</body>
+</html>

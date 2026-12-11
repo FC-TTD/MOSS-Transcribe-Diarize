@@ -1,0 +1,182 @@
+.cast-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cast-toolbar>div{margin:0;margin-inline-end:auto}
+#castDesk #newCast.castBatchAction,.cueDialog .castBatchAction{background:#245d46;border-color:#245d46;color:white;font-weight:600}
+.cueDialog .castBatchHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.cueDialog .castBatchHeader h2{margin:0}
+.castBatchAction{white-space:nowrap}
+#castDesk [data-cast-view][aria-pressed=true]{background:var(--accent,#245d46);border-color:var(--accent,#245d46);color:#fff}
+.cast-transfer{position:relative}
+.cast-transfer summary,.cast-more summary{cursor:pointer;font-size:14px;font-weight:600}
+.cast-transfer[open]{flex-basis:100%}
+.cast-transfer>a{display:inline-block;margin:5px 0}
+.cast-group{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:8px 5px;border-bottom:1px solid var(--line,#d4dfd8);font-size:14px}
+.cast-group span{font-size:12px;color:var(--muted,#496359);font-weight:400}
+.cast-binding{display:flex;align-items:center;gap:5px;border-bottom:1px solid var(--line,#d4dfd8)}
+.cast-binding>.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 10px;text-align:left;min-width:0;flex:1}
+.cast-binding-labels{display:inline-flex;gap:8px;align-items:center;font-size:12px}
+.cast-binding small{grid-column:1/-1;font-size:12px;font-weight:400;color:var(--muted,#496359)}
+.cast-binding small:empty,.cast-binding-labels span:empty{display:none}
+.cast-binding>a{font-size:12px;flex:none;padding:6px}
+.cast-binding-name{overflow-wrap:anywhere}
+.cast-state{font-size:12px;padding:1px 5px;border:1px solid var(--line,#c4d6c9);border-radius:4px;font-weight:500}
+.cast-state[data-status="已确认"]{background:var(--selection,#e0eee4);color:var(--ink,#235b46)}
+.cast-state[data-status="备选"]{color:var(--muted,#566d60)}
+#castDesk .cast-unassigned{font-size:13px;font-weight:400;color:var(--muted,#496359)}
+#castDesk .cast-unassigned:disabled{opacity:1}
+.cast-more{margin-top:2px}
+.scrEditor #castTitle{position:absolute;inline-size:1px;block-size:1px;clip-path:inset(50%);overflow:hidden}
+.scrEditor #castRows{max-height:none}
+.scrEditor #castDesk:has(#castForm:not([hidden])) #castRows{max-height:36dvh}
+
+#castRows{overflow:auto}
+.castMatrix{border-collapse:separate;border-spacing:0;min-width:100%;font-size:14px}
+.castMatrix :is(th,td){min-width:100px;text-align:left;padding:5px 7px;border-bottom:1px solid #cedbd3;vertical-align:top}
+.castMatrix th{background:#eef4ef}
+.castMatrix th:first-child{position:sticky;left:0;min-width:85px}
+#castDesk .castMatrix .row{display:block;min-height:28px;margin:0;white-space:nowrap}
+
+.castMatrix th[scope=rowgroup] :is(time,small){display:block;white-space:nowrap}
+.castMatrix th[scope=rowgroup] small{font-size:12px;font-weight:400}
+
+#castAxis{display:flex;align-items:center;gap:3px;white-space:nowrap;max-width:100%;overflow:auto}
+#castAxis label,.cast-import{display:inline-flex;align-items:center;position:relative;cursor:pointer}
+#castAxis label span,.cast-import{padding:5px 8px;border:1px solid currentColor;border-radius:4px;font-size:13px}
+#castAxis input,.cast-import input{position:absolute;opacity:0;width:1px;height:1px}
+#castAxis input:checked+span{background:#27604a;color:white}
+#castAxis input:focus-visible+span,.cast-import:focus-within{outline:2px solid currentColor;outline-offset:-3px}
+.cast-toolbar>.cast-actions{max-width:100%;min-width:0}
+@media(prefers-color-scheme:dark){
+ body.scrEditor{background:#1b2420;color:#e4eae6}
+ body.scrEditor .panel,body.scrEditor .panel>header,body.scrEditor #castDesk,body.scrEditor #deliveryDocuments{background:#252e29;color:#e4eae6;border-color:#485950}
+ body.scrEditor :is(.workspaceTabs,#deliveryDocuments,#castDesk,.actions) :is(button,a.link,select,input,textarea){background:#202a24;color:#e4eae6;border-color:#63756b}
+ body.scrEditor :is(.workspaceTabs,#deliveryDocuments) button[aria-pressed=true],body.scrEditor #castAxis input:checked+span{background:#a4d9c2;color:#172820}
+ body.scrEditor #castDesk .castMatrix :is(th,td){color:#e4eae6;border-color:#485950}
+ body.scrEditor #castDesk .castMatrix th{background:#34453b}
+ body.scrEditor #castDesk .castMatrix td{background:#252e29}
+ body.scrEditor #castDesk .castMatrix button{background:transparent;color:inherit}
+ body.scrEditor :is(#castStatus,#castDesk .muted,#scrDeliveryStatus){color:#c4d8cc}
+ body.scrEditor #scheduleDelivery{color:#24362b;background:#fff}
+}
+#castDesk .castMatrix th[scope=rowgroup] button{display:block;white-space:nowrap;background:transparent}#castDesk .castMatrix th[scope=rowgroup] :is(time,small){display:inline;margin-right:.25em}
+#castDesk .castMatrix [data-cast-status]{color:#674600;background:#fff0be}#castDesk .castMatrix [data-cast-status="确定"]{color:#17482d;background:#ccedda}
+#scheduleEdition{margin-inline-start:auto}
+.roleFiltered{display:none!important}.roleFilter{max-width:100%;font-size:12px}
+dialog.paperEditDialog{width:min(31rem,94vw);padding:12px;line-height:1.4}
+dialog.paperEditDialog label{display:grid;grid-template-columns:4em minmax(0,1fr);width:100%;margin:3px 0;align-items:start}
+dialog.paperEditDialog textarea{width:100%;height:auto;field-sizing:content;min-height:3em;max-height:35vh}
+dialog.paperEditDialog>button{margin:6px 4px 0 0}
+@media(prefers-color-scheme:dark){body.scrEditor dialog.cueDialog{background:#252e29;color:#eff5f1;border-color:#61766a}body.scrEditor dialog.cueDialog :is(button,select,input,textarea){background:#202a24;color:#edf5f0;border-color:#657b6d}body.scrEditor dialog.cueDialog :is(button[aria-pressed=true],button.primary){background:#a4d9c2;color:#172820}}
+.recFileLinks{display:flex;gap:12px;flex-wrap:wrap;margin-block:6px}.recFileLinks a{color:inherit;text-underline-offset:3px}
+
+body.scrEditor #castDesk .castMatrix button.castBadge,:is(.cueDialog,.annotationDialog) .roleChoices button.castBadge{background:var(--badge-fill,#174f40);color:var(--actor-color,#eef4ef);border-radius:4px;width:auto;padding-inline:6px}
+.roleChoices button.castBadge[aria-pressed=true]{outline:2px solid currentColor;outline-offset:-2px}
+dialog.directorImportDialog{width:min(42rem,94vw)}
+body.scrEditor #castDesk .castMatrix button[data-cast-status="确定"]{background:#c6ead5;color:#17452c}
+body.scrEditor #castDesk .castMatrix button:is([data-cast-status="备选"],[data-cast-status="初定"]){background:#fff0be;color:#674600}
+#castDesk th[data-cast-status="确定"] button{background:#c6ead5;color:#17452c}
+#castDesk th:is([data-cast-status="初定"],[data-cast-status="备选"]) button{background:#fff0be;color:#674600}
+
+#castDesk .castMatrix thead th{background:#e8efed;color:#29483e;border-block:1px solid #bdcfc7}
+#castDesk .castMatrix tbody th{background:#f1f5f2}
+#castDesk .castMatrix td{border-inline-start:1px solid #e5ebe7}
+body.scrEditor #castDesk .castMatrix :is(button,th)[data-cast-status="确定"],body.scrEditor #castDesk .castMatrix th[data-cast-status="确定"] button{background:#eff8f1;color:#305e43}
+body.scrEditor #castDesk .castMatrix :is(button,th):is([data-cast-status="初定"],[data-cast-status="备选"]),body.scrEditor #castDesk .castMatrix th:is([data-cast-status="初定"],[data-cast-status="备选"]) button{background:#fff9e9;color:#6a572c}
+.auditionDesk{margin:8px 0}.auditionDesk summary{cursor:pointer;font-weight:600}.auditionDesk>label,.auditionDesk>output{display:block;margin:6px 0}.auditionDesk textarea{display:block;width:100%}
+#auditionCues{max-height:14rem;overflow:auto;border-block:1px solid #cdd9d2}#auditionCues label{display:flex;gap:6px;align-items:baseline;padding:4px}.auditionDesk input[type=checkbox]{width:auto}
+dialog.bindingDialog,dialog.paperEditDialog{width:min(32rem,94vw);max-height:86dvh;border-radius:10px;padding:16px}
+dialog.bindingDialog .settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}dialog.bindingDialog label{display:grid;min-width:0}dialog.bindingDialog .destination{grid-column:1/-1}dialog.bindingDialog :is(input,select){font:inherit;color:inherit;min-width:0;max-width:100%}dialog.bindingDialog fieldset{min-width:0}
+dialog.paperEditDialog label{display:grid;grid-template-columns:minmax(4em,auto) minmax(0,1fr);align-items:center;gap:8px;margin:6px 0}dialog.paperEditDialog :is(input,textarea){min-width:0;font:inherit}
+.modalActions,dialog.bindingDialog .cast-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px}
+.paperRecord{font-size:13px;color:#536b60;background:#f2f6f3}
+@media(prefers-color-scheme:dark){body.scrEditor #castDesk .castMatrix thead th{background:#32473d;color:#e5eee8}body.scrEditor #castDesk .castMatrix tbody th{background:#293c32;color:#e5eee8}}
+body.scrEditor #castDesk #auditionCues label{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:baseline;padding:6px 2px;border-bottom:1px solid #879c902f;line-height:1.5}
+body.scrEditor #castDesk #auditionCues input{width:15px;height:15px;margin:0;align-self:start;margin-top:3px}
+body.scrEditor #castDesk .auditionRecipient{display:grid;grid-template-columns:auto minmax(7em,16em);align-items:center;justify-content:start;gap:8px;margin:8px 0}
+body.scrEditor #castDesk .castMatrix .actorDecision{display:inline-block;padding:1px 6px;margin-inline-start:8px;border-radius:4px;font-size:12px;white-space:nowrap;background:#fff8e7;color:#685327}
+body.scrEditor #castDesk .castMatrix .actorDecision[data-cast-status="确定"]{background:#edf6ef;color:#2f6143}
+dialog.bindingChooser .bindingOptions{display:grid;gap:4px;max-height:55dvh;overflow:auto}
+dialog.bindingChooser .bindingOptions button{width:100%;display:grid;gap:2px;text-align:left;padding:7px 10px}
+dialog.bindingChooser .bindingOptions span{font-size:12px;opacity:.85}
+body.scrEditor dialog.paperRoleDialog{width:min(25rem,94vw)}
+.paperRoleDialog h2{font-size:16px;margin:0 0 8px}.paperRoleDialog p:empty{display:none}
+.paperRoleDialog .roleInputShell{display:flex;gap:4px}.paperRoleDialog .roleInputShell input{min-width:0;flex:1}
+.paperRoleDialog .roleChoices:not([hidden]){display:flex;gap:4px;flex-wrap:wrap}
+.paperRoleDialog .roleTypes{display:flex;flex-wrap:wrap;gap:8px;border:0;padding:0;margin:6px 0}
+.paperRoleDialog .roleTypes legend{font-size:13px;margin-bottom:4px}
+.paperRoleDialog .roleTypes label{display:inline-flex;align-items:center;gap:4px}
+.paperRoleDialog .roleTypes input{width:auto}
+.paperRoleDialog :is(.roleHelpButton,.roleListToggle,.roleCustom){background:transparent;color:inherit;border:1px solid #ffffff55;border-radius:4px}
+.paperRoleDialog .roleHelpButton::before{content:'ⓘ'}.paperRoleDialog .roleHelp{flex-basis:100%;font-size:12px}
+.paperRoleDialog .modalActions{display:flex;gap:5px;flex-wrap:wrap}
+.paperSignoff{margin-block:24px 6px;text-align:right;font-size:13px;color:#394c44;overflow-wrap:anywhere}
+body.scrEditor .bindingChooser .bindingOptions button{background:#ffffff10;color:#f4f7f5;border:1px solid #ffffff36;border-radius:6px}
+body.scrEditor .bindingChooser .bindingOptions button:hover,body.scrEditor .bindingChooser .bindingOptions button:focus-visible{background:#ffffff26;border-color:#c6e4d5}
+body.scrEditor #auditionDownload{color:inherit;text-underline-offset:3px;padding:3px 5px}
+.castActorField{display:flex;align-items:stretch;min-width:0}.castActorField input{flex:1;min-width:0}.castActorArrow{position:relative;display:grid;place-items:center;min-width:28px;border:1px solid #95aa9d;border-radius:4px;margin-left:3px}.castActorArrow select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.castActorArrow:focus-within{outline:2px solid #7ea697}.castActorArrow:has(select:disabled){opacity:.45}
+body.scrEditor #castAxis label span{border:1px solid #a9bdb1;border-radius:5px}
+body.scrEditor #castAxis label input:checked+span{border-color:#27604a}
+body.scrEditor #castDesk .cast-toolbar{margin-block-end:8px}
+body.scrEditor #castDesk .auditionLine{display:grid;grid-template-columns:18px 1fr;align-items:start;gap:6px;border-bottom:1px solid #879c9033;padding:4px 2px}
+body.scrEditor #castDesk .auditionLine button{background:transparent;border:0;text-align:left;white-space:normal;padding:0 3px;color:inherit;font:inherit}
+body.scrEditor #castDesk .auditionLine button:is(:hover,[aria-current]){background:#84ae9b33}
+#analysisBar{position:relative;margin-inline-start:auto}
+#analysisBar:not([hidden]) ~ #backProjects:not([hidden]){margin-inline-start:0}
+#analysisBar summary{display:block;padding:5px 8px;border:1px solid #aabcb0;border-radius:5px;font-size:13px;white-space:nowrap;cursor:pointer}
+#analysisBar summary::-webkit-details-marker{display:none}
+#analysisBar[data-state="failed"] summary{color:#a44135}
+#analysisBar:is([data-state="queued"],[data-state="transcribing"]) summary{color:#1a754d}
+.analysisDetails{position:absolute;z-index:8;top:calc(100% + 5px);right:0;width:max-content;max-width:min(14rem,78vw);padding:8px 10px;border:1px solid #aabcb0;border-radius:6px;background:#fff;color:#20362e;font-size:13px;overflow-wrap:anywhere;box-shadow:0 3px 14px #0002}
+@media(max-width:480px){
+  main>header:has(#analysisBar:not([hidden])){position:relative}
+  #analysisBar{position:static}
+}
+.analysisDetails button:not([hidden]){display:block;margin-block-start:6px}
+@media(prefers-color-scheme:dark){
+  body.scrEditor #analysisBar summary,body.scrEditor .analysisDetails{background:#202a24;color:#e4eae6;border-color:#63756b}
+  body.scrEditor #analysisBar[data-state="failed"] summary{color:#f0a999}
+  body.scrEditor #analysisBar:is([data-state="queued"],[data-state="transcribing"]) summary{color:#a4d9c2}
+}
+body.scrEditor dialog.paperRoleDialog{top:clamp(8px,25dvh,240px);bottom:auto;margin-block:0;max-height:calc(73dvh - 8px)}
+body.scrEditor .paperRoleDialog .roleInputShell{position:relative}
+body.scrEditor .paperRoleDialog .roleInputShell input{padding-right:32px;width:100%}
+body.scrEditor .paperRoleDialog .roleListToggle{position:absolute;right:1px;top:1px;bottom:1px;border:0;width:30px}
+body.scrEditor .paperRoleDialog .roleTypes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+body.scrEditor .paperRoleDialog .roleTypes label{display:block;position:relative}
+body.scrEditor .paperRoleDialog .roleTypes input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+body.scrEditor .paperRoleDialog .roleTypes span{display:block;text-align:center;border:1px solid #ffffff46;border-radius:4px;padding:4px}
+body.scrEditor .paperRoleDialog .roleTypes :checked+span{background:#c6e7d5;color:#193e2f}
+body.scrEditor .paperRoleDialog .roleTypes :focus-visible+span{outline:2px solid #b9d9ef}
+body.scrEditor .paperRoleDialog .roleHelp{grid-column:1/-1;padding:5px;background:#ffffff12}
+body.scrEditor .paperRoleDialog .roleHelpButton{border:0;min-height:24px}
+@media(prefers-color-scheme:dark){body.scrEditor #castAxis label span{border-color:#63756b}}
+
+#castDesk .castMatrix[data-axis=role] th:first-child{width:1%;min-width:5em;white-space:nowrap}
+#castDesk .castMatrix[data-axis=role] tbody th button{max-width:8.5em;overflow:hidden;text-overflow:ellipsis}
+
+.castPairLists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.castPairLists section{display:grid;align-content:start;gap:5px;min-width:0}.castPairLists section>input{min-width:0;width:100%;box-sizing:border-box}.castPairLists section>div{overflow:auto;height:min(34vh,265px)}.cueDialog .castPairLists label{display:flex;align-items:center;margin:0;padding:4px;cursor:pointer}.castPairDialog output{display:block;font-size:13px;margin-top:8px}
+.castPairLists label input{flex:none}
+.castPairLists label span{min-width:0;overflow-wrap:anywhere}
+.castPairLists .castLineCount{white-space:nowrap}
+@media(prefers-color-scheme:dark){
+body.scrEditor #castDesk #newCast.castBatchAction,body.scrEditor dialog.cueDialog .castBatchAction{background:#a4d9c2;border-color:#a4d9c2;color:#172820}
+body.scrEditor #castDesk .castMatrix :is(th,button,.actorDecision)[data-cast-status="确定"],body.scrEditor #castDesk .castMatrix th[data-cast-status="确定"] button{background:#344e40;color:#c2e7ce}
+body.scrEditor #castDesk .castMatrix :is(th,button,.actorDecision):is([data-cast-status="备选"],[data-cast-status="初定"]),body.scrEditor #castDesk .castMatrix th:is([data-cast-status="备选"],[data-cast-status="初定"]) button{background:#4c4431;color:#f2dfad}
+.castPairDialog{color-scheme:dark}
+}
+
+#castDesk .castMatrix td:has(>.castRoleEdit){position:relative;padding-inline-end:43px}
+#castDesk .castMatrix .castRoleEdit{position:absolute;inset-block-start:5px;inset-inline-end:7px;width:30px;text-align:center;padding:0;font-size:17px}
+
+#castDesk .castMatrix #castRoleExclusions{
+  background:transparent;
+  border-color:transparent;
+  color:inherit;
+  font-size:12px;
+  font-weight:400;
+  margin-inline-start:4px;
+  padding:2px 4px;
+  text-decoration:underline;
+  text-underline-offset:.18em;
+  vertical-align:middle;
+  white-space:nowrap;
+}

@@ -1,0 +1,42 @@
+<section id="castDesk" class="cast-desk" aria-labelledby="castTitle" hidden>
+  <h3 id="castTitle">选角与排期</h3>
+  <div class="cast-actions cast-toolbar">
+    <div class="cast-actions" role="group" aria-label="选角视图">
+      <div id="castAxis" role="radiogroup" aria-label="首列"><span>首列</span><label><input type="radio" name="castAxis" value="role" checked><span>角色</span></label><label><input type="radio" name="castAxis" value="actor"><span>配音演员</span></label><label><input type="radio" name="castAxis" value="casting"><span>选角状态</span></label><label><input type="radio" name="castAxis" value="count"><span>句数</span></label><label><input type="radio" name="castAxis" value="planned"><span>录音时间</span></label></div>
+    </div>
+    <button id="newCast" class="castBatchAction" type="button">批量绑定</button>
+    <label class="cast-import">导入排期表<input id="mergeCastWorkbook" disabled type="file" accept=".xlsx,.docx,.doc,.csv" aria-label="导入排期表，更新当前任务"></label>
+  </div>
+  <p id="castStatus" role="status"></p>
+  <div id="castRows" class="items" aria-label="角色与演员绑定"></div>
+  <form id="castForm" autocomplete="off" hidden>
+    <div class="settings-grid">
+      <label>角色<select name="role"></select></label>
+      <label>演员姓名<span class="castActorField"><input name="actor" required maxlength="250" autocomplete="off" spellcheck="false" autocorrect="off"><span class="castActorArrow">⌄<select id="castActorChoices" aria-label="选择已有演员"></select></span></span></label>
+      <label>选角状态<select name="casting"><option>初定</option><option>备选</option><option value="已确认">确定</option></select></label>
+      <label>录音时段起点<input name="planned" type="datetime-local"></label>
+      <label class="destination">排期备注<input name="schedule_note" maxlength="220" placeholder="如 11:30 到场、录音顺序 2"></label>
+    </div>
+    <details class="cast-more">
+      <summary>台词范围与录制状态</summary>
+      <div class="settings-grid">
+        
+        <label>录制状态<select name="recording"><option>待排期</option><option>计划行程</option><option>录制中</option><option>部分完成</option><option>完成</option><option>待补录</option></select></label>
+        <label class="destination">台词范围<select name="cues" multiple size="4"></select></label>
+        <label>交付署名<input name="credit" maxlength="250"></label>
+      </div>
+    </details>
+    <div class="cast-actions"><button id="prevCastRow" type="button">上一行</button><button id="nextCastRow" type="button">下一行</button><button id="closeCastForm" type="button">取消</button><button class="primary" type="submit">保存绑定</button></div>
+  </form>
+  <details id="castLuna" class="auditionDesk">
+    <summary>试音</summary>
+    <label>角色 <select id="auditionRole"></select></label>
+    <div id="auditionCues" aria-label="试音片段"></div>
+    <label>角色说明<textarea id="auditionDirection" maxlength="8000" rows="2"></textarea></label>
+    <button id="analyzeRole" type="button" title="Luna 根据此角色对应的转写及已有段落摘要给出表演参考">分析角色</button><output id="roleAnalysis"></output>
+    <label class="auditionRecipient">试音人姓名<input id="auditionPerformer" maxlength="250" autocomplete="off"></label>
+    <div class="cast-actions"><button id="saveAudition" type="button" class="primary">提交试音台本</button><a id="auditionDownload" hidden>下载试音台本 Word</a></div>
+    <output id="auditionStatus" role="status"></output>
+  </details>
+  <div id="castConflicts"></div>
+</section>
