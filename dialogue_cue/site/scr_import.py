@@ -217,6 +217,49 @@ def preview(draft):
                 before_origin=early, first_early=first, origin=draft['origin'])
 
 
+def import_project(source):
+    """Build a review draft from the shared task's structured dialogue rows."""
+    base = source['frame_rate']
+    rate = Fraction(base['numerator'], base['denominator'])
+    drop = base['drop_frame']
+    rows, lines, stamps, starts = [], [], [], []
+    for index, cue in enumerate(source['cues']):
+        text, role = cue['text'], cue['role']
+        start, end = cue['start'] or '', cue['end'] or ''
+        lines.append(text)
+        rows.append(dict(line=index, a=0, b=len(text), order=index, role=role,
+                         corrected_text=text, cue_id=cue['id'], source_reel=cue['reel'], ids=[], status='review',
+                         group='对白' if role else '正文', section=cue['reel'],
+                         source_values={'in': start, 'out': end, 'role': role, 'text': text}))
+        pair = None
+        try:
+            if start:
+                start_frame = frame(start, rate, drop)
+                starts.append(start_frame)
+                if end:
+                    end_frame = frame(end, rate, drop)
+                    if start_frame < end_frame and clock(end_frame, rate, drop)[:2] < '24':
+                        pair = (start_frame, end_frame)
+        except ValueError:
+            pass
+        stamps.append(pair)
+    if not rows:
+        raise ValueError('该任务还没有可供审校的中央台本')
+    origin = min(starts, default=0)
+    intervals = [[pair[0]-origin, pair[1]-origin] if pair else None for pair in stamps]
+    has_time = [bool(row['source_values']['in'] or row['source_values']['out']) for row in rows]
+    source_type = 'timed' if all(has_time) else 'mixed' if any(has_time) else 'untimed'
+    draft = dict(kind='document', title=source['title'], revision=1, status='待校对',
+                 source_format='project', segments=[], rate=str(rate), origin=clock(origin, rate, drop),
+                 lines=lines, rows=rows, other_rows=[],
+                 groups=[g for g in timing.DEFAULT_GROUPS if any(r['group']==g for r in rows)],
+                 timing='tap', pace=220, split_version=2, open_frame=None,
+                 scr_source_type=source_type, scr_source_mode='auto', scr_scenario='original',
+                 scr_director_confirmation=True, scr_project_source_revision=source['revision'])
+    timing.assign(draft, intervals)
+    return draft
+
+
 def source_frame(value, rate, drop, origin):
     """Convert a sheet address or a relative subtitle timestamp to media frames."""
     if not value:

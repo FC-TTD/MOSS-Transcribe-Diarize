@@ -40,6 +40,9 @@ const post = data => ({method: 'POST', headers: {'Content-Type': 'application/js
 const editorLink = job => './document#' + encodeURIComponent(job);
 const lookup = id => rows.find(item => item.id === id);
 const children = id => rows.filter(item => item.parent_id === id);
+const createdAt = item => Number(item.created_at || item.edited_at || 0);
+const editedAt = item => Math.max(createdAt(item), Number(item.edited_at || 0));
+const byTaskTime = (left, right) => createdAt(left) - createdAt(right) || editedAt(left) - editedAt(right);
 const isTask = item => item && (item.unit_kind || !item.has_units || item.job || item.submitted != null);
 const writable = item => item && item.role !== 'reader' && !item.ready && item.submitted == null;
 const mountedTask = item => item.parent_id || (item.unit_kind ? 'direct' : item.id);
@@ -83,6 +86,10 @@ function draw() {
   const filter = el('query').value.trim().toLocaleLowerCase();
   const matches = item => item.name.toLocaleLowerCase().includes(filter);
   const roots = rows.filter(item => !item.unit_kind && (matches(item) || children(item.id).some(matches)));
+  const lastProjectEdit = new Map(roots.map(item => [item.id,
+    children(item.id).reduce((latest, task) => Math.max(latest, editedAt(task)), editedAt(item))
+  ]));
+  roots.sort((left, right) => lastProjectEdit.get(right.id) - lastProjectEdit.get(left.id) || createdAt(right) - createdAt(left));
   const loose = rows.filter(item => item.unit_kind && !item.parent_id && matches(item));
   const choices = roots.map(item => itemButton((item.role!=='owner'?'[分配] ':'')+item.name, item.id === project, () => {
     const tasks = children(item.id);
@@ -92,7 +99,7 @@ function draw() {
   if (loose.length) choices.push(itemButton('直接分配的任务', project === 'direct', () => choose(loose.length === 1 ? loose[0].id : null, 'direct')));
   el('projects').replaceChildren(...(choices.length ? choices : [empty(filter ? '没有匹配的项目或任务' : '暂无获授权的项目')]));
   const root = lookup(project);
-  const tasks = project === 'direct' ? loose : [...(root && isTask(root) ? [root] : []), ...children(project)];
+  const tasks = (project === 'direct' ? loose : [...(root && isTask(root) ? [root] : []), ...children(project)]).sort(byTaskTime);
   const entries = tasks.filter(item => !filter || matches(item) || (root && matches(root)));
   el('tasks').replaceChildren(...(entries.length ? entries.map(item => itemButton(taskName(item), !batch && item.id === selected, () => choose(item.id, project))) : [empty('暂无获授权的任务')]));
   const task = lookup(selected);
@@ -110,6 +117,8 @@ function draw() {
   el('delivery').textContent = !batch && submitted != null ?
     (adopted === submitted ? 'REC 已接收 · v' + adopted : '等待 REC 接收 · v' + submitted) : '';
   el('open').hidden = batch || !task?.ready;
+  el('openSharedScript').hidden = batch || !task?.source_available || !writable(task);
+  el('openSharedScript').disabled = busy || !!importRuns.get(task?.id)?.pending;
   el('editScrSettings').hidden = batch || !task?.ready || task.role === 'reader';
   el('editScrSettings').disabled = !!importRuns.get(task?.id)?.pending;
   renderProjectReview(!batch&&isTask(task)?task.id:null);
@@ -345,10 +354,33 @@ function renderFiles() {
 }
 function setBusy(value) {
   busy = value;
-  for (const control of document.querySelectorAll('#projects button,#tasks button,#refresh,#logout,#files,#cancelBatch')) control.disabled = value;
+  for (const control of document.querySelectorAll('#projects button,#tasks button,#refresh,#logout,#files,#cancelBatch,#openSharedScript')) control.disabled = value;
   for (const item of imports) item.box.disabled = value || item.done;
   updateImportButton();
 }
+
+el('openSharedScript').onclick = async () => {
+  const task = lookup(selected);
+  if (busy || !task?.source_available || !writable(task) || importRuns.get(task.id)?.pending) return;
+  const keepImports = [...importRuns.values()].some(run => run.pending);
+  setBusy(true);
+  el('scopeStatus').textContent = '正在打开任务台本…';
+  try {
+    const {job} = await web('projects/' + task.id + '/open', post({}));
+    if (!keepImports) {
+      location.assign(editorLink(job));
+      return;
+    }
+    task.job = job;
+    task.ready = true;
+    el('scopeStatus').textContent = '台本已就绪，可以打开审校。';
+    draw();
+  } catch (error) {
+    el('scopeStatus').textContent = error.message;
+  } finally {
+    setBusy(false);
+  }
+};
 el('files').onchange = renderFiles;
 el('batch').onclick = () => { batch = true; clearImport(); draw(); };
 el('cancelBatch').onclick = () => { batch = false; clearImport(); draw(); };

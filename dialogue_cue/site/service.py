@@ -2496,6 +2496,30 @@ def cancel_scr_import(project: str, token: str, request: Request):
         return scr_import_view(run)
 
 
+@app.post('/api/scr/projects/{project}/open')
+def open_shared_script(project: str, request: Request):
+    if not scr_workspace.enabled() or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', project):
+        raise HTTPException(404, '找不到台本任务')
+    scope = scr_workspace.iam(request, '/v1/scr-workspace/projects/'+project,
+                              'POST', {'include_source': True})
+    job = scope['job']
+    with lock:
+        if (STATE / job).is_file():
+            return {'job': job}
+        if scope.get('submitted') is not None:
+            raise HTTPException(409, '该任务已有 REC 交接记录，须先恢复原审校稿')
+        if not scope.get('source'):
+            raise HTTPException(409, '该任务还没有可供审校的中央台本')
+        try:
+            draft = scr_import.import_project(scope['source'])
+        except (ValueError, KeyError, TypeError, ZeroDivisionError) as exc:
+            raise HTTPException(422, '无法读取中央台本的内容或帧率') from exc
+        draft['id'] = job
+        (ROOT / job).mkdir(mode=0o700, exist_ok=True)
+        save(draft)
+    return {'job': job}
+
+
 @app.post('/api/scr/projects/{project}/import', status_code=201)
 def scr_project_import(project: str, request: Request, script: UploadFile|None=File(None),
                        rate: str=Form(''), origin: str=Form(''),
@@ -5486,7 +5510,9 @@ def render_export(data,kind,layout=None,edition='full',submitted=False,private_n
             if not text.strip() or r.get('paper_hint_only') or review_screen_hint(d,r):
                 continue
         char=roles.setdefault(r.get('role') or '未分角色','r'+str(len(roles)+1))
-        cues.append(dict(id=f'c{i+1}',reel='台本',character=char,text=text,source_row=None if r.get('added') else r['line']+1,**{'in':r.get('in'),'out':r.get('out')}))
+        source_reel = r.get('source_reel')
+        reel = source_reel if source_reel and source_reel != '待核对' else '台本'
+        cues.append(dict(id=f'c{i+1}',reel=reel,character=char,text=text,source_row=None if r.get('added') else r['line']+1,**{'in':r.get('in'),'out':r.get('out')}))
         if r.get('added'):
             authors=r.get('added_by') or []
             source_note='【新增字幕｜添加者 '+('、'.join(authors) or '未记录')+'】'

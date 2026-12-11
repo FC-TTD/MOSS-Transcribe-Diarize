@@ -1,6 +1,6 @@
 services:
   scr:
-    image: dialogue-cue-documents@sha256:ac426025ee4cee99fd8216915b7ecbe5c059a0ab96b5e905832353941cf6dcfc
+    image: dialogue-cue-documents:nest-ac426025ee4c
     pull_policy: never
     working_dir: /cue
     entrypoint:
@@ -41,11 +41,11 @@ services:
         bind:
           create_host_path: false
     ports:
-      - "192.168.100.18:17988:8000"
+      - "192.168.100.14:17988:8000"
     restart: unless-stopped
 
 networks:
   default:
     ipam:
       config:
-        - subnet: 10.247.97.16/28
+        - subnet: 10.254.206.0/28
