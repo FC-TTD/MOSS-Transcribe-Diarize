@@ -5,6 +5,7 @@ import re
 from fractions import Fraction
 
 import document_timing as timing
+from script_context import speaker_name
 from document_input import html_lines, read_document
 from matching import CLOCK, clock, frame
 
@@ -166,7 +167,7 @@ def import_document(name, data, draft, mode='auto', *, review=False):
         text = original['text']
         at = max(0,raw.rfind(text))
         row = dict(line=line,a=at,b=min(len(raw),at+len(text)),order=line,
-                   role=original['role'],corrected_text=text,ids=[],status='review',
+                   role=speaker_name(original['role']),corrected_text=text,ids=[],status='review',
                    group='对白' if original['role'] else '正文',section=section,
                    source_values=original)
         pair = None

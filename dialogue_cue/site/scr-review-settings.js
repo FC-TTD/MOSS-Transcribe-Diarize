@@ -154,7 +154,7 @@ window.ScrReview = (() => {
     };
     host.replaceChildren(form);
     update(initial);
-    return {update,refresh:drawFiles,isBusy:()=>busy,reset:()=>{if(!busy){const current=state;state=null;update(current);}}};
+    return {update,refresh:drawFiles,isBusy:()=>busy,hasChanges:changed,reset:()=>{if(!busy){const current=state;state=null;update(current);}}};
   }
   return {mount,load,audioPath,status,processing,openPath,filenames};
 })();

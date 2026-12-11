@@ -57,7 +57,7 @@
             <p class="muted" id="permission"></p>
             <p id="delivery" class="muted"></p>
             <a class="primary" id="open" hidden>开始审校</a>
-            <button type="button" id="editScrSettings" hidden>设置</button>
+            <button type="button" id="editScrSettings" hidden>素材设置</button>
             <button type="button" id="mediaEntry" hidden>导入素材</button>
             <button type="button" id="taskReviewExport" hidden>导出</button>
 
@@ -72,10 +72,15 @@
           </div>
         </section>
         <section id="reviewSubtask" class="task-stage" hidden aria-labelledby="reviewSubtaskTitle">
-          <h3 id="reviewSubtaskTitle" class="task-stage-title">对白录音复核与交付</h3>
+          <h3 id="reviewSubtaskTitle" class="task-stage-title">对白录音复核</h3>
           <div class="task-stage-body">
             <p id="reviewSummary" class="muted" role="status"></p>
-            <div id="reviewInputs"></div>
+            <button type="button" id="enterReview" class="primary" hidden>开始复核</button>
+            <button type="button" id="reviewSettings" hidden>素材设置</button>
+            <dialog id="reviewSettingsDialog" aria-labelledby="reviewSettingsTitle">
+              <h2 id="reviewSettingsTitle">对白录音复核设置</h2>
+              <div id="reviewInputs"></div>
+            </dialog>
           </div>
         </section>
 
@@ -133,12 +138,22 @@
       <div class="import-dialog-footer">
         <div class="single-import-feedback">
           <p class="muted" id="singleFeedback" role="status"></p>
+          <button type="button" id="reanalyzeTask" hidden>重新分析任务</button>
           <button type="button" id="singleRetry" hidden>重试预检</button>
         </div>
         <button type="button" id="closeTaskImport">取消</button>
         <button class="primary" id="singleSubmit" disabled>导入并打开</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="reanalyzeConfirm" aria-labelledby="reanalyzeTitle" aria-describedby="reanalyzeSummary reanalyzeImpact">
+    <h2 id="reanalyzeTitle">重新分析任务？</h2>
+    <p id="reanalyzeSummary"></p>
+    <p id="reanalyzeImpact">将使用已保存的素材重新识别原声、对照台本。未确认的匹配结果可能会改变。</p>
+    <footer>
+      <button type="button" id="cancelReanalysis" autofocus>取消</button>
+      <button type="button" id="confirmReanalysis" class="primary">确认重新分析</button>
+    </footer>
   </dialog>
   <p role="status" id="status">正在检查登录状态…</p>
 </main><div id="newUnit" hidden><form><label id="unitLabel" for="unitName"></label><input id="unitName" maxlength="120" required aria-describedby="unitError"><button class="primary" value="create">创建</button><button value="cancel" formnovalidate>取消</button></form><p id="unitError" role="status"></p></div>

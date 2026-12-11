@@ -130,7 +130,7 @@ async def authorize_scope(request, call_next):
         if session:
             request.state.author = 'iam:' + session[1]
         if path in ('/', '/scr-workspace.js', '/scr-workspace.css', '/scr-cast.js', '/scr-cast-panel.css', '/scr-delivery.js', '/scr-review-settings.js',
-                    '/api/scr/login', '/api/scr/logout', '/healthz'):
+                    '/scr-source-table.css', '/cue-tools.js', '/api/scr/login', '/api/scr/logout', '/healthz'):
             return await call_next(request)
         if not request.state.scr_token:
             return JSONResponse({'detail':'请先登录台本审校'}, status_code=401)

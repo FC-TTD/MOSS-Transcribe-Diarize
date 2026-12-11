@@ -995,30 +995,65 @@ if(document.getElementById('reviewSubtask')){
       const section=el('reviewSubtask'),host=el('reviewInputs'),summary=el('reviewSummary');
       section.hidden=!project;
       if(host.dataset.project===(project||'')&&!refresh)return;
+      const modal=el('reviewSettingsDialog'),entry=el('enterReview'),settings=el('reviewSettings');
+      if(modal.open)modal.close();
+      entry.hidden=settings.hidden=true;
+      const generation=host.dataset.generation=String(Number(host.dataset.generation||0)+1);
       host.dataset.project=project||'';
       host.replaceChildren();
     el('taskReviewExport').hidden=true;
       summary.textContent=project?'正在读取复核材料…':'';
       if(!project)return;
       ScrReview.load(project).then(state=>{
-        if(host.dataset.project!==project)return;
-        summary.textContent=ScrReview.processing(state)?'已导入复核材料':ScrReview.status(state);
+        if(host.dataset.generation!==generation)return;
+        summary.textContent=ScrReview.status(state);
       el('taskReviewExport').hidden=true;
         const open=state=>{
           if(host.dataset.project!==project)return;
           if(state.scope.job)location.assign(ScrReview.openPath(project,state));
           else if(state.return)void openTaskReviewExport(project);
         };
-        ScrReview.mount(host,project,state,open,next=>{
+        const controller=ScrReview.mount(host,project,state,open,next=>{
+          modal.close();
           if(next.scope.job)open(next);
           else renderProjectReview(project,true);
         });
+        const editable=Boolean(state.scope.recorder||state.scope.director);
+        const footer=host.querySelector('footer');
+        const cancel=document.createElement('button');
+        cancel.type='button';
+        cancel.textContent='取消';
+        cancel.onclick=()=>{if(!controller.isBusy())modal.close()};
+        modal.oncancel=e=>{if(controller.isBusy())e.preventDefault()};
+        modal.onclose=()=>{host.querySelector('audio')?.pause();controller.reset()};
+        footer.prepend(cancel);
+        settings.hidden=false;
+        settings.onclick=()=>modal.showModal();
+        entry.hidden=false;
+        entry.textContent=state.return?'查看复核':'开始复核';
+        entry.disabled=!state.return&&!editable;
+        entry.onclick=()=>state.return?open(state):modal.showModal();
+        if(state.has_source_media&&state.scope.job){
+          const playback=document.createElement('button');
+          playback.type='button';
+          playback.id='playbackEntry';
+          playback.textContent='播放来源';
+          playback.onclick=()=>{
+            if(controller.isBusy())return;
+            if(controller.hasChanges()){
+              host.querySelector('.reviewFeedback').textContent='请先提交复核材料或取消修改，再切换播放来源。';
+              return;
+            }
+            location.assign('./document?track=review&panel=media#'+encodeURIComponent(state.scope.job));
+          };
+          footer.prepend(playback);
+        }
         if(state.return&&!state.has_source_media){
           const audio=document.createElement('audio');
           audio.controls=true;audio.preload='none';audio.src=ScrReview.audioPath(project,state.return.id);
           host.append(audio);
         }
-      }).catch(error=>{if(host.dataset.project===project)summary.textContent=error.message});
+      }).catch(error=>{if(host.dataset.generation===generation)summary.textContent=error.message});
     }
 
 

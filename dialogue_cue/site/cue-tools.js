@@ -1324,7 +1324,7 @@ customElements.define('cue-range',class extends HTMLElement{
    const track=lane.firstElementChild;track.hidden=start==null;
    if(hint)hint.hidden=start==null||end<=this.lo||start>=this.hi;
    if(start==null)return;
-   const left=this.config.followsHead?.(item.row)?relative*100:100*(start-this.lo)/this.span;
+   const left=100*(start-this.lo)/this.span;
    const width=100*(end-start)/this.span;
    const [band,first,last,approve]=track.children;
    const barPixels=(end-start)*pixelsPerFrame;

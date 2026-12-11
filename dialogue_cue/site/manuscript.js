@@ -59,6 +59,7 @@ const manuscript = (() => {
   const b=node('button','',label);b.type='button';b.onpointerdown=e=>e.preventDefault();b.onclick=fn;return b;
  }
  const actions={
+  '标为角色':['speakerRole','标为角色','#326653'],
   '标为台词':['check','标为台词','#26734c'],
   '非台词':['exclude','非台词','#86602e'],
   '对齐原声':[CueTools.alignTimingIcon,'对齐原声','#305946'],
@@ -137,6 +138,12 @@ const manuscript = (() => {
     context.append(tool('标为台词',()=>classify(true)),tool('非台词',()=>classify(false)),
      tool('上屏提示',()=>noteForSelection(selection)),tool('工作备注',()=>workNote(null,selection)));
    }else context.append(tool('上屏提示',()=>noteForSelection(selection)),tool('标为台词',()=>classify(true)),tool('工作备注',()=>workNote(null,selection)));
+   const rawHeading=[...(job.lines[selection.line]||'')];
+   if((selection.ranges?.length??1)===1&&!rawHeading.slice(0,selection.start).join('').trim()
+    &&/^\s*(?:[（(【\[［].*[）)】\]］])?\s*[:：]?\s*$/u.test(rawHeading.slice(selection.end).join(''))
+    &&/\p{L}/u.test(selection.quote)&&/^[\w·・/／\u3400-\u9fff-]{1,30}$/u.test(selection.quote.trim())){
+    context.append(tool('标为角色',()=>keepPosition(()=>save('mark_speaker_heading',selection))));
+   }
    if(selection.markTarget)context.append(tool('移除',()=>save('book_remove',{mark_target:selection.markTarget})));
   }else if(picks.size===1){
    const [i]=picks,r=job.rows[i];
@@ -218,6 +225,14 @@ const manuscript = (() => {
   rail.style.minHeight=bottom+'px';
  }
  new ResizeObserver(positionNotes).observe(text);
+ function headingBadge(cell,name,target,n){
+  const value=cell.textContent;
+  const match=value.match(/^(\s*)([^（(【\[［:：]+?)(?=\s*[（(【\[［:：]|\s*$)/u);
+  if(!match)return;
+  const badge=node('span','bookRole',match[2]);
+  cell.replaceChildren(match[1],badge,value.slice(match[0].length));
+  roleBadge(badge,name,target,n);
+ }
  function roleBadge(badge,name,target,headingLine=null){
   badge.classList.add('bookRole');CueTools.colorBadge(badge,name,job);
   badge.tabIndex=0;badge.setAttribute('role','button');badge.setAttribute('aria-label','绑定角色 · '+name);
@@ -327,10 +342,12 @@ const manuscript = (() => {
      if(same||cues.length){headingTarget=same?.i??(k===n+1?cues[0].i:null);break}
     }
    }
-   const display=headingTarget!=null&&job.rows[headingTarget].bound_role?roleText(headingTarget):job.heading_names?.[n]||heading;
+   const targetRow=headingTarget!=null?job.rows[headingTarget]:null;
+   const inherited=targetRow?.source_values?.role===targetRow?.role&&job.scr_scenario==='original';
+   const display=targetRow?.bound_role&&!inherited?roleText(headingTarget):job.heading_names?.[n]||heading;
    if(heading&&!sheet?.table){
     lineNode.textContent=line;
-    roleBadge(lineNode,display,headingTarget,n);
+    headingBadge(lineNode,display,headingTarget,n);
     if(display!==heading)lineNode.title='原稿角色 '+heading+' · 绑定角色 '+display;
     return;
    }
@@ -422,13 +439,16 @@ const manuscript = (() => {
     const cell=scrSourceTable.roleCell(lineNode,sheet.header);
     const target=items.find(span=>!span.note&&!span.added&&cue(span.i));
     const headingCell=job.scr_scenario==='original'&&heading&&line!==sheet.header&&
-     [...lineNode.children].find(part=>part.textContent.trim().replace(/[：:]$/,'').trim()===heading);
+     [...lineNode.children].find(part=>part.textContent.trim().split(/[（(【\[［:：]/,1)[0].trim()===heading||Boolean(job.heading_names?.[n]&&part.textContent.trim()));
     if(headingCell){
      lineNode.dataset.filterRole=display;
-     roleBadge(scrSourceTable.roleLabel(headingCell),display,headingTarget,n);
+     headingBadge(headingCell,display,headingTarget,n);
     }else if(cell&&target&&line!==sheet.header){
      const name=job.rows[target.i].line===n?roleText(target.i):cell.textContent.trim();
-     lineNode.dataset.filterRole=name;roleBadge(scrSourceTable.roleLabel(cell),name,target.i);
+     lineNode.dataset.filterRole=name;
+     if(name&&cell.textContent.trim().split(/[（(【\[［]/,1)[0].trim()===name&&cell.textContent.trim()!==name)
+      headingBadge(cell,name,target.i,null);
+     else roleBadge(scrSourceTable.roleLabel(cell),name,target.i);
     }
    }
   });
@@ -477,7 +497,10 @@ const manuscript = (() => {
    body.append(document.createTextNode(row.corrected_text||''));
    if(n.note.trim())body.append(node('span','addedCueHint','（'+CueTools.screenInfo(n.note,anchors,job.lines).replace(/^[（(](.*)[）)]$/s,'$1')+'）'));
    b.append(body);
-   if(n.transcript)addedDialogueActions(b,row.added_id);else b.title='编辑加句';
+   if(n.transcript){
+    b.title='点击编辑转写补充';
+    b.oncontextmenu=e=>{if(getSelection().isCollapsed){e.preventDefault();b.click()}};
+   }else b.title='编辑加句';
    return b;
   }
   const value=row.screen_hint?n.note:CueTools.screenInfo(n.note,anchors,job.lines);
@@ -826,7 +849,7 @@ const manuscript = (() => {
   if(!started||range.collapsed)return;
   player.pause();
   const mark=[...line.querySelectorAll('mark')].find(m=>range.intersectsNode(m));
-  const headingMark=line.classList.contains('bookRole')?line.nextElementSibling?.querySelector('mark'):null;
+  const headingMark=job.role_headings?.[n]?line.nextElementSibling?.querySelector('mark'):null;
   const target=mark||headingMark,i=target?Number(target.dataset.cue):job.rows.findIndex(r=>r.line===n);
   if(i>=0&&cue(i)){choosing=true;try{openCue(i)}finally{choosing=false}}
   if(document.body.classList.contains('listTools')){
@@ -844,7 +867,7 @@ const manuscript = (() => {
   choosing=true;
   try{return await write()}finally{page.scrollTop=top;choosing=false}
  }
- return {render,focus,time,fromTrack,command,noteForSelection,keepPosition,clearFind,jumpToMatch};
+ return {roleBadge,render,focus,time,fromTrack,command,noteForSelection,keepPosition,clearFind,jumpToMatch};
 })();
 window.manuscriptCommand=manuscript.command;
 window.manuscriptTrack=i=>manuscript.fromTrack(i);
