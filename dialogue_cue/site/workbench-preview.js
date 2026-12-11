@@ -26,7 +26,7 @@
   try { scope = JSON.parse(sessionStorage.getItem(slot)); } catch { return; }
   if (!scope || location.hash !== '#' + scope.job) return;
   banner.hidden = false;
-  banner.textContent = 'Stage 联测 · ' + scope.name + ' · 提交后由 REC 接收';
+  banner.textContent = '隔离测试 · ' + scope.name + ' · 提交后由 REC 接收';
   window.workbenchPreview = {
     submit: revision => request('submit', {token:scope.token, job:scope.job, revision})
   };
