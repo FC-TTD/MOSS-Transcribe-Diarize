@@ -536,7 +536,13 @@ const CueTools=(()=>{
  function recognitionLabel(text){
   return (text||'').replace(/(?:MOSS\s*(?:原声转写|识别原声|转写)|实录转写)/gi,'对白识别').replace(/等待 MOSS 超时/gi,'等待对白识别超时');
  }
- return {reviewOption,markText,comparisonLine,recognitionLabel,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing};
+ function analysisStage(state){
+  const phase=state.scr_analysis==='queued'?'transcribe':state.scr_analysis_phase;
+  const steps=state.scr_analysis_steps;
+  const stage=Array.isArray(steps)?steps.indexOf(phase):-1;
+  return stage<0?'':('阶段 '+(stage+3)+'/'+(steps.length+2)+' · ');
+ }
+ return {reviewOption,markText,comparisonLine,recognitionLabel,analysisStage,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing};
 })();
 
 // One amplitude sample per 10 ms, in 32-second chunks relative to media start.
@@ -1318,7 +1324,7 @@ customElements.define('cue-range',class extends HTMLElement{
    const track=lane.firstElementChild;track.hidden=start==null;
    if(hint)hint.hidden=start==null||end<=this.lo||start>=this.hi;
    if(start==null)return;
-   const left=this.config.followsHead?.(item.row)?relative*100:100*(start-this.lo)/this.span;
+   const left=100*(start-this.lo)/this.span;
    const width=100*(end-start)/this.span;
    const [band,first,last,approve]=track.children;
    const barPixels=(end-start)*pixelsPerFrame;

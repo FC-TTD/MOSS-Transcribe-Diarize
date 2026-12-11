@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>独立视频窗</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111a16;color:#fff;font:14px system-ui}
+main{height:100dvh;position:relative;display:grid;place-items:center;background:#090d0b}
+video{width:100%;height:100%;object-fit:contain;min-height:0}
+.caption{position:absolute;max-width:90%;margin:0;padding:3px 8px;color:white;background:#101713c9;
+ text-align:center;white-space:pre-line;font-size:clamp(16px,2.15vw,32px);line-height:1.3;pointer-events:none}
+.caption:empty,#message:empty{display:none}
+#speech{top:3%}#dialogue{bottom:7%}
+button,#message{position:absolute;bottom:10px;margin:0;padding:6px 10px;border:1px solid #91aa9a;
+ border-radius:5px;background:#182820;color:#fff;font:inherit}
+button{right:12px;cursor:pointer}#message{left:12px}
+</style>
+<main>
+  <video id="picture" muted playsinline></video>
+  <p id="speech" class="caption"></p>
+  <p id="dialogue" class="caption"></p>
+  <p id="message" role="status"></p>
+  <button type="button" id="fullscreen">全屏</button>
+</main>
+<script>
+ const full=document.getElementById('fullscreen');
+ const message=document.getElementById('message');
+ full.onclick=async()=>{
+  try{
+   if(document.fullscreenElement)await document.exitFullscreen();
+   else await document.querySelector('main').requestFullscreen();
+   message.textContent='';
+  }catch{
+   message.textContent='可将此标签拖到副屏的独立浏览器窗口，再用该窗口的全屏按钮';
+  }
+ };
+ document.addEventListener('fullscreenchange',()=>{full.textContent=document.fullscreenElement?'退出全屏':'全屏'});
+ if(window.opener)window.opener.postMessage('scr-picture-ready',location.origin);
+ else message.textContent='请在台本审校工作台打开独立视频窗';
+</script>
+</html>

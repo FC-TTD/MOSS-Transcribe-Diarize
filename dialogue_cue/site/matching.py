@@ -194,7 +194,7 @@ def exact_dubbing_matches(rows, lines, segments, references):
     return matches
 
 
-def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True, performance=False, narrow=False, references=None):
+def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True, performance=False, narrow=False, references=None, script_speakers=None):
     rows = []
     original_lines=lines
     if references is not None:
@@ -205,6 +205,10 @@ def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True,
         metadata,heads = set(),{}
         roles={i:dict(role=ref['role'],heading_line=i,delivery='') for i,ref in enumerate(references)}
         names.update(ref['role'] for ref in references)
+    if script_speakers is not None:
+        # SCR has already separated the role column from the spoken words.
+        roles={i:dict(role=name,heading_line=i,delivery='') for i,name in enumerate(script_speakers) if name}
+        names.update(ctx['role'] for ctx in roles.values())
     anchors = candidate_anchors(lines, segments) if narrow else []
     for first in range(0, len(lines), 16):
         batch = lines[first:first+16]
@@ -309,7 +313,7 @@ def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True,
                     if 0 <= start < end and math.isfinite(end):
                         r['in'] = clock(offset+math.floor(Fraction(str(start))*rate),rate,drop)
                         r['out'] = clock(offset+math.ceil(Fraction(str(end))*rate),rate,drop)
-                        if role and (part.get('fit')=='equivalent' if references is not None else part.get('certain') is True):
+                        if (role or script_speakers is not None) and (part.get('fit')=='equivalent' if references is not None else part.get('certain') is True):
                             r.update(status='ready',reason='')
                 rows.append(r)
             else:

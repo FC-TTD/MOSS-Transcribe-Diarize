@@ -64,9 +64,10 @@ def classify(lines, title='', lyric_file=False):
             add(i, 0, len(s), '备注')
             continue
         ctx = contexts.get(i, {})
-        role = ctx.get('label') or ctx.get('role', '')
+        role = ctx.get('role', '')
+        source_label = ctx.get('label') or role
         start = 0
-        if role and ctx.get('heading_line') == i and (prefix := re.match(re.escape(role)+r'\s*[：:]\s*', s)):
+        if role and ctx.get('heading_line') == i and (prefix := re.match(r'^\s*'+re.escape(source_label)+r'\s*[：:]\s*', s)):
             start = prefix.end()
         group = '旁白／心声' if ctx.get('delivery') or role and VOICE.search(role) else '对白' if role else '歌词' if lyric else '正文'
         if lyric_prefix := re.match(r'^歌词\s*[：:]\s*',s):

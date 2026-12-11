@@ -5,6 +5,7 @@ import re
 from fractions import Fraction
 
 import document_timing as timing
+from script_context import speaker_name
 from document_input import html_lines, read_document
 from matching import CLOCK, clock, frame
 
@@ -166,7 +167,7 @@ def import_document(name, data, draft, mode='auto', *, review=False):
         text = original['text']
         at = max(0,raw.rfind(text))
         row = dict(line=line,a=at,b=min(len(raw),at+len(text)),order=line,
-                   role=original['role'],corrected_text=text,ids=[],status='review',
+                   role=speaker_name(original['role']),corrected_text=text,ids=[],status='review',
                    group='对白' if original['role'] else '正文',section=section,
                    source_values=original)
         pair = None
@@ -201,7 +202,19 @@ def preview(draft):
                              ('缺角色',not row['role']), ('缺台词',not row['corrected_text']),
                              ('时间码待核对',draft['scr_source_mode']!='untimed' and
                               not row.get('in') and (original['in'] or original['out']))) if missing)))
-    return dict(kind=draft['scr_source_type'],rows=rows,total=len(draft['rows']))
+    # The table is truncated to 30 lines. Check the entire script independently.
+    rate, drop, origin = timing.base(draft)
+    early = 0
+    first = None
+    for row in draft['rows']:
+        value = row['source_values']['in']
+        start = source_frame(value, rate, drop, origin)
+        if start is not None and start < 0:
+            early += 1
+            if first is None:
+                first = dict(line=row['line'] + 1, time=value)
+    return dict(kind=draft['scr_source_type'], rows=rows, total=len(draft['rows']),
+                before_origin=early, first_early=first, origin=draft['origin'])
 
 
 def source_frame(value, rate, drop, origin):

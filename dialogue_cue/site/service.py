@@ -47,7 +47,7 @@ import speech_additions
 import script_sheet
 import text_exports
 from matching import RATES, align, ask, clock, frame
-from script_context import analyse
+from script_context import analyse, speaker_name, speaker_prefix
 
 ROOT = Path(os.environ.get('CUE_DATA','/data'))
 STATE = Path(os.environ.get('CUE_STATE','/state'))
@@ -386,43 +386,64 @@ def process_scr_media(key):
     with lock:
         draft = record(key)
         revision = draft['revision']
-    def progress(message):
+    steps = ['transcribe']
+    def progress(phase, message):
         with lock:
             latest=record(key)
-            if latest.get('scr_analysis_message') != message or latest.get('scr_analysis') != 'transcribing':
-                latest.update(scr_analysis='transcribing',scr_analysis_message=message, scr_analysis_at=time.time())
+            if (latest.get('scr_analysis_message'), latest.get('scr_analysis_phase')) != (message, phase) or latest.get('scr_analysis') != 'transcribing':
+                latest.update(scr_analysis='transcribing',scr_analysis_message=message, scr_analysis_at=time.time(),
+                              scr_analysis_phase=phase,scr_analysis_steps=steps)
                 save(latest)
 
-    progress('正在准备原声识别')
     error = None
     candidates = []
     indices=[]
     rate, drop, offset = dt.base(draft)
     try:
-        draft['allow_raw_transcript'] = True
-        if draft['duration']>90:
-            draft['segments']=scr_reel.transcribe_chunks(ROOT/key/draft['media'],draft['duration'],
-                scr_media_cache(draft, 'asr-parts'),MOSS,progress)
-        else:
-            transcribe(key,draft,checkpoint)
-        if not draft['segments']:
-            raise ValueError('没有识别到对白，请核对所选音轨')
         foreign=draft.get('scr_scenario')=='foreign'
         source_intervals = scr_import.source_intervals(draft)
         use_original_time = draft.get('scr_source_mode') != 'untimed'
-        if foreign:
-            scr_reel.translate(draft['segments'],scr_media_cache(draft, 'translations'),ask,progress)
+        heads,contexts={},{}
+        if not foreign:
+            _,heads,contexts,_=analyse(draft.get('lines',[]),manual=draft.get('heading_names'))
+        speakers=[]
         for i,row in enumerate(draft['rows']):
+            line=row.get('line')
+            if legacy_heading(row,heads) or (line in heads and row.get('reason')=='角色标题'):continue
             if not foreign and use_original_time:
                 at = scr_import.source_frame(row.get('source_values',{}).get('in'),rate,drop,offset)
                 if at is not None and not 0<=at<draft['duration']*rate:continue
             if row.get('role') in ('画面字幕','上屏字幕','片头字幕'):continue
+            context=contexts.get(line,{})
+            speaker=row.get('role','')
+            if (context.get('role') and context.get('heading_line') in heads
+                    and inherited_speaker(row)):
+                speaker=context['role']
+            speakers.append(speaker)
             indices.append(i)
         originals = [draft['rows'][i].get('subtitle_text','') for i in indices]
+        if foreign:steps.append('translate')
+        if originals:steps.append('match')
+        steps.append('save')
+        progress('transcribe', '正在准备原声识别')
+        draft['allow_raw_transcript'] = True
+        if draft['duration']>90:
+            draft['segments']=scr_reel.transcribe_chunks(ROOT/key/draft['media'],draft['duration'],
+                scr_media_cache(draft, 'asr-parts'),MOSS,lambda message:progress('transcribe',message))
+        else:
+            transcribe(key,draft,checkpoint)
+        if not draft['segments']:
+            raise ValueError('没有识别到对白，请核对所选音轨')
+        if foreign:
+            progress('translate', '正在准备翻译原声')
+            scr_reel.translate(draft['segments'],scr_media_cache(draft, 'translations'),ask,
+                               lambda message:progress('translate',message))
         if originals:
+            progress('match', '正在准备对照台本')
             def match(prompt,data):
-                progress(f"正在对照台本 · {min(data['script'])+1}/{len(originals)} 句")
-                instructions=prompt+'\n译制片可按原声译文和上下文匹配，不改写导演台词。'
+                progress('match',f"正在对照台本 · {min(data['script'])+1}/{len(originals)} 句")
+                instructions=prompt+('\n译制片可按原声译文和上下文匹配，不改写导演台词。' if foreign else
+                    '\n中文配音按大意判断。核心事实和意图一致且对应时段唯一就给 certain=true，允许同义改写、语序变化、称呼及非关键细节省略。否定、数量、对象冲突或多处均可能则给 false。')
                 return scr_reel.match_batches(data,lambda batch:match_once(key,instructions,batch,recover_format=True))
             speech=[{**s,'original':s['text'],'text':s.get('zh') or s['text']} for s in draft['segments']]
             references = None
@@ -432,7 +453,8 @@ def process_scr_media(key):
                     interval = source_intervals.get(i)
                     start = interval[0] if interval else None
                     references.append(dict(role=draft['rows'][i].get('role',''),seconds=None if start is None else float(start/rate)))
-            candidates=align(originals,speech,rate,drop,offset,performance=True,call=match,references=references)
+            candidates=align(originals,speech,rate,drop,offset,performance=True,call=match,references=references,script_speakers=None if foreign else speakers)
+        progress('save', '正在保存对照结果')
     except (ValueError, OSError, httpx.HTTPError, KeyError, TypeError, IndexError,subprocess.SubprocessError) as exc:
         error=str(exc)[:220] if isinstance(exc,ValueError) else '对白分析中断（'+type(exc).__name__+'），可继续处理。'
     with lock:
@@ -462,6 +484,8 @@ def process_scr_media(key):
                         row.get('foreign_review_kept_time') or row.get('spans') or row.get('kind') or row['status'] in ('excluded','merged')
                         or row.get('reason')=='台词待定位确认'):
                     continue
+                if not foreign and inherited_speaker(row) and speakers[candidate['line']]:
+                    row['role']=speakers[candidate['line']]
                 if foreign and candidate['status']=='ready':
                     timing = foreign_speech_timecodes(draft,foreign_linked_speech(draft,candidate))
                     if timing:
@@ -494,10 +518,17 @@ def process_scr_media(key):
                     continue
                 if foreign:
                     row.update(timing, status=candidate['status'], reason=candidate['reason'])
-                elif row.get('in'):
-                    if not row.get('ids'):row['ids']=timing['ids']
+                elif row.get('in') and not row.get('scr_match_automatic') and row.get('reason')!='对白分析候选，待导演核对':
+                    if (anchor and candidate['status']=='ready' and timing['ids']
+                            and row.get('reason','').startswith('原台本')
+                            and all(draft['segments'][k]['start']*rate < anchor[1]
+                                    and draft['segments'][k]['end']*rate > anchor[0] for k in timing['ids'])):
+                        row.update(status='ready',reason='对白语义匹配',ids=timing['ids'])
+                    elif not row.get('ids'):row['ids']=timing['ids']
                 else:
-                    row.update(timing,status='review',reason='对白分析候选，待导演核对')
+                    reliable = candidate['status']=='ready' and bool(candidate['ids'])
+                    reason = '对白语义匹配' if reliable else (candidate['reason'] or '对白分析候选，待导演核对')
+                    row.update(timing,status='ready' if reliable else 'review',reason=reason,scr_match_automatic=True)
             latest['revision'] += 1
         elif not error:
             error = '分析期间台本已更新，保留人工修改。'
@@ -508,7 +539,8 @@ def process_scr_media(key):
 @app.get('/api/jobs/{key}/dialogue-analysis')
 def dialogue_analysis(key:str):
     draft=record(key)
-    return {k:draft.get(k) for k in ('scr_analysis','scr_analysis_message','scr_analysis_at','scr_scenario','revision')}
+    return {k:draft.get(k) for k in ('scr_analysis','scr_analysis_message','scr_analysis_at',
+                                    'scr_analysis_phase','scr_analysis_steps','scr_scenario','revision')}
 
 
 @app.post('/api/jobs/{key}/dialogue-analysis')
@@ -634,10 +666,12 @@ def recording_script(snapshot, *, synthetic):
                   ('character', 'text', 'reel', 'in', 'out', 'recording_note', 'source_row', 'section') and value is not None}
         fields['id'] = cue['cue_id']
         if cue.get('work_note'):
-            fields['recording_note'] = '\n'.join(dict.fromkeys(filter(None, (fields.get('recording_note'), cue['work_note']))))
-            if len(fields['recording_note']) > 1400:
-                raise HTTPException(422, f"原文第 {cue['source_row']} 行的交接备注超过 REC 的 1400 字限制，请缩短备注或取消备注交接"
-                                    if cue.get('source_row') else '有新增台词的交接备注超过 REC 的 1400 字限制，请缩短备注或取消备注交接')
+            if snapshot.get('signed_work_notes'):
+                fields['scr_note'] = cue['work_note']
+            else:
+                fields['recording_note'] = '\n'.join(dict.fromkeys(filter(None, (fields.get('recording_note'), cue['work_note']))))
+                if len(fields['recording_note']) > 1400:
+                    raise HTTPException(422,'交接备注超过 1400 字，请缩短备注')
         if 'in' not in fields or 'out' not in fields:
             fields.update(timing_unresolved=True, reel='待核对', source_timecode='')
             fields['in'] = '00:00:00:00'
@@ -772,6 +806,9 @@ def new_workspace_unit(request:Request,body:dict):
     name, parent, pid = body.get('name'), body.get('parent'), body.get('id')
     if not isinstance(name,str) or not 1<=len(name.strip())<=120:raise HTTPException(422,'请填写名称')
     if parent is not None and not re.fullmatch(r'[0-9a-f-]{36}',str(parent)):raise HTTPException(422,'项目标识无效')
+    if parent is not None and not scr_workspace.session_login():
+        scr_workspace.iam(request, '/v1/scr-workspace/projects/'+parent+'/tasks', 'POST', dict(id=pid,name=name.strip()))
+        return {'id':pid}
     shell = dict(frame_rate=dict(numerator=25,denominator=1,nominal=25,drop_frame=False),
                  characters=[],cues=[],review_only=True)
     if scr_workspace.preview():shell['synthetic']=True
@@ -916,7 +953,7 @@ def delivery_details(project:str,request:Request):
     return {'name':draft['title'],'scope':scope,'web_receive':scr_workspace.session_login(),'has_source_media':bool(original.get('media')),
             'rate':frozen.get('rate',draft['rate']),'origin':frozen.get('origin',draft['origin']),'initial_cast':initial_cast,
             'revision':state['revision'],'task_revision':original.get('revision'),'credits':state['credits'],'decisions':decisions,
-            'return':({k:v for k,v in audio.items() if k not in ('file','picture','moss_id','hash','basis_file','basis_cast','review_undo')} | {'has_picture':bool(audio.get('picture')),'can_undo':bool(audio.get('review_undo'))}) if audio else None,
+            'return':({k:v for k,v in audio.items() if k not in ('file','picture','moss_id','hash','basis_file','basis_cast','review_undo','review_authors')} | {'has_picture':bool(audio.get('picture')),'can_undo':bool(audio.get('review_undo') and audio['review_undo'][-1].get('author') == request.state.author)}) if audio else None,
             'final':state.get('final_receipt'),'retake':state.get('retake_handoff')}
 
 
@@ -1322,7 +1359,37 @@ def returned_audio(project:str,request:Request,reference:str|None=None):
     return FileResponse(ROOT/draft['id']/work['file'],media_type='audio/wav')
 
 
-def remember_review_edit(state, work, finding_ids=(), cue=None, *, tags=False, edited=()):
+def remember_review_edit(state, work, author, finding_ids=(), cue=None, *, tags=False, edited=(), part=None, tag_cue=None):
+    # The server owns attribution. An aggregate decision may contain several authors.
+    if not author:
+        raise HTTPException(403,'无法确认复核人')
+    # A whole-line replacement must not bypass the per-word checks.
+    affected = set(finding_ids)
+    affected.update(f['id'] for f in work.get('findings',[]) if f.get('cue') in edited)
+    for key in affected:
+        old = state['decisions'].get(key)
+        if not old:
+            continue
+        parts = old.get('parts') or {}
+        owners = old.get('part_authors', {})
+        indices = parts if part is None else [str(part)]
+        protected = (any(owners.get(i, old.get('by')) != author for i in indices if i in parts)
+                     if parts else old.get('by') != author)
+        if protected:
+            raise HTTPException(403,'不能覆盖其他成员的复核结果，请保留原标注')
+    keys = ['edit:'+k for k in edited] + ['time:'+k for k in edited]
+    for item in work.get('findings', []):
+        if item['id'] in finding_ids and item.get('cue'):
+            owner = work.get('review_authors', {}).get('edit:'+item['cue'])
+            if owner and owner != author:
+                raise HTTPException(403,'不能覆盖其他成员的台词修订')
+    if cue is not None:
+        keys.append('time:'+cue)
+    if tags:
+        keys.append('tag:'+tag_cue)
+    owners = work.setdefault('review_authors', {})
+    if any(owners.get(k, author) != author for k in keys):
+        raise HTTPException(403,'不能修改其他成员的复核记录')
     history = work.setdefault('review_undo', [])
     entry = {'decisions': {key: state['decisions'].get(key) for key in finding_ids}}
     if cue is not None:
@@ -1332,6 +1399,8 @@ def remember_review_edit(state, work, finding_ids=(), cue=None, *, tags=False, e
         entry['timing'] = {key: work.get('cue_timing',{}).get(key) for key in edited}
     if tags:
         entry['retake_cues'] = list(work['retake_cues'])
+    entry.update(author=author, owners={k:owners.get(k) for k in keys})
+    owners.update(dict.fromkeys(keys,author))
     history.append(entry)
     del history[:-50]
 
@@ -1344,8 +1413,11 @@ def undo_review(project:str,request:Request,body:dict):
         state,work = checked_flow(draft,body)
         if not work or work.get('id')!=body.get('reference') or not work.get('review_undo'):
             raise HTTPException(409,'当前复核材料没有可撤销的操作')
+        if not request.state.author or work['review_undo'][-1].get('author') != request.state.author:
+            raise HTTPException(403,'最后一次操作不属于你，不能撤销')
         entry = work['review_undo'].pop()
         for target, previous in ((state['decisions'],entry['decisions']),
+                                 (work.setdefault('review_authors',{}),entry.get('owners',{})),
                                  (work.setdefault('cue_timing',{}),entry.get('timing',{})),
                                  (work.setdefault('cue_edits',{}),entry.get('edits',{}))):
             for key,value in previous.items():
@@ -1482,7 +1554,7 @@ def edit_review_cue(project:str,request:Request,body:dict):
             raise HTTPException(422,str(exc)) from exc
         if not changes:
             return {'revision':state['revision']}
-        remember_review_edit(state,work,edited=changes)
+        remember_review_edit(state,work,request.state.author,edited=changes)
         work.setdefault('cue_edits',{}).update(changes)
         if action in ('split','merge','delete'):
             for cue_id in changes:
@@ -1538,7 +1610,7 @@ def review_return(project:str,request:Request,body:dict):
             edits = work.setdefault('cue_edits',{})
             if finding['kind']!='漏录' or not cue or 'part' in body or edits.get(cue,{}).get('deleted'):
                 raise HTTPException(422,'请从漏录项选择需要标为非台词的原句')
-            remember_review_edit(state,work,edited=[cue])
+            remember_review_edit(state,work,request.state.author,edited=[cue])
             edits[cue] = {**edits.get(cue,{}),'deleted':True,'non_dialogue':True}
             state['revision']+=1
             save(draft)
@@ -1546,14 +1618,19 @@ def review_return(project:str,request:Request,body:dict):
         timing_cue = finding['cue'] if finding['kind']=='时间偏移' else None
         if body.get('choice')=={'action':'reset'} and 'part' not in body:
             if finding['id'] in state['decisions']:
-                remember_review_edit(state,work,[finding['id']],timing_cue)
+                remember_review_edit(state,work,request.state.author,[finding['id']],timing_cue)
                 state['decisions'].pop(finding['id'])
                 if timing_cue:work.get('cue_timing',{}).pop(timing_cue,None)
                 state['revision']+=1
                 save(draft)
             return {'revision':state['revision']}
         choice = selected_review_choice(body,finding,previous)
-        remember_review_edit(state,work,[finding['id']],timing_cue,tags=choice['action']=='retake')
+        remember_review_edit(state,work,request.state.author,[finding['id']],timing_cue,tags=choice['action']=='retake',
+                             part=body.get('part'),tag_cue=finding['cue'])
+        if 'part' in body:
+            choice['part_authors'] = {i:previous.get('part_authors',{}).get(i,previous.get('by') or request.state.author)
+                                      for i in choice['parts']}
+            choice['part_authors'][str(body['part'])] = request.state.author
         if choice['action']=='retake':  # Older clients submit the tag as a decision.
             work['retake_cues'] = sorted(set(work['retake_cues']) | {finding['cue']})
         else:
@@ -1608,7 +1685,7 @@ def review_timing(project:str,request:Request,body:dict):
         else:
             raise HTTPException(422,'请选择对齐或手动调时')
         timing_findings = [item['id'] for item in findings if item['cue']==cue_id and item['kind']=='时间偏移']
-        remember_review_edit(state,work,timing_findings,cue_id)
+        remember_review_edit(state,work,request.state.author,timing_findings,cue_id)
         for finding_id in timing_findings:
             state['decisions'][finding_id] = {'action':'actual','text':'','role':'','manual_timing':pair['mode']=='manual','by':request.state.author}
         work.setdefault('cue_timing',{})[cue_id] = pair
@@ -1635,7 +1712,7 @@ def tag_review_cue(project:str,request:Request,body:dict):
         if enabled:tags.add(cue)
         else:tags.discard(cue)
         if sorted(tags)!=work['retake_cues']:
-            remember_review_edit(state,work,tags=True)
+            remember_review_edit(state,work,request.state.author,tags=True,tag_cue=cue)
             work['retake_cues'] = sorted(tags)
             state['revision'] += 1
             save(draft)
@@ -2304,6 +2381,9 @@ def scr_import_scope(project):
 def scr_timecode_view(draft):
     return {**{field: draft[field] for field in ('id', 'revision', 'rate', 'origin')},
             'media_name': draft.get('scr_media_name') or draft.get('media'),
+            'script_name': (draft.get('scr_document_asset') or {}).get('name') or
+                           (draft.get('title') if not draft.get('scr_media_only') else ''),
+            'scenario':draft.get('scr_scenario') or 'original',
             'analysis': draft.get('scr_analysis')}
 
 
@@ -2443,9 +2523,9 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
 
     try:
         if replace_id:
-            if not media or script or task_name:
-                raise HTTPException(422, '请选择一份用于更换的视频或音频')
-            result = replace_scr_media(request, path, media, replace_id, replace_revision, origin, checkpoint)
+            if bool(media)==bool(script) or task_name:
+                raise HTTPException(422, '每次请选择一份台本、视频或音频')
+            result = replace_scr_media(request, path, media, replace_id, replace_revision, origin, checkpoint, script=script)
         else:
             result = prepare_scr_import(request, project, path, script, rate, origin, task_name,
                                         mode, scenario, media, analysis, checkpoint)
@@ -2462,7 +2542,7 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
     return result
 
 
-def replace_scr_media(request, path, media, key, revision, origin, checkpoint):
+def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *, script=None):
     scope = scr_workspace.iam(request, path)
     if scope['role'] == 'reader':
         raise HTTPException(403, '当前账号只能查看台本')
@@ -2481,6 +2561,40 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint):
     if (';' in origin) != (';' in draft['origin']):
         raise HTTPException(422, '起始时间码的分隔符须与当前工程一致')
     result = {'job': key, 'project': scope['project']}
+    if script:
+        if origin!=draft['origin']:
+            raise HTTPException(422,'请先单独保存起始时间码')
+        filename=Path(script.filename or '').name
+        data=script.file.read(32_000_001)
+        digest=hashlib.sha256(data).hexdigest()
+        if digest==(draft.get('scr_document_asset') or {}).get('sha256'):
+            raise HTTPException(422,'台本内容未变化，请直接使用重新分析任务')
+        checkpoint()
+        fresh=scr_document(filename,data,draft['rate'],origin,'auto')
+        with lock:
+            draft=current()
+            if (scope.get('submitted') is not None or draft.get('scr_confirmed') or draft.get('scr_delivery_flow')
+                    or draft.get('scr_cast')):
+                raise HTTPException(409,'当前稿已有确认、选角或交接记录，请在新任务中导入新台本')
+            analysis=bool(draft.get('media'))
+            if analysis:
+                scr_attach_media(fresh,Path(draft['media']),draft.get('media_sha256'),draft['duration'],True)
+                fresh['scr_analysis_at']=time.time()
+            for field in ('scr_media_name','scr_media_generation','scr_scenario','subtitle_settings'):
+                if field in draft:fresh[field]=draft[field]
+            checkpoint(commit=True)
+            archive=STATE/f'{key}.script-before.{revision}'
+            if not archive.exists():scr_reel.put(archive,json.loads((STATE/key).read_bytes()))
+            asset=ROOT/key/('script-'+digest+Path(filename).suffix.lower())
+            if not asset.exists():
+                with tempfile.NamedTemporaryFile(dir=ROOT/key,delete=False) as tmp:
+                    tmp.write(data)
+                Path(tmp.name).chmod(0o400)
+                Path(tmp.name).replace(asset)
+            fresh.update(id=key,revision=revision+1,scr_document_asset=dict(file=asset.name,name=filename,sha256=digest))
+            save(fresh)
+        if analysis:pool.submit(process_scr_media,key)
+        return {**result,'analysis':analysis,'replaced':True}
     with tempfile.TemporaryDirectory(prefix='.scr-import-', dir=ROOT) as folder:
         source, digest, (rate, origin, duration) = scr_media(media, Path(folder), draft['rate'], origin, True, checkpoint)
         rate = Fraction(rate)
@@ -2681,7 +2795,9 @@ def create_document(key,script,rate,origin,timing,pace):
 
 
 @app.get('/document')
-def document_page():
+def document_page(view: str = ''):
+    if view == 'video-window':
+        return FileResponse(Path(__file__).with_name('video-window.html'))
     path = Path(__file__).with_name('document.html')
     if not scr_workspace.enabled():
         return FileResponse(path)
@@ -3106,7 +3222,8 @@ def get_workspace(key:str,source_review:bool=False,request:Request=None):
         view['scr_role']=request.state.scr_role
         view['scr_delivery']=request.state.scr_delivery
         view['scr_account']=request.state.author
-        for field in ('scr_director_confirmation','scr_confirmed','scr_analysis','scr_analysis_message','scr_analysis_at','scr_scenario','scr_media_name'):
+        for field in ('scr_director_confirmation','scr_confirmed','scr_analysis','scr_analysis_message','scr_analysis_at',
+                      'scr_analysis_phase','scr_analysis_steps','scr_scenario','scr_media_name'):
             if field in d:
                 view[field]=d[field]
     view['role_library']=d.get('role_library',{})
@@ -3716,7 +3833,7 @@ def merge_pair(d,first,second,hints):
 def role_hints(d,structure=None):
     """Carry an attested character heading across its contiguous dialogue."""
     rows=d.get('rows',[])
-    known,heads,_,_=structure or analyse(d.get('lines',[]),{r['role'] for r in rows if r.get('role') and r.get('ids')})
+    known,heads,_,_=structure or analyse(d.get('lines',[]),{r['role'] for r in rows if r.get('role') and r.get('ids')},manual=d.get('heading_names'))
     by_line={}
     for i,r in enumerate(rows):
         by_line.setdefault(r['line'],[]).append((i,r))
@@ -3900,6 +4017,19 @@ def apply_foreign_review(job, index, body, change):
     change['label'] = labels[choice]
 
 
+def inherited_speaker(row):
+    # Import sets bound_role even for inferred names. Only repair untouched source labels.
+    source=row.get('source_values',{}).get('role')
+    return (row.get('role') in (source,speaker_name(source or ''))
+            and not any(row.get(k) for k in ('human_confirmed','timing_edit','words_edited','kind',
+                                             'spans','speaker_parts','role_conflict','split_origins','role_edited')))
+
+
+def legacy_heading(row,heads):
+    return (row.get('line') in heads and row.get('status')=='review'
+            and inherited_speaker(row) and not row.get('ids') and not row.get('in'))
+
+
 def review_view(d):
     private = ('scr_delivery_flow','scr_cast','scr_import_digest')
     if d.get('kind')=='document':
@@ -3908,7 +4038,7 @@ def review_view(d):
                 **document_undo_state(d)}
     public={k:v for k,v in d.items() if k not in (*private,'undo_stack','legacy_note_archive','redo_stack')}
     rows=d.get('rows',[])
-    structure=analyse(d.get('lines',[]),{r['role'] for r in rows if r.get('role') and r.get('ids')})
+    structure=analyse(d.get('lines',[]),{r['role'] for r in rows if r.get('role') and r.get('ids')},manual=d.get('heading_names'))
     roles=role_hints(d,structure)
     delivery={}
     for i,r in enumerate(rows):
@@ -3924,6 +4054,8 @@ def review_view(d):
     cancelled=cancelled_split_ranges(rows)
     for i,r in enumerate(rows):
         copy=dict(r)
+        if d.get('scr_scenario')=='original' and legacy_heading(r,structure[1]):
+            copy.update(status='excluded',reason='角色标题')
         if foreign_dialogue_reviewable(d,r):
             speech = foreign_linked_speech(d,r)
             options = foreign_review_options(d,r,speech)
@@ -3948,6 +4080,14 @@ def review_view(d):
                     copy['role']=label
                 else:
                     roles[i]=label
+        if (d.get('scr_scenario')=='original' and r['status']=='review' and not recovered
+                and inherited_speaker(r) and r['line'] in structure[2]):
+            ctx=structure[2][r['line']]
+            if ctx['heading_line'] in structure[1] and ctx.get('role'):
+                copy['role']=ctx['role']
+        if (d.get('scr_scenario')=='original' and not r.get('role_edited') and not r.get('speaker_parts')
+                and copy.get('role')==r.get('source_values',{}).get('role') and copy.get('role')):
+            copy['role']=speaker_name(copy['role'])
         display_rows.append(copy)
     section=''
     note=''
@@ -4618,6 +4758,44 @@ def manuscript_edit(d, body):
     return target
 
 
+def mark_speaker_heading(d, body):
+    spans=manuscript_ranges(d,body)
+    if len(spans)!=1:raise ValueError('请只选择一行中的角色名')
+    span=spans[0]
+    line=span['line']
+    raw=d['lines'][line]
+    name=raw[span['a']:span['b']].strip()
+    prefix=speaker_prefix(raw)
+    if (not re.search(r'[^\W\d_]',name) or not re.fullmatch(r'[\w·・/／-]{1,30}',name) or raw[:span['a']].strip()
+            or not prefix or prefix[1]!=name or prefix[3]
+            or dt.SCENE.search(raw.strip())):
+        raise ValueError('请只选独立角色行中的姓名，括号说明不用选')
+    view=review_view(d)
+    boundaries=view['role_headings']
+    stop=next((i for i in range(line+1,len(d['lines'])) if i in boundaries
+               or dt.SCENE.search(d['lines'][i].strip()) or dt.SPEAKER.fullmatch(d['lines'][i].strip())),len(d['lines']))
+    changes=[]
+    for i,r in enumerate(d['rows']):
+        if not line<=r['line']<stop or r['status'] not in ('ready','review'):continue
+        if r['line']==line:
+            if (r.get('in') or r.get('ids') or r.get('human_confirmed') or r.get('words_edited')
+                    or r.get('spans') or r.get('kind')):
+                raise ValueError('选中的行已有对白或标注，请先核对该行')
+            values=dict(status='excluded',reason='角色标题')
+        else:
+            if (r.get('kind') or r.get('speaker_parts') or r.get('spans') or r.get('role_edited')
+                    or r.get('role_conflict') or (r.get('bound_role') and r.get('role') and
+                    r['role'] not in (r.get('source_values',{}).get('role'),speaker_name(r.get('source_values',{}).get('role') or '')))):continue
+            values=dict(role=name,bound_role=True,role_edited=True)
+        changes.append((i,values))
+    d.setdefault('undo_stack',[]).append(dict(workspace=True,rows=[(i,dict(d['rows'][i])) for i,_ in changes],
+        length=len(d['rows']),settings=copy.deepcopy(d.get('subtitle_settings')),label='标为角色',
+        role_library=dict(d.get('role_library',{})),heading_names=dict(d.get('heading_names',{}))))
+    d.setdefault('heading_names',{})[str(line)]=name
+    d.setdefault('role_library',{}).setdefault(name,'Role')
+    for i,values in changes:d['rows'][i].update(values)
+
+
 @app.patch('/api/jobs/{key}')
 def edit(key:str,body:dict):
     with lock:
@@ -4672,6 +4850,11 @@ def edit(key:str,body:dict):
                 d['revision']+=1
                 save(d)
                 return review_view(d)
+            if body.get('action')=='mark_speaker_heading':
+                mark_speaker_heading(d,body)
+                d['revision']+=1
+                save(d)
+                return review_view(d)
             if body.get('action')=='heading_role':
                 line=body.get('heading_line')
                 if type(line) is not int or line not in review_view(d)['role_headings']:
@@ -4707,7 +4890,7 @@ def edit(key:str,body:dict):
                 change['role_library']=dict(d.get('role_library',{}))
                 d.setdefault('role_library',{})[name]=kind
                 row.pop('speaker_parts',None)
-                row.update(role=name,bound_role=True,role_conflict=False)
+                row.update(role=name,bound_role=True,role_conflict=False,role_edited=True)
             elif action=='excerpt_note':
                 spans = manuscript_ranges(d, body)
                 if row['status'] not in ('review','ready') or not contains_excerpt(row,spans):
@@ -4848,10 +5031,39 @@ def submit_edition(key:str,body:dict,request:Request=None):
         rev=d['revision']
         if body.get('revision')!=rev:
             raise HTTPException(409,'内容已有修改，请刷新后重新提交')
-        if workspace and d.get('scr_director_confirmation') and d.get('scr_confirmed',{}).get('revision')!=rev:
-            raise HTTPException(409,'请先确认当前台本为可录版')
         if d.get('open_frame') is not None or d.get('subtitle_settings',{}).get('open_frame') is not None:
             raise HTTPException(409,'请先完成本句手拍')
+        # Freeze exactly the reviewed scope while still holding the draft lock.
+        if workspace and d.get('scr_director_confirmation'):
+            chosen = body.get('cues', d.get('scr_confirmed',{}).get('cues',[]))
+            confirm_recording(key,dict(revision=rev,cues=chosen),request)
+            d=record(key)
+        # A timed-out immutable snapshot may already exist remotely. Never rewrite it,
+        # or acknowledge that older snapshot as delivery of newly edited notes.
+        frozen = (STATE/(key+'.submitted.'+str(rev))).exists()
+        if workspace and share_work_notes and frozen:
+            previous = read_submission(key,rev)
+            notes = cue_notes.WorkNotes(STATE).read(key,request.state.author)
+            chosen = set(d.get('scr_confirmed',{}).get('cues',[]))
+            if chosen:
+                notes = {r['cue_id']:value for r in formal_view(d)['rows'] if r.get('cue_id') in chosen
+                         and (value:=cue_notes.for_row(notes,r))}
+            same_notes = (previous.get('rec_note_author') == request.state.author and
+                          previous.get('rec_work_notes') == notes)
+            if d.get('submitted_revision') == rev and (not notes or same_notes):
+                return {'revision':rev,'delivery':request.state.scr_delivery}
+            if d.get('submitted_revision') != rev:
+                if previous.get('rec_note_author') != request.state.author:
+                    raise HTTPException(409,'上次提交尚未确认，请由原提交人重试')
+                if body.get('columns') is not None and body['columns'] != previous.get('rec_columns'):
+                    raise HTTPException(409,'交接列已冻结，请核对此版本')
+        if workspace and share_work_notes and frozen and not same_notes:
+            # Private notes do not advance the shared draft until their author submits them.
+            rev += 1
+            d['revision']=rev
+            if d.get('scr_director_confirmation'):
+                d['scr_confirmed']=dict(revision=rev,by=request.state.author,cues=list(sorted(chosen)))
+            save(d)
         path=STATE/(key+'.submitted.'+str(rev))
         pending = not path.exists()
         columns = body.get('columns') if workspace else None
@@ -4873,6 +5085,7 @@ def submit_edition(key:str,body:dict,request:Request=None):
                 if chosen:
                     notes = {r['cue_id']:value for r in formal_view(d)['rows'] if r.get('cue_id') in chosen
                              and (value:=cue_notes.for_row(notes,r))}
+                snapshot['signed_work_notes'] = True
                 snapshot['rec_work_notes'] = notes
                 snapshot['rec_note_author'] = request.state.author
         elif workspace:
@@ -5041,6 +5254,7 @@ def rec_script_document(draft, submitted, kind, content='delivery', *, client_de
             if not dialogue.strip() or cue.get('paper_hint_only') or review_screen_hint(view,cue):
                 continue
         scene = cue.get('section') or ''
+        if dt.SCENE.search(scene.strip()):scene=''
         if scene and scene!=last_scene:
             sections.append(len(rows))
             rows.append([scene,'',''])
