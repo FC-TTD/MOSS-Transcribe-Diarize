@@ -28,7 +28,7 @@
     <a id="legacy" href="/" hidden>返回字幕工作台</a>
     <button id="demo" hidden>使用演示账号</button>
     <form id="stageLogin" hidden>
-      <p>Stage 测试账号</p>
+      <p>隔离测试账号</p>
       <label>账号<input name="username" autocomplete="username" required maxlength="120"></label>
       <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
       <button class="primary">登录</button>
@@ -57,6 +57,7 @@
             <p class="muted" id="permission"></p>
             <p id="delivery" class="muted"></p>
             <a class="primary" id="open" hidden>开始审校</a>
+            <button type="button" class="primary" id="openSharedScript" hidden>开始审校</button>
             <button type="button" id="editScrSettings" hidden>素材设置</button>
             <button type="button" id="mediaEntry" hidden>导入素材</button>
             <button type="button" id="taskReviewExport" hidden>导出</button>
@@ -118,6 +119,11 @@
           <label for="importAudio">原声音频</label><span id="importAudioName" class="material-name">未选择</span>
           <input id="importAudio" type="file" aria-label="选择原声音频" accept=".wav,.mp3,.m4a,.flac,.aac,.ogg">
           <button type="button" data-pick="importAudio" aria-label="选择原声音频">选择文件</button>
+        </div>
+        <div class="shared-media" id="sharedMediaPanel" hidden>
+          <p id="sharedMediaCaption">任务共享素材</p>
+          <div id="sharedMediaChoices" aria-labelledby="sharedMediaCaption" role="group"></div>
+          <p class="import-hint" id="sharedMediaStatus" role="status"></p>
         </div>
         <p class="import-hint" id="importMaterialHint">视频和音频任选其一，至少选择一份素材。</p>
       </fieldset>

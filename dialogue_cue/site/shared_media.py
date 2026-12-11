@@ -1,0 +1,89 @@
+"""Resolve task-assigned NAS files inside the read-only media mounts."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+from fastapi import HTTPException
+
+VIDEO = {'.mp4','.m4v','.mov','.webm','.mkv','.avi'}
+AUDIO = {'.wav','.mp3','.m4a','.flac','.aac','.ogg'}
+
+
+def resolve(reference):
+    parts = reference.split('/')
+    if len(parts) < 2 or any(part in ('', '.', '..') for part in parts):
+        return None
+    roots = json.loads(os.environ.get('CUE_SHARED_MEDIA_ROOTS', '{}'))
+    root = roots.get(parts[0])
+    if not root:
+        return None
+    try:
+        base = Path(root).resolve(strict=True)
+        file = base.joinpath(*parts[1:]).resolve(strict=True)
+        if file.is_relative_to(base) and file.is_file():
+            return file
+    except OSError:
+        return None
+
+
+def choices(plan):
+    for reel in plan.get('reels', []):
+        for field, allowed, kind in (('video', VIDEO, 'video'), ('audioA', AUDIO, 'audio'), ('audio', AUDIO, 'audio')):
+            reference, digest = reel.get(field), reel.get(field+'Hash')
+            roles = plan.get('roles', {}).get(reel['id'].lower()+':'+field, ['SCR'] if field == 'video' else [])
+            if 'SCR' not in roles:
+                continue
+            if not isinstance(reference, str) or not isinstance(digest, str) or Path(reference).suffix.lower() not in allowed:
+                continue
+            yield dict(id=f'{plan["revision"]}:{reel["id"]}:{field}', name=Path(reference).name,
+                       kind=kind, reel=reel['number'], origin=reel['origin'], reference=reference, sha256=digest,
+                       field=field, available=resolve(reference) is not None)
+
+
+def selected_asset(plan, selected):
+    asset = next((item for item in choices(plan) if item['id'] == selected), None)
+    if asset is None:
+        raise HTTPException(409, '共享素材已更新，请重新勾选')
+    if not asset['available']:
+        raise HTTPException(422, '审校服务无法读取这份共享素材')
+    return asset
+
+
+def verify(asset, checkpoint):
+    path = resolve(asset['reference'])
+    if path is None:
+        raise HTTPException(422, '审校服务无法读取这份共享素材')
+    digest = hashlib.sha256()
+    try:
+        with path.open('rb') as handle:
+            while block := handle.read(1024 * 1024):
+                checkpoint()
+                digest.update(block)
+    except OSError as error:
+        raise HTTPException(422, '共享素材读取中断，请重新选择') from error
+    if digest.hexdigest() != asset['sha256']:
+        raise HTTPException(409, '共享素材内容已变化，请重新登记同版文件')
+    return path
+
+
+def draft_path(root, draft):
+    item = draft.get('scr_shared_ref')
+    if item is None:
+        return root / draft['id'] / draft['media']
+    path = resolve(item)
+    if path is None:
+        raise HTTPException(404, '无法访问此任务的共享素材')
+    return path
+
+
+def published_asset(draft):
+    filename = draft.get('media') or ''
+    if draft.get('scr_shared_ref') or not re.fullmatch(r'picture(?:-[a-f0-9]{64})?\.[a-z0-9]+', filename):
+        return None
+    if not draft.get('media_sha256'):
+        return None
+    kind = 'video' if Path(filename).suffix in VIDEO else 'audio'
+    return dict(job=draft['id'],file=filename,name=draft.get('scr_media_name') or filename,kind=kind,
+                sha256=draft['media_sha256'],duration=draft['duration'],origin=draft['origin'])

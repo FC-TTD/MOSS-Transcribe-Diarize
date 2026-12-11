@@ -1,6 +1,6 @@
 services:
   scr:
-    image: dialogue-cue-documents@sha256:ac426025ee4cee99fd8216915b7ecbe5c059a0ab96b5e905832353941cf6dcfc
+    image: dialogue-cue-documents:nest-ac426025ee4c
     pull_policy: never
     working_dir: /cue
     entrypoint:
@@ -29,11 +29,24 @@ services:
       CUE_SCR_WORKSPACE_PROOF: /run/scr/workspace-proof
       CUE_STATE: /state
       CUE_DATA: /data
+      CUE_SHARED_MEDIA_ROOTS: '{"TTD":"/shared/TTD"}'
     volumes:
       - ./site:/cue:ro
       - /opt/dialogue-cue-employee/state:/state
       - "/mnt/TTD/04_应用/dialogue-cue-preview/employee-workspace:/data"
       - /opt/dialogue-cue-employee/private:/run/scr:ro
+      - type: bind
+        source: /mnt/TTD/00_项目
+        target: /shared/TTD/00_项目
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/TTD/02_素材库
+        target: /shared/TTD/02_素材库
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: /opt/dialogue-cue-employee/private/luna.env
         target: /run/luna.env
@@ -41,11 +54,11 @@ services:
         bind:
           create_host_path: false
     ports:
-      - "192.168.100.18:17988:8000"
+      - "192.168.100.14:17988:8000"
     restart: unless-stopped
 
 networks:
   default:
     ipam:
       config:
-        - subnet: 10.247.97.16/28
+        - subnet: 10.254.206.0/28
