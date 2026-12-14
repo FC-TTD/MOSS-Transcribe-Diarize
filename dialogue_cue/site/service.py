@@ -600,9 +600,22 @@ def manuscript_script():
     return FileResponse(Path(__file__).with_name('manuscript.js'),media_type='application/javascript')
 
 
+def scr_trial(request):
+    """Only accept the verified employee identity set by the existing mTLS middleware."""
+    subject = getattr(request.state, 'author', '')
+    digest = os.environ.get('SCR_TRIAL_SUBJECT_SHA256', '')
+    return bool(cue_access.employee_gateway_tls() and subject.startswith('iam:')
+                and digest and hashlib.sha256(subject.encode()).hexdigest() == digest)
+
+
+def scr_asset(request, name):
+    site = Path(__file__).parent
+    return (site / 'trial21412' if scr_trial(request) else site) / name
+
+
 @app.get('/cue-tools.js')
-def cue_tools():
-    return FileResponse(Path(__file__).with_name('cue-tools.js'),media_type='application/javascript')
+def cue_tools(request: Request):
+    return FileResponse(scr_asset(request, 'cue-tools.js'),media_type='application/javascript')
 
 
 @app.get('/batch.js')
@@ -711,10 +724,10 @@ def recording_script(snapshot, *, synthetic):
 
 
 @app.get('/')
-def home():
+def home(request: Request):
     if not scr_workspace.enabled():
         return FileResponse(Path(__file__).with_name('index.html'))
-    page = Path(__file__).with_name('scr-workspace.html').read_text()
+    page = scr_asset(request, 'scr-workspace.html').read_text()
     mode = 'demo' if scr_workspace.preview() and os.environ.get('CUE_SCR_DEMO_PASSWORD_FILE') else 'preview' if scr_workspace.session_login() else 'employee'
     return HTMLResponse(with_cast_panel(page).replace('<body>',f'<body data-workspace-mode="{mode}">',1))
 
@@ -730,8 +743,8 @@ def source_review_page():
 
 
 @app.get('/scr-source-table.js')
-def source_table_script():
-    return FileResponse(Path(__file__).with_name('scr-source-table.js'),media_type='text/javascript')
+def source_table_script(request: Request):
+    return FileResponse(scr_asset(request, 'scr-source-table.js'),media_type='text/javascript')
 
 
 @app.get('/scr-source-table.css')
@@ -740,8 +753,8 @@ def source_table_styles():
 
 
 @app.get('/scr-workspace.js')
-def scr_workspace_js():
-    return FileResponse(Path(__file__).with_name('scr-workspace.js'), media_type='text/javascript')
+def scr_workspace_js(request: Request):
+    return FileResponse(scr_asset(request, 'scr-workspace.js'), media_type='text/javascript')
 
 
 @app.get('/scr-workspace.css')
@@ -2396,7 +2409,10 @@ def read_shared_scr_media(project: str, request: Request):
     if scope['has_units']:
         return {'choices': []}
     plan = scr_workspace.iam(request, path+'/media')
-    return {'choices': [{key:item[key] for key in ('id','name','kind','reel','field','available')}
+    fields = ('id','name','kind','reel','field','available')
+    if scr_trial(request):
+        fields += ('origin', 'clockLabel')
+    return {'choices': [{key:item[key] for key in fields}
                         for item in shared_media.choices(plan)]}
 
 
@@ -2885,10 +2901,10 @@ def create_document(key,script,rate,origin,timing,pace):
 
 
 @app.get('/document')
-def document_page(view: str = ''):
+def document_page(request: Request, view: str = ''):
     if view == 'video-window':
         return FileResponse(Path(__file__).with_name('video-window.html'))
-    path = Path(__file__).with_name('document.html')
+    path = scr_asset(request, 'document.html')
     if not scr_workspace.enabled():
         return FileResponse(path)
     return HTMLResponse(with_cast_panel(path.read_text()).replace('<title>', '<meta name="ttd-scr-workspace" content="1"><title>', 1))
@@ -4271,6 +4287,24 @@ def waveform(key: str, chunk: int):
     except (OSError, subprocess.SubprocessError) as exc:
         raise HTTPException(503, '无法读取音轨波形') from exc
     return Response(peaks, media_type='application/octet-stream')
+
+
+@app.get('/api/jobs/{key}/reel-video')
+def scr_reel_video(key: str, asset: str, request: Request):
+    if not scr_trial(request):
+        raise HTTPException(404)
+    # The job middleware supplies the authorized task. Never accept a path or project from the player.
+    project = getattr(request.state, 'scr_delivery', {}).get('project')
+    if not project:
+        raise HTTPException(403, '请从审校任务进入')
+    path = scr_import_scope(project)
+    choice = shared_media.selected_asset(scr_workspace.iam(request, path+'/media'), asset)
+    if choice['kind'] != 'video':
+        raise HTTPException(404)
+    file = shared_media.resolve(choice['reference'])
+    if file is None:
+        raise HTTPException(404, '原片暂不可读')
+    return FileResponse(file)
 
 
 @app.get('/api/jobs/{key}/media')

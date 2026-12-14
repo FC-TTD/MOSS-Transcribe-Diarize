@@ -38,7 +38,7 @@ def choices(plan):
             if not isinstance(reference, str) or not isinstance(digest, str) or Path(reference).suffix.lower() not in allowed:
                 continue
             yield dict(id=f'{plan["revision"]}:{reel["id"]}:{field}', name=Path(reference).name,
-                       kind=kind, reel=reel['number'], origin=reel['origin'], reference=reference, sha256=digest,
+                       kind=kind, reel=reel['number'], origin=reel['origin'], clockLabel=reel.get('clockLabel') or '', reference=reference, sha256=digest,
                        field=field, available=resolve(reference) is not None)
 
 

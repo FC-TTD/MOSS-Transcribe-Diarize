@@ -22,6 +22,7 @@ services:
       - /run/scr/gateway-client-ca.pem
       - --no-access-log
     environment:
+      SCR_TRIAL_SUBJECT_SHA256: "${SCR_TRIAL_SUBJECT_SHA256:-}"
       CUE_ACCESS_MODE: employee-workspace
       CUE_INGRESS_CLIENT_TLS: "1"
       CUE_SCR_IAM_ORIGIN: https://prompter-accounts.ttd

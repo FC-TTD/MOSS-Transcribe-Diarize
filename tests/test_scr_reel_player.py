@@ -15,6 +15,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
     ):
         pytest.skip("Needs Chrome and ffmpeg")
     scr = Path(__file__).resolve().parents[1] / "dialogue_cue" / "site"
+    trial = scr / "trial21412"
     D = tmp_path
     (D / "clocks").mkdir()
     for i in range(1, 13):
@@ -81,7 +82,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         if path == "document":
             return r.fulfill(
                 content_type="text/html",
-                body=(scr / "document.html")
+                body=(trial / "document.html")
                 .read_text()
                 .replace(
                     '<template id="scrCastPlaceholder"></template>',
@@ -99,7 +100,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                 json=dict(revision=3, delivery=dict(project="mock", submitted=3))
             )
         if path.endswith((".js", ".css")) and (scr / path).is_file():
-            return r.fulfill(path=scr / path)
+            return r.fulfill(path=(trial / path) if (trial / path).is_file() else scr / path)
         return r.fulfill(
             json=dict(
                 scope=dict(
@@ -123,9 +124,9 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)) or print("ERROR", e))
         page.route("**/*", route)
-        page.goto("http://fixture.test/document#" + "a" * 32)
-        page.locator("#qcTools").wait_for()
-        page.locator("#qcTools").click()
+        page.goto("http://fixture.test/document?panel=media#" + "a" * 32)
+        assert page.locator("#sourceHeader button, #sourceHeader a").count() == 0
+        page.evaluate("if(!qcImportDialog.open)openReviewTools()")
         for n in (5, 12):
             page.locator("#qcVideoFile").set_input_files(
                 [str(D / f"clocks/R{i}.mp4") for i in range(n, 0, -1)]
@@ -160,7 +161,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                     )
                     < 0.022
                 )
-            page.locator("#qcTools").click()
+            page.evaluate("if(!qcImportDialog.open)openReviewTools()")
             page.screenshot(path=D / f"play{n}.png")
             page.set_viewport_size(dict(width=390, height=820))
             page.screenshot(path=D / f"narrow{n}.png")
@@ -178,7 +179,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
             page.evaluate("gotoFrame(90012)")
             page.wait_for_function("qcSeek===null && !media.seeking")
             assert abs(page.evaluate("media.currentTime") - 11.4) < 0.022
-            page.locator("#qcTools").click()
+            page.evaluate("if(!qcImportDialog.open)openReviewTools()")
 
         page.locator("#closeQC").click()
         page.evaluate("gotoFrame(74);run()")
@@ -195,4 +196,54 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         page.locator("#submitEdition").click()
         page.wait_for_function("d.submitted_revision===3")
         assert len(posts) == 1 and posts[0]["share_work_notes"]
+        # An assigned list uses the same reel clock inputs and can switch without reimporting.
+        def assigned(r):
+            path = urlparse(r.request.url).path.split("/")[-1]
+            if path == "shared-media":
+                return r.fulfill(json={"choices": [
+                    dict(kind="video", name=f"R{i}.mp4", origin=f"0{i}:00:00:00",
+                         clockLabel="25 fps", reel=i, available=True, id=str(i))
+                    for i in (2, 1)]})
+            if path == "reel-video":
+                from urllib.parse import parse_qs
+                i = int(parse_qs(urlparse(r.request.url).query)["asset"][0])
+                return r.fulfill(path=D / f"clocks/R{i}.mp4")
+            return route(r)
+
+        page.route("**/*", assigned)
+        page.goto("http://fixture.test/document?panel=media#" + "a" * 32)
+        second = page.locator("#qcReelStarts input").nth(1)
+        second.wait_for()
+        second.fill("02000012")
+        second.press("Tab")
+        page.locator("#closeQC").click()
+        page.reload()
+        page.locator("#reelPlaylist").select_option("1")
+        page.wait_for_function("qcSeek===null && stamp(now())==='02:00:00:12'")
+        assert page.locator("#sourceHeader button,#sourceHeader a").count() == 0
+        # Transparent native selector spans both the disclosure and the whole filename.
+        for scheme, width in (("light", 1360), ("dark", 390)):
+            page.emulate_media(color_scheme=scheme)
+            page.set_viewport_size(dict(width=width, height=900))
+            page.wait_for_function("reelText.textContent.startsWith('R2')")
+            assert page.locator("#reelLine").evaluate("""el=>{
+                const box=el.getBoundingClientRect(), pick=el.querySelector('select');
+                return box.width>30 && box.right<=innerWidth && getComputedStyle(pick).opacity==='0'
+                  && [3, box.width/2, box.width-2].every(x=>document.elementFromPoint(box.x+x,box.y+box.height/2)===pick)
+            }""")
+            page.screenshot(path=D / f"playlist-{scheme}.png")
+        # Without video SCR uses its own paper and inline annotations instead of the iframe.
+        page.unroute("**/*", assigned)
+        page.goto("about:blank")
+        data["intervals"][1] = None
+        data["timing"] = "tap"
+        page.goto("http://fixture.test/document#" + "a" * 32)
+        for scheme, width in (("dark", 1420), ("light", 390)):
+            page.emulate_media(color_scheme=scheme)
+            page.set_viewport_size(dict(width=width, height=900))
+            for selector in ("#scrOriginalPage mark.scrOriginalPending", "#scrOriginalPage mark.scrOriginalMatched", "#scrReviewDetail strong"):
+                node = page.locator(selector).first
+                node.wait_for(state="visible")
+                assert node.evaluate("el=>getComputedStyle(el).color") == "rgb(32, 54, 46)"
+            page.screenshot(path=D / f"paper-{scheme}.png")
         assert not errors, errors
