@@ -103,7 +103,6 @@ function taskSummary(state) {
 }
 function guardImport(active) {
   for(const id of ['openSharedScript','mediaEntry','editScrSettings'])el(id).disabled=active||busy;
-  el('localPlayback').hidden=active||!lookup(selected)?.ready;
   if(active)el('open').hidden=true;
 }
 async function showTaskProgress(task) {
@@ -182,12 +181,9 @@ function draw() {
   el('delivery').textContent = !batch && submitted != null ?
     (adopted === submitted ? 'REC 已采纳 · v' + adopted : '等待 REC 采纳 · v' + submitted) : '';
   el('open').hidden = batch || !task?.ready;
-  el('localPlayback').hidden=true;
-  if(task?.ready)el('localPlayback').href='./document?panel=local#'+encodeURIComponent(task.job);
-  el('localPlayback').target=el('open').target;
   el('openSharedScript').hidden = batch || !task?.source_available || !writable(task);
   el('openSharedScript').disabled = busy || !!importRuns.get(task?.id)?.pending;
-  el('editScrSettings').hidden = batch || !task?.ready || task.role === 'reader';
+  el('editScrSettings').hidden = batch || !task?.ready || (task.role === 'reader' && !task.job);
   el('editScrSettings').disabled = !!importRuns.get(task?.id)?.pending;
   renderProjectReview(!batch&&isTask(task)?task.id:null);
   el('addtasks').disabled=busy||root?.role!=='owner';
@@ -727,13 +723,30 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
 }
 
 
+function setPlaybackActions(task) {
+  const local = el('localPlayback');
+  const reels = el('manageReels');
+  const reader = task?.role === 'reader';
+  el('singleImport').hidden = reader;
+  el('closePlayback').hidden = !reader;
+  local.hidden = !task?.job;
+  reels.hidden = reader || !task?.job;
+  local.removeAttribute('href');
+  reels.removeAttribute('href');
+  if (task?.job) {
+    local.href = './document?panel=local#' + encodeURIComponent(task.job);
+    local.target = el('open').target;
+    if (!reader) reels.href = './document?panel=media#' + encodeURIComponent(task.job);
+  }
+}
+
 function openSingleImport(task, previous) {
   scrSettings = null;
   el('importScript').multiple=true;
   el('reanalyzeTask').hidden=true;
   singleTask = task;
   clearSharedSelection();
-  el('manageReels').hidden=true;
+  setPlaybackActions(null);
   el('taskImportTitle').textContent = '导入审校素材';
   el('importScenarioField').hidden = el('importScenario').disabled = false;
   el('importMaterials').hidden = false;
@@ -772,7 +785,15 @@ el('mediaEntry').onclick = () => {
 el('editScrSettings').onclick = () => void openScrSettings();
 async function openScrSettings(previous) {
   const task = lookup(selected);
-  if (!task?.ready || task.role === 'reader' || importRuns.get(task.id)?.pending) return;
+  if (!task?.ready || singleDialog.open || importRuns.get(task.id)?.pending) return;
+  if (task.role === 'reader') {
+    if (!task.job) return;
+    scrSettings = singleTask = null;
+    el('taskImportTitle').textContent = '素材管理';
+    setPlaybackActions(task);
+    singleDialog.showModal();
+    return;
+  }
   const button = el('editScrSettings');
   const path = 'projects/' + task.id + '/timecode';
   button.disabled = true;
@@ -785,8 +806,7 @@ async function openScrSettings(previous) {
     clearSharedSelection();
     el('singleImport').reset();
     el('taskImportTitle').textContent = '素材管理';
-    el('manageReels').hidden=!task.job;
-    el('manageReels').href='./document?panel=media#'+encodeURIComponent(task.job);
+    setPlaybackActions(task);
     el('importScenarioField').hidden = el('importScenario').disabled = true;
     const processing = ['queued','transcribing'].includes(settings.analysis);
     el('importMaterials').hidden = false;
@@ -951,6 +971,7 @@ async function submitTimecode() {
 el('closeTaskImport').onclick = () => singleDialog.close();
 singleDialog.addEventListener('close', () => {
   if (singleDialog.open) return;
+  setPlaybackActions(null);
   previewSequence++;
   previewRequest?.abort();
 });

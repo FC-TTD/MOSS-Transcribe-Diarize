@@ -20,7 +20,11 @@
 #mediaEntry{margin-inline-start:6px}
 #taskReviewExportDialog{box-sizing:border-box;width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid #4a6053;border-radius:12px;background:#1b2520;color:#f2f7f3;color-scheme:dark}
 #taskReviewExportDialog::backdrop{background:#07100bb8}
-#localPlayback{display:inline-block;border:1px solid var(--line);color:var(--ink);text-decoration:none;padding:8px 10px;border-radius:7px;margin:3px 0}
+#localPlayback{display:inline-block;border:1px solid var(--line);color:var(--ink);text-decoration:none;padding:6px 10px;border-radius:7px}
+.playback-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px}
+.playback-actions:has(a:not([hidden])){margin-top:10px}
+#manageReels{color:var(--accent)}
+#closePlayback{margin:0}
 #localPlayback[hidden]{display:none}
 #localPlayback:hover{background:var(--selection)}
 </style>
@@ -82,7 +86,6 @@
             <p id="delivery" class="muted"></p>
             <a class="primary" id="open" hidden>开始审校</a>
             <button type="button" class="primary" id="openSharedScript" hidden>开始审校</button>
-            <a class="link" id="localPlayback" hidden>关联本机视频</a>
             <button type="button" id="editScrSettings" hidden>素材管理</button>
             <button type="button" id="mediaEntry" hidden>导入素材</button>
             <button type="button" id="taskReviewExport" hidden>导出</button>
@@ -119,7 +122,11 @@
   </dialog>
   <dialog id="taskImportDialog" aria-labelledby="taskImportTitle">
     <h2 id="taskImportTitle">导入审校素材</h2>
-    <a id="manageReels" hidden style="font-size:14px;color:var(--accent)">播放列表与首帧时间码</a>
+    <div class="playback-actions">
+      <a id="manageReels" hidden>播放列表与首帧时间码</a>
+      <a id="localPlayback" hidden>关联本机视频</a>
+      <form method="dialog" id="closePlayback" hidden><button>关闭</button></form>
+    </div>
     <form id="singleImport">
       <label id="importScenarioField" class="import-mode">项目类型
         <select id="importScenario" required autofocus>
