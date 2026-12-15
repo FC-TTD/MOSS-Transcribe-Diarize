@@ -330,6 +330,33 @@ def test_import_browser(tmp_path):
         page.evaluate('media.play()')
         page.wait_for_function("media.currentTime>5.2")
         page.evaluate('media.pause()')
+        # A new film uses its embedded origin again. The original column is an
+        # elapsed cue, while the accepted speech may start several frames later.
+        source.update(cues=[dict(text='海岛来信。'+str(i),role='解说',start=f'00:00:{sec:02}:00',end=None,
+                                  id='line'+str(i),reel='R1') for i,sec in enumerate([2,5,9])])
+        job=service.scr_import.import_project(source)
+        job.update(id=JOB,origin='00:59:59:00',scr_relative_source=True,scr_scenario='foreign')
+        service.scr_attach_media(job,Path('new.mov'),'f'*64,19,True)
+        job.update(scr_analysis='ready',segments=[dict(start=5.5,end=7.0,text='Island.',zh='海岛。')])
+        job['rows'][1].update(status='ready',reason='对白语义匹配 · 已对齐原声',ids=[0],
+                              **{'in':'01:00:04:12','out':'01:00:06:00'})
+        assign()
+        data.update(scr_relative_source=True,scr_preview_mp4=True,segment_count=1,matched=1,pending=2)
+        page.reload()
+        page.wait_for_function('media.videoWidth===320&&media.readyState>=2')
+        original=sheet.locator('[data-sheet-row="2"] .sourceTimecode')
+        original.click()
+        page.wait_for_function("Math.abs(media.currentTime-5.005)<.01 && stamp(now())==='01:00:04:00'")
+        page.evaluate('media.play()')
+        page.wait_for_function("media.currentTime>5.55 && document.getElementById('subtitle').textContent==='海岛来信。1'")
+        page.evaluate('media.pause()')
+        assert 'Island.' in page.locator('#speechOverlay').text_content()
+        assert original.inner_text()=='00:00:05:00'
+        assert sheet.locator('[data-cue="1"].bookAir').count()>0
+        page.screenshot(path=tmp_path/'native-clock.png')
+        sheet.locator('[data-sheet-row="3"] .sourceTimecode').click()
+        page.wait_for_function("Math.abs(media.currentTime-9.009)<.01 && !media.seeking")
+        assert not sheet.locator('[data-cue="1"].bookAir').count()
         assert not errors
         browser.close()
 

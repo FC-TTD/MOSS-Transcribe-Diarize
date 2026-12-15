@@ -3749,6 +3749,7 @@ def get_workspace(key:str,source_review:bool=False,request:Request=None):
             view['source_format']=d.get('source_format')
             view['scr_preview_mp4']=str(d.get('scr_shared_ref','')).startswith('@movie/')
             view['scr_fixed_script']=bool(d.get('scr_fixed_script'))
+            view['scr_relative_source']=bool(d.get('scr_relative_source'))
             view['scr_source_type']=d.get('scr_source_type')
         view['scr_account']=request.state.author
         for field in ('scr_director_confirmation','scr_confirmed','scr_analysis','scr_analysis_message','scr_analysis_at',
