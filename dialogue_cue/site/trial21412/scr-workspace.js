@@ -723,10 +723,105 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
 }
 
 
+// An announcement changes the reference for collaborators, never the open task's media.
+let pinSession = 0;
+el('managePins').onclick = async () => {
+  const settings = scrSettings, dialog = el('pinDialog');
+  if (!settings?.board_versions || dialog.open || settings.task.id !== selected) return;
+  const step = ++pinSession, id = settings.task.id, api = 'projects/'+id+'/bulletin';
+  const current = () => step === pinSession && dialog.open && settings === scrSettings && selected === id;
+  const section = el('pinSection'), version = el('pinVersion'), options = el('pinOptions');
+  const apply = el('pinApply'), cancel = el('pinCancel'), message = el('pinMessage');
+  let confirming = false, saving = false, groups = [];
+  const file = entry => 'v'+entry.version+' · '+entry.folder+' / '+entry.name;
+  const group = () => groups.find(s => s.key === section.value);
+  const target = () => group().history.find(v => v.version === (version.value === 'auto' ? group().latest : Number(version.value)));
+  const impact = '仅更新协作者看到的项目公告。当前任务素材和 NAS 文件保持不变。';
+  function review(check) {
+    const s = group(), entry = target();
+    confirming = check;
+    version.disabled = section.disabled = check;
+    version.parentElement.hidden = section.parentElement.hidden = check;
+    el('pinCurrent').textContent = (check ? s.label+' · ' : '')+'当前'+(s.pinned?'锁定':'跟随')+' · '+file(s.history.find(v=>v.version === s.current));
+    cancel.textContent = check ? '返回' : '关闭';
+    apply.textContent = check ? '确认更换' : '更换公告版本';
+    apply.disabled = entry.version === s.current && s.pinned === (version.value !== 'auto');
+    el('pinTarget').textContent = (check ? '更换为 · ' : '')+file(entry) + (entry.note ? '\n'+entry.note : '');
+    message.removeAttribute('aria-busy');
+    message.toggleAttribute('data-warning',check);
+    message.textContent = check ? (version.value === 'auto' ? '恢复跟随最新版本？' : '锁定此版本？')+'确认后对项目协作者生效。当前任务素材不变。' : impact;
+    if (check) cancel.focus();
+  }
+  function choose() {
+    const s = group();
+    version.replaceChildren(new Option('跟随最新 · v'+s.latest,'auto'),
+      ...s.history.map(v => new Option('锁定 v'+v.version+' · '+v.name,String(v.version))));
+    version.value = s.pinned ? String(s.current) : 'auto';
+    review(false);
+  }
+  function finish(text) {
+    options.hidden = apply.hidden = true;
+    confirming = false;
+    cancel.disabled = false;
+    cancel.textContent = '关闭';
+    message.removeAttribute('data-warning');
+    message.setAttribute('aria-busy',String(text === '正在读取项目公告…'));
+    message.textContent = text;
+  }
+  cancel.onclick = () => confirming ? review(false) : dialog.close();
+  dialog.oncancel = event => {
+    if (saving || confirming) event.preventDefault();
+    if (confirming && !saving) review(false);
+  };
+  section.onchange = choose;
+  version.onchange = () => review(false);
+  el('pinTask').textContent = settings.task.name;
+  finish('正在读取项目公告…');
+  dialog.showModal();
+  try {
+    const data = await web(api,{cache:'no-store'});
+    if (!current()) return;
+    if (data.project !== id || !data.canEdit) return finish('没有更换该项目公告版本的权限。');
+    groups = data.sections.filter(s => Number.isInteger(s.latest)).map(s => ({
+      ...s,history:s.history.filter(v => v.folder && v.name && Number.isInteger(v.version))
+    })).filter(s => [s.latest,s.current].every(n => s.history.some(v => v.version === n)));
+    if (!groups.length) return finish('项目公告暂无可指定的文件版本。请先在项目素材库登记文件。');
+    section.replaceChildren(...groups.map(s => new Option(s.label,s.key)));
+    options.hidden = apply.hidden = false;
+    choose();
+  } catch (error) {
+    if (current()) finish(error.message);
+    return;
+  }
+  apply.onclick = async () => {
+    if (!current() || saving || apply.disabled) return;
+    if (!confirming) return review(true);
+    const s = group(), entry = target(), pinned = version.value !== 'auto';
+    saving = apply.disabled = cancel.disabled = true;
+    message.setAttribute('aria-busy','true');
+    message.textContent = '正在更新公告…';
+    try {
+      const result = await web(api+'/note',post({section:s.key,version:entry.version,pinned,
+        pinRevision:s.pinRevision || 0,latest:s.latest,revision:entry.noteRevision || 0,note:entry.note || ''}));
+      if (!current()) return;
+      const saved = result.sections?.find(item => item.key === s.key);
+      if (result.project !== id || saved?.current !== entry.version || saved.pinned !== pinned)
+        return finish('未核实公告更新结果，请重新打开核对。');
+      finish('项目公告已'+(pinned?'锁定':'恢复跟随最新版本')+' · '+file(entry)+'。当前任务素材未更换。');
+    } catch (error) {
+      if (current()) finish(error.status === 409 ? '公告或素材已变化，请重新打开核对。' : '未能确认更新结果，请重新打开核对。'+error.message);
+    } finally {
+      saving = false;
+    }
+  };
+};
+
+
 function setPlaybackActions(task) {
   const local = el('localPlayback');
   const reels = el('manageReels');
   const reader = task?.role === 'reader';
+  el('managePins').hidden = !task || reader || !scrSettings?.board_versions;
   el('singleImport').hidden = reader;
   el('closePlayback').hidden = !reader;
   local.hidden = !task?.job;
@@ -872,7 +967,7 @@ function updateScrSettings() {
   showBookMedia(books>1 || !!scrSettings.book_count && books===1);
   const files = pickedFiles();
   for (const [index, id] of singleSlots.entries()) {
-    const projectScript = scrSettings.script_source ? scrSettings.script_source+' · '+scrSettings.script_rows+' 条' : '';
+    const projectScript = scrSettings.script_source ? scrSettings.script_title || scrSettings.task.name : '';
     const current=index===0 ? scrSettings.script_name || projectScript : scrSettings.media_name || '';
     const slot=index===0?'importScript':/\.(mp4|mov|mkv|m4v|webm|avi)$/i.test(current)?'importVideo':'importAudio';
     const shared = index && sharedAsset?.kind === (index === 1 ? 'video' : 'audio') ? sharedAsset.name : '';
@@ -882,6 +977,14 @@ function updateScrSettings() {
     label.dataset.pending=String(pending);
     label.textContent = !index && books>1 ? books+' 份台本' : !name ? '未选择'
       : (pending ? (shared ? 'NAS · ' : '待更换 · ') : (index && scrSettings.media_share ? scrSettings.media_share+' · ' : '当前 · '))+name;
+    if(!index && name && !pending){
+      label.textContent=name;
+      if(scrSettings.script_source){
+        const detail=document.createElement('small');
+        detail.textContent=[scrSettings.script_name ? '' : '仅有任务名',scrSettings.script_revision ? '导入时项目 v'+scrSettings.script_revision : '',scrSettings.script_rows+' 条'].filter(Boolean).join(' · ');
+        label.append(detail);
+      }
+    }
     el(id + 'Name').title = name;
   }
   const replacing = files.some(Boolean) || !!sharedAsset;

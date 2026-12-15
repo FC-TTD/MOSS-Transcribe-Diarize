@@ -29,6 +29,21 @@
 #localPlayback:hover{background:var(--selection)}
 </style>
 <style>
+.material-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#managePins{padding:5px 9px;font-size:14px}
+#pinDialog{box-sizing:border-box;width:min(530px,calc(100% - 24px));max-height:90dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--white);color:var(--ink)}
+#pinDialog::backdrop{background:#07100b88}
+#pinDialog h2{margin:0;font-size:18px}
+#pinDialog label[hidden]{display:none}
+#pinMessage[aria-busy=true]{color:#865500}
+@media(prefers-color-scheme:dark){#pinMessage[aria-busy=true]{color:#fbd56b}}
+#pinDialog label{display:grid;gap:6px;margin-top:12px;font-size:14px}
+#pinDialog select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font-size:14px}
+#pinDialog p{overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5;margin:8px 0}
+#pinDialog footer{display:flex;justify-content:end;gap:8px;flex-wrap:wrap;margin-top:16px}
+#pinTarget{font-size:14px}
+#pinDialog [data-warning]{color:var(--ink);font-weight:600}
+#importScriptName small{display:block;color:var(--muted);font-size:12px;font-weight:400}
 .trial-mark{font-size:12px;font-weight:400;margin-left:6px}
 #sharedMediaPanel{padding:4px 0 10px;border-bottom:1px solid var(--line)}
 .pool-header{display:flex;align-items:center;gap:8px}
@@ -121,7 +136,10 @@
     <div id="taskReviewExportBody"></div>
   </dialog>
   <dialog id="taskImportDialog" aria-labelledby="taskImportTitle">
-    <h2 id="taskImportTitle">导入审校素材</h2>
+    <div class="material-heading">
+      <h2 id="taskImportTitle">导入审校素材</h2>
+      <button type="button" id="managePins" hidden>公告指定版本</button>
+    </div>
     <div class="playback-actions">
       <a id="manageReels" hidden>播放列表与首帧时间码</a>
       <a id="localPlayback" hidden>关联本机视频</a>
@@ -189,6 +207,21 @@
         <button class="primary" id="singleSubmit" disabled>导入并打开</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="pinDialog" aria-labelledby="pinTitle">
+    <h2 id="pinTitle">公告指定版本</h2>
+    <p id="pinTask" class="import-hint"></p>
+    <div id="pinOptions" hidden>
+      <label>公告分项<select id="pinSection"></select></label>
+      <p class="import-hint" id="pinCurrent"></p>
+      <label>指定版本<select id="pinVersion"></select></label>
+      <p id="pinTarget"></p>
+    </div>
+    <p class="import-hint" id="pinMessage" role="status"></p>
+    <footer>
+      <button id="pinCancel" type="button">关闭</button>
+      <button id="pinApply" type="button" class="primary" hidden>更换公告版本</button>
+    </footer>
   </dialog>
   <dialog id="reanalyzeConfirm" aria-labelledby="reanalyzeTitle" aria-describedby="reanalyzeSummary reanalyzeImpact">
     <h2 id="reanalyzeTitle">重新分析任务？</h2>

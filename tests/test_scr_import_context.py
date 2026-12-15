@@ -300,12 +300,25 @@ def test_auto_nas_selection(tmp_path,monkeypatch):
     other=dict(task,id=TASK[:-1]+'4',name='海岛来信 · 第 2 集',unit_kind='episode',parent_id=TASK)
     errors,offers,records,delayed=[],[],[],[]
     settings={'delay':False,'choices':choices}
+    pins=[]
+    name_on_disk='海岛来信_第01集_中文配音台本_1215修订版.docx'
+    picture_slot=dict(key='one:video',label='R1 · 画面',current=3,latest=3,pinned=False,pinRevision=5,
+        history=[dict(version=3,folder='INPUT/画面',name='画面_v3.mov'),
+                 dict(version=2,folder='INPUT/画面',name='海岛来信_R1_锁画版_原片_1215.mov',note='片尾加长 12 帧。',noteRevision=4),
+                 dict(version=1,name='无目录.mov')])
+    board=dict(project=TASK,canEdit=True,sections=[dict(key='script',history=[]),picture_slot])
     def route(r):
         path=urlparse(r.request.url).path
         key=path.split('/')[-1]
         if key=='projects':return r.fulfill(json=dict(projects=[task,other],account='test',name='示例管理员'))
         if key=='processing':return r.fulfill(json=dict(ready=task['ready'],job=task.get('job'),state=None))
-        if key=='timecode':return r.fulfill(json=dict(id=JOB,revision=4,rate='25',origin='01:00:00:00',media_name='旧文件.mov',script_name='',script_source='项目台本',script_rows=342))
+        if key=='timecode':return r.fulfill(json=dict(id=JOB,revision=4,rate='25',origin='01:00:00:00',media_name='旧文件.mov',script_name=settings.get('filename',name_on_disk),script_source='项目台本',script_rows=342,script_revision=7,board_versions=settings.get('can_pin',True)))
+        if key=='bulletin':return r.fulfill(json=board)
+        if key=='note':
+            pins.append(r.request.post_data_json)
+            if len(pins)==1:return r.fulfill(status=409,json=dict(detail='公告已变化'))
+            picture_slot.update(current=pins[-1]['version'],pinned=pins[-1]['pinned'],pinRevision=picture_slot['pinRevision']+1)
+            return r.fulfill(json=board)
         if key=='shared-media':
             if other['id'] in path:return r.fulfill(json=dict(choices=[]))
             if settings['delay']:delayed.append(r);return
@@ -366,20 +379,73 @@ def test_auto_nas_selection(tmp_path,monkeypatch):
         page.set_viewport_size(dict(width=390,height=840))
         page.locator('#editScrSettings').click()
         page.locator('#taskImportDialog').wait_for()
-        assert '项目台本 · 342 条' in page.locator('#importScriptName').inner_text()
+        assert name_on_disk in page.locator('#importScriptName').inner_text()
+        assert '导入时项目 v7 · 342 条' in page.locator('#importScriptName').inner_text()
+        assert page.locator('#importScriptName').get_attribute('title')==name_on_disk
         assert '旧文件.mov' in page.locator('#importVideoName').inner_text()
         assert '旧文件.mov' not in page.locator('#importScriptName').inner_text()
         page.locator('#importAudio').set_input_files(media)
         shared()
         assert page.evaluate('document.querySelector("#taskImportDialog").scrollWidth<=innerWidth')
         page.screenshot(path=tmp_path/'replace.png')
+        assert name_on_disk in page.locator('#importScriptName').inner_text()
+        def pin(value):
+            page.locator('#managePins').click()
+            page.locator('#pinVersion').select_option(value)
+            assert page.locator('#pinSection option').count()==1 and page.locator('#pinVersion option').count()==3
+            page.locator('#pinApply').click()
+            assert '协作者' in page.locator('#pinMessage').inner_text()
+            assert page.locator('#pinVersion').is_disabled()
+        pin('2')
+        assert page.evaluate('document.querySelector("#pinDialog").scrollWidth<=innerWidth')
+        page.screenshot(path=tmp_path/'pin.png')
+        page.locator('#pinCancel').click()
+        page.locator('#pinCancel').click()
+        assert not pins
+        shared()
+        pin('2')
+        page.locator('#pinApply').click()
+        page.locator('#pinMessage').filter(has_text='重新打开核对').wait_for()
+        assert not picture_slot['pinned'] and len(pins)==1
+        page.locator('#pinCancel').click()
+        pin('2')
+        page.locator('#pinApply').click()
+        page.locator('#pinMessage').filter(has_text='已锁定').wait_for()
+        assert len(pins)==2 and pins[-1]==dict(section='one:video',version=2,pinned=True,pinRevision=5,latest=3,revision=4,note='片尾加长 12 帧。')
+        page.locator('#pinCancel').click()
+        pin('auto')
+        assert '锁定 · v2' in page.locator('#pinCurrent').inner_text()
+        page.locator('#pinApply').click()
+        page.locator('#pinMessage').filter(has_text='恢复跟随最新版本').wait_for()
+        page.locator('#pinCancel').click()
+        assert len(pins)==3 and not pins[-1]['pinned'] and pins[-1]['pinRevision']==6
+        shared()
         page.locator('#singleSubmit').click()
         page.get_by_text('共享素材已变化',exact=False).first.wait_for()
         assert len(records)==2 and sound['id'].encode() in records[1] and b'replace_id' in records[1] and b'filename=' not in records[1]
         page.set_viewport_size(dict(width=1300,height=900))
-        settings['choices']=[]
         page.reload()
         page.locator('#editScrSettings').click()
+        page.locator('#managePins').click()
+        page.locator('#pinVersion').select_option('2')
+        page.screenshot(path=tmp_path/'desktop-pin.png')
+        page.locator('#pinCancel').click()
+        board['canEdit']=False
+        page.locator('#managePins').click()
+        page.locator('#pinMessage').filter(has_text='权限').wait_for()
+        assert page.locator('#pinApply').is_hidden()
+        page.locator('#pinCancel').click()
+        board.update(canEdit=True,sections=[])
+        page.locator('#managePins').click()
+        page.locator('#pinMessage').filter(has_text='暂无可指定').wait_for()
+        assert page.locator('#pinApply').is_hidden() and len(pins)==3
+        page.locator('#pinCancel').click()
+        settings.update(choices=[],filename='',can_pin=False)
+        page.reload()
+        page.locator('#editScrSettings').click()
+        page.locator('#importScriptName').filter(has_text='仅有任务名').wait_for()
+        assert page.locator('#managePins').is_hidden()
+        assert task['name'] in page.locator('#importScriptName').inner_text()
         page.locator('#sharedMediaStatus').filter(has_text='暂无可用音视频').wait_for()
         page.screenshot(path=tmp_path/'empty.png')
         settings['choices']=choices
