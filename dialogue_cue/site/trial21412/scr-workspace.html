@@ -11,7 +11,26 @@
   <script src="./cue-tools.js" defer></script>
   <script src="./scr-delivery.js" defer></script>
 <style>
-#taskProgress{margin:8px 0 12px;padding:9px 12px;border-radius:7px;background:#e9f3ef;color:#21543e;font:14px/1.55 system-ui;overflow-wrap:anywhere}
+#scriptSubtask #importRuns{margin:0;min-width:0}
+#episodes{margin-bottom:10px}
+#tasks small{font-size:13px;font-weight:400}
+#episodeDialog{width:min(760px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:clamp(14px,3vw,22px);color:var(--ink);background:var(--white);border:1px solid var(--line);border-radius:12px}
+#episodeDialog[open]{display:flex;flex-direction:column}
+#episodeDialog::backdrop{background:#07100b99}
+#episodeDialog :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#episodeDialog h2{margin:0;font-size:19px}
+#episodeHint{margin:10px 0;font-size:14px;color:var(--muted)}
+#episodeList{overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line)}
+#episodeList article{display:grid;gap:3px;padding:8px 2px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+#episodeList article+article{border-top:1px solid var(--line)}
+#episodeDialog label{display:flex;align-items:center;gap:8px}
+#episodeDialog input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent)}
+#episodeList :is(select,span){font-size:14px;color:var(--muted);margin-left:24px;min-width:0}
+#episodeList select{width:calc(100% - 24px);color:var(--ink)}
+#episodeDialog footer{padding-top:14px;font-size:14px}
+#taskMessage{flex:1 1 210px}
+#taskAction{padding:5px 10px;font:inherit;color:inherit;background:transparent;border-color:currentColor}
+#taskProgress{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 12px;padding:9px 12px;border-radius:7px;background:#e9f3ef;color:#21543e;font:14px/1.55 system-ui;overflow-wrap:anywhere}
 #taskProgress[data-attention]{background:#fff3db;color:#774c08}
 @media(prefers-color-scheme:dark){
  #taskProgress{background:#263f34;color:#caebdd}
@@ -81,7 +100,6 @@
   </section>
   <section id="workspace" hidden>
     <div class="heading"><h1>项目管理</h1><div><a id="otherTools" href="/" hidden>字幕工作台</a> <button id="refresh">刷新</button></div></div>
-    <div id="importRuns" aria-label="素材导入状态" hidden></div>
     <div class="panes">
       <section aria-labelledby="projectsHeading">
         <h2 id="projectsHeading">项目 <button type="button" id="addprojects" aria-label="新建项目">＋</button></h2>
@@ -90,6 +108,7 @@
       </section>
       <section aria-labelledby="tasksHeading">
         <h2 id="tasksHeading">任务 <button type="button" id="addtasks" aria-label="新建任务">＋</button></h2>
+        <button type="button" id="episodes" hidden>批量分析</button>
         <div id="tasks" class="items"></div>
         <button id="batch" hidden>批量导入台本</button>
       </section>
@@ -99,7 +118,11 @@
           <h3 id="scriptSubtaskTitle" class="task-stage-title">台本审校</h3>
           <div class="task-stage-body">
             <p class="muted" id="permission"></p>
-            <p id="taskProgress" role="status" hidden></p>
+            <div id="importRuns" hidden>
+              <div id="taskProgress" hidden><span id="taskMessage" role="status"></span>
+                <button type="button" id="taskAction" hidden></button>
+              </div>
+            </div>
             <p id="delivery" class="muted"></p>
             <a class="primary" id="open" hidden>开始审校</a>
             <button type="button" class="primary" id="openSharedScript" hidden>开始审校</button>
@@ -136,6 +159,13 @@
   <dialog id="taskReviewExportDialog" class="taskImportDialog" aria-labelledby="taskReviewExportTitle">
     <div class="heading"><h2 id="taskReviewExportTitle">对白复核</h2><button id="closeTaskReviewExport" type="button">关闭</button></div>
     <div id="taskReviewExportBody"></div>
+  </dialog>
+  <dialog id="episodeDialog" aria-labelledby="episodeTitle">
+    <header><h2 id="episodeTitle">批量分析</h2><button id="closeEpisodes">关闭</button></header>
+    <p id="episodeHint">核对每集台本和音视频。只分析勾选的任务，保留人工修改。</p>
+    <div id="episodeList"></div>
+    <footer><label><input type="checkbox" id="allEpisodes">全选可处理项</label>
+      <button id="submitEpisodes" class="primary" disabled>提交后台分析</button></footer>
   </dialog>
   <dialog id="taskImportDialog" aria-labelledby="taskImportTitle">
     <div class="material-heading">
