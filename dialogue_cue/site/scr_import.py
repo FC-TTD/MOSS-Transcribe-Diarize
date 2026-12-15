@@ -336,6 +336,7 @@ def _group_starts(starts):
 
 def sheet_origin(job, origin):
     # Preserve the verbatim sheet. Relative IN/OUT use the picture's first frame as zero.
+    if job.get('scr_sheet_zero') is not None:return job['scr_sheet_zero']
     return 0 if job.get('scr_relative_source') else origin
 
 

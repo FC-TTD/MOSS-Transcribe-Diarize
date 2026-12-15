@@ -194,7 +194,13 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         axis.wait_for(timeout=2500)
         page.evaluate("gotoFrame(90005);run()")
         page.wait_for_function("qcSeek===null && !media.paused")
-        axis.click(position={"x":axis.bounding_box()["width"]*.65,"y":5})
+        page.evaluate("window.unexpectedPauses=0;media.addEventListener('pause',()=>window.unexpectedPauses++)")
+        for fraction in (.65,.42,.57):
+            axis.click(position={"x":axis.bounding_box()["width"]*fraction,"y":5})
+            page.wait_for_function("!media.paused && !media.seeking",timeout=3000)
+            t = page.evaluate("media.currentTime")
+            page.wait_for_function("t=>media.currentTime>t+.04",arg=t,timeout=2000)
+        assert page.evaluate("window.unexpectedPauses") == 0
         page.wait_for_function("anchor!==null && !media.paused && !media.seeking",timeout=3000)
         page.evaluate("pause()")
         axis.click(position={"x":axis.bounding_box()["width"]*.55,"y":5})

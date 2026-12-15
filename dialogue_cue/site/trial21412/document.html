@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="scr-build" content="21418-trial"><title>字幕编辑 · 台词校对</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="scr-build" content="21419-trial"><title>字幕编辑 · 台词校对</title>
 <link rel="stylesheet" href="./scr-source-table.css">
 <link rel="stylesheet" href="./scr-cast-panel.css">
 <style>
@@ -1194,8 +1194,18 @@ function trackItem(j){
 function alignOriginalTiming(item,button){
  if(reviewOpen)return queueTimeline(d.rows.findIndex(r=>r.cue_id===item.cueId),button,true);
 }
-function resumeRuler(){
- return anchor!==null&&!punch?()=>{if(!punch&&anchor===null)run()}:null;
+function rollingSeek(at){
+ if(punch||opened!==null)return false;
+ if(qcSeek!==null ? !qcResume : hasPlayback() ? media.paused||media.ended : anchor===null)return false;
+ rulerNavigation++;frame.contentWindow.cancelSourceAudition?.();
+ previewEnd=null;
+ const target=Math.max(0,Math.min(at,maxFrame()-1));
+ if(anchor===null||!hasPlayback())anchor=performance.now();
+ position(target);
+ if(candidatePreview)candidatePreview.pair=candidatePair(head,candidatePreview.duration);
+ $('docRange').setTime(head,head,true);
+ tick();
+ return true;
 }
 function setRangeEditor(i=selected,{keepView=false}={}){
  if(usesReviewTimeline()){
@@ -1206,7 +1216,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
   const select=j=>delivery?selectReviewCue(reviewCatalog[j]):reviewDesk?.choose(reviewCatalog[j].id,false);
   $('docRange').setRange({row:c?.row??null,a:c?.a??null,b:c?.b??null,rate,min:0,max:maxFrame(),stamp,
    keepView,review:true,readOnly:!editable,reviewWorkspace:true,multiSelect:editable,selectionScope:reviewReference+'/'+reviewRevision,tracks:reviewSpeechTrack(),waveSource:reviewWave,
-   context:c?[c]:[],catalog:()=>catalog,position:at,resumeRuler,seek:gotoFrame,showUnplaced:!delivery,
+   context:c?[c]:[],catalog:()=>catalog,position:at,rollingSeek,seek:gotoFrame,showUnplaced:!delivery,
    select,edit:delivery?select:j=>reviewDesk?.choose(reviewCatalog[j].id),
    alignTiming:editable?alignReviewTiming:undefined,
    pauseEditing:()=>{previewEnd=null;pause()},locate:gotoFrame,positionDrag:previewRangeFrame,
@@ -1222,7 +1232,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
  if(candidatePreview&&candidatePreview.index!==i)candidatePreview=null;
  const range=$('docRange'),p=trackInterval(i);
  if(!d.rows[i]&&!(hasMedia()&&i===-1)){
-  range.setRange(hasMedia()?{tracks:mediaTracks(),review:reviewOpen,row:null,a:null,b:null,rate,min:0,max:maxFrame(),stamp,context:[],catalog:()=>[],position:now(),resumeRuler,seek:gotoFrame,waveSource:url+'/waveform/',undo,undoLabel}:null);return
+  range.setRange(hasMedia()?{tracks:mediaTracks(),review:reviewOpen,row:null,a:null,b:null,rate,min:0,max:maxFrame(),stamp,context:[],catalog:()=>[],position:now(),rollingSeek,seek:gotoFrame,waveSource:url+'/waveform/',undo,undoLabel}:null);return
  }
  const cueId=d.rows[i]?.cue_id;
  const min=0,max=maxFrame(),recording=!!punch||opened!==null;
@@ -1230,7 +1240,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
  const context=CueTools.rangeContext(order,i,trackItem),catalog=()=>order.map(trackItem);
  range.setRange({tracks:mediaTracks(),review:reviewOpen,placePending:true,selectionScope:key+'/'+d.revision,row:i,a:p?.[0]??null,b:p?.[1]??null,rate,min,max,stamp,context,catalog,waveSource:hasMedia()?url+'/waveform/':null,position:now(),recording,undo,undoLabel,
   pauseEditing:()=>{previewEnd=null;pause();tick()},
-  resumeRuler,seek:frame=>{
+  rollingSeek,seek:frame=>{
    if(recording)return;seekWorkspace(frame);
    if(!candidatePreview&&editing===null&&lastActive>=0&&!range.dirty&&!range.items.some(item=>item.row===lastActive))setRangeEditor(lastActive);
   },
@@ -1823,7 +1833,7 @@ media.addEventListener('error',()=>{
 window.scriptFrame=value=>{
  if(!(d?.scr_fixed_script||d?.scr_relative_source)||!/^\d{2}:\d{2}:\d{2}([:;]\d{2})?$/.test(value))return null;
  // Original sheet addresses can be elapsed time or a manually calibrated film clock.
- const sheetOrigin=d.scr_relative_source?0:origin;
+ const sheetOrigin=d.scr_sheet_zero??(d.scr_relative_source?0:origin);
  return toFrame(value.length===8?value+':00':value)-sheetOrigin;
 };
 window.seekScriptTime=(at,source)=>{
@@ -2016,7 +2026,7 @@ window.previewSpeechSegment=k=>{
  const bar={row:-2,a,b,text:s.text},cues=d.rows.map((_,j)=>trackItem(j)).filter(c=>c.a!=null);
  range.setRange({tracks:mediaTracks(),review:reviewOpen,row:-2,a,b,rate,min:0,max:maxFrame(),position:a,stamp,readOnly:true,waveSource:url+'/waveform/',
   context:[cues.filter(c=>c.b<=a).at(-1),bar,cues.find(c=>c.a>=b)].filter(Boolean),catalog:()=>cues,
-  pauseEditing:pause,seek:gotoFrame,listen:(start,end)=>{gotoFrame(start);previewEnd=end;run()},
+  pauseEditing:pause,rollingSeek,seek:gotoFrame,listen:(start,end)=>{gotoFrame(start);previewEnd=end;run()},
   select:i=>{if(i<0)return;setSelected(i);if(d.rows[i].source!=null)frame.contentWindow.focusSource?.(d.rows[i].source)}
  });
 };

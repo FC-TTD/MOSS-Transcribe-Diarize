@@ -104,6 +104,22 @@ def test_in_only_sheet():
     assert [r.get('in') for r in draft['rows']]==['01:00:01:00','02:00:01:00']
 
 
+def test_scr_credits_by_editor(monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(service,'scr_trial',lambda request:True)
+    saved=[]
+    monkeypatch.setattr(service,'save',lambda job:saved.append(job['revision']))
+    data=dict(revision=1,rows=[dict(cue_id='stable',role='甲',corrected_text='初稿')])
+    for i,(author,key,value) in enumerate((('A','role','乙'),('B','corrected_text','修订')),2):
+        write=service.scr_edit_writer(data,SimpleNamespace(state=SimpleNamespace(author=author)))
+        data['rows'][0][key]=value
+        data['revision']=i
+        write(data)
+    assert saved==[2,3]
+    assert data['scr_edit_credits']==[dict(revision=2,author='A',changes={'stable':['role']}),
+                                      dict(revision=3,author='B',changes={'stable':['text']})]
+
+
 def test_replace_one_book(tmp_path,monkeypatch):
     import io
     from starlette.datastructures import UploadFile
@@ -167,3 +183,18 @@ def test_book_preview_save_and_stale_retry(tmp_path,monkeypatch):
     assert (state/(job+'.script-before.7')).is_file()
     with pytest.raises(HTTPException) as caught:replace()
     assert caught.value.status_code==409
+
+
+def test_bulletin_note_trial_only(monkeypatch):
+    request=Request({'type':'http','headers':[]})
+    project='00000000-0000-0000-0000-000000000003'
+    payload=dict(section='picture',version=3,revision=0,note='文件待核对')
+    monkeypatch.setattr(service,'scr_trial',lambda _request:False)
+    with pytest.raises(HTTPException) as exc:
+        service.save_project_bulletin_note(project,request,payload)
+    assert exc.value.status_code==404
+    monkeypatch.setattr(service,'scr_trial',lambda _request:True)
+    monkeypatch.setattr(service.scr_workspace,'enabled',lambda:True)
+    monkeypatch.setattr(service.scr_workspace,'iam',lambda *args:args)
+    assert service.save_project_bulletin_note(project,request,payload)==(
+        request,'/v1/scr-workspace/projects/'+project+'/bulletin/note','POST',payload)

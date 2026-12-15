@@ -84,6 +84,7 @@ function taskName(item) {
 }
 let statusGeneration=0, statusTimer;
 function reportTask(message, attention=false, action='', handler=null) {
+  el('dispatchFirst')?.remove();
   const box=el('taskProgress'), button=el('taskAction');
   el('importRuns').hidden=box.hidden=!message;
   box.toggleAttribute('data-attention',attention);
@@ -94,6 +95,13 @@ function reportTask(message, attention=false, action='', handler=null) {
 }
 // Keep short, neutral markers in the list. Only the selected task owns the status box.
 const episodeStates=new Map();
+let serverQueue=false;
+const dispatchLabel={waiting:'排队中',reading:'读取素材',committing:'正在保存',failed:'提交失败',cancelled:'已取消'};
+function dispatchActive(item){return ['waiting','reading','committing'].includes(item?.state)}
+async function controlDispatch(task,ticket,action){
+  try{await web('projects/'+task.id+'/dispatch',post({ticket,action}));await load({keepImport:true})}
+  catch(error){if(selected===task.id)reportTask(error.message,true)}
+}
 function noMatches(state){
   return state.scr_analysis==='ready'&&state.segments>0&&state.matched===0&&state.pending>0;
 }
@@ -106,7 +114,7 @@ function matchSummary(state){
   return '已识别 '+state.segments+' 段原声';
 }
 function markEpisode(task,state){
-  const label={queued:'排队中',transcribing:'分析中',failed:'分析失败',ready:state.segments&&!state.pending?'已完成':'待核对'}[state.scr_analysis]||'';
+  const label=dispatchActive(state.dispatch)?'排队中':state.dispatch?.state==='failed'&&!state.media?'提交失败':{queued:'排队中',transcribing:'分析中',failed:'分析失败',ready:state.segments&&!state.pending?'已完成':'待核对'}[state.scr_analysis]||'';
   episodeStates.set(task.id,label);
   const marker=el('tasks').querySelector('[data-task="'+CSS.escape(task.id)+'"]');
   if(marker&&!importRuns.has(task.id))marker.textContent=label&&task.id!==selected?' · '+label:'';
@@ -174,6 +182,35 @@ function guardImport(active) {
   for(const id of ['openSharedScript','mediaEntry','editScrSettings'])el(id).disabled=active||busy;
   if(active)el('open').hidden=true;
 }
+async function reviewCandidate(task) {
+  const route='projects/'+task.id+'/candidate', dialog=el('candidateReview');
+  try {
+    const info=await web(route,{cache:'no-store'});
+    if(selected!==task.id)return;
+    el('candidateTitle').textContent=[info.reason,info.script,info.name,info.changes.length+' 处变化'].filter(Boolean).join(' · ');
+    const list=el('candidateList');list.replaceChildren();
+    for(const change of info.changes){
+      const line=document.createElement('p');
+      line.style.whiteSpace='pre-wrap';
+      line.textContent=(change.line?'第 '+change.line+' 行':'移除')+'　原稿　'+(change.old||'—')+'\n候选稿　'+(change.new||'—');
+      list.append(line);
+    }
+    const message=el('candidateMessage');
+    message.textContent=info.stale?'原稿有更新，请保留原稿后重新匹配':info.message||'采用前会备份原稿，不会提交至 REC。';
+    const discard=el('discardCandidate'),adopt=el('adoptCandidate');
+    discard.hidden=!info.editable;adopt.hidden=discard.hidden||info.stale||info.state!=='ready';
+    const decide=async action=>{
+      if(action==='discard'&&!confirm('保留原稿并结束本次候选核对？'))return;
+      discard.disabled=adopt.disabled=true;
+      try{await web(route,post({action,token:info.token}));dialog.close();await load({keepImport:true})}
+      catch(e){message.textContent=e.message}
+      finally{discard.disabled=adopt.disabled=false}
+    };
+    el('closeCandidate').onclick=()=>dialog.close();
+    discard.onclick=()=>decide('discard');adopt.onclick=()=>decide('adopt');
+    dialog.showModal();
+  }catch(e){if(selected===task.id)reportTask(e.message,true)}
+}
 async function showTaskProgress(task) {
   clearTimeout(statusTimer);
   const generation=++statusGeneration;
@@ -191,6 +228,27 @@ async function showTaskProgress(task) {
     try{
       const state=await web('projects/'+task.id+'/processing',{cache:'no-store'});
       if(generation!==statusGeneration)return;
+      task.dispatch=state.dispatch;
+      if(dispatchActive(state.dispatch)){
+        const q=state.dispatch;
+        const title={waiting:'后台已接收，排队中，可关闭页面',reading:'服务器正在核对台本和素材',committing:'正在保存并提交分析'}[q.state];
+        guardImport(true);
+        reportTask(title+' · '+waiting(q.created*1000),true,q.state==='committing'?'':'取消本集',()=>controlDispatch(task,q.ticket,'cancel'));
+        if(q.state==='waiting'){
+          const first=document.createElement('button');
+          first.textContent='优先处理';first.onclick=()=>controlDispatch(task,q.ticket,'first');
+          el('taskAction').before(first);first.id='dispatchFirst';
+        }
+        statusTimer=setTimeout(check,2500);return;
+      }
+      if(state.candidate){
+        const c=state.candidate,busy=['transcribing','queued'].includes(c.state);
+        guardImport(false);
+        el('open').hidden=!task.ready;
+        reportTask(busy?(c.message||'后台正在匹配')+' · 原稿可用':c.state==='ready'?'候选稿已完成，原稿尚未替换':c.message||'匹配失败，原稿已保留',true,busy?'':'核对候选稿',()=>reviewCandidate(task));
+        if(busy)statusTimer=setTimeout(check,2500);
+        return;
+      }
       const active={uploading:'正在接收素材',preparing:'正在整理素材',committing:'正在保存任务'}[state.state];
       if(active){
         if(previousPhase!==active){activeSince=Date.now();previousPhase=active}
@@ -208,7 +266,7 @@ async function showTaskProgress(task) {
       guardImport(false);
       markEpisode(task,state);
       el('open').hidden=!task.ready;
-      const previous={failed:'上次导入失败',cancelled:'上次导入中断或已取消'}[state.state];
+      const previous=state.dispatch?.state==='failed'&&!['queued','transcribing','ready'].includes(state.scr_analysis) ? state.dispatch.message : {failed:'上次导入失败',cancelled:'上次导入中断或已取消'}[state.state];
       const detail=task.ready ? taskSummary(state) : task.source_available ? '已有中央台本，尚未创建审校稿' :
         task.submitted!=null ? '已有交接记录，请恢复审校稿' : '尚未导入素材，暂无分析任务';
       reportTask(previous ? previous+' · '+detail : detail,!!previous||!task.ready||['queued','transcribing','failed'].includes(state.scr_analysis)||noMatches(state)||(state.media&&!state.segments));
@@ -276,6 +334,7 @@ function draw() {
     el('open').href = editorLink(task.job);
     el('open').textContent = task.role === 'reader' ? '查看台本' : '开始审校';
   }
+  el('viewBoard').hidden=batch||!isTask(task);
   el('mediaEntry').hidden=batch||!isTask(task)||!writable(task);
   el('mediaEntry').disabled = importRuns.get(task?.id)?.pending || false;
   el('import').hidden = !batch;
@@ -301,10 +360,18 @@ function field(label, control, className) {
 function option(label, value) {
   return new Option(label, value);
 }
+function seriesID(name) {
+  const s=(name||'').normalize('NFKC');
+  const season=s.match(/(?:^|[^a-z0-9])S(\d+)(?:[-_. ]+(?:EP?)?|EP?)(\d{1,3})(?!\d)/i);
+  const episode=+(s.match(/第\s*(\d{1,3})\s*[集话]/)?.[1]||season?.[2]||0);
+  const client=+(s.match(/(?:^|[^a-z0-9])EP?[ _.-]*0*(\d{1,3})(?!\d)/i)?.[1]||0);
+  const reel=+(s.match(/(?:^|[^a-z0-9])R(?:EEL)?[ _.-]*(\d{1,3})(?!\d)/i)?.[1]||s.match(/第\s*(\d+)\s*本/)?.[1]||0);
+  return {episode,client,reel,season:+(season?.[1]||0)};
+}
 function episodeNumber(name) {
   const stem = name.normalize('NFKC').replace(/\.[^.]+$/, '');
-  const explicit = stem.match(/(?:第\s*([0-9]{1,2})\s*[本集]|(?:EP|REEL|(?:^|[^a-z])R)[ _-]*(\d{1,2})(?!\d))/i);
-  if (explicit) return Number(explicit[1] || explicit[2]);
+  const id=seriesID(stem);
+  if(id.episode||id.client||id.reel)return id.episode||id.client;
   const tokens = Array.from(stem.matchAll(/(?:^|[\s_.（(《-])(\d{2})(?=$|[\s_.）)》-]|[^\x00-\x7F])/g));
   return tokens.length === 1 ? Number(tokens[0][1]) : 0;
 }
@@ -447,13 +514,26 @@ function renderFiles() {
     tasks.filter(writable).forEach(task => target.add(option(taskName(task), task.id)));
     if (root?.role === 'owner') target.add(option('新建任务 · ' + taskNameForFile, 'new'));
     if (episode) {
-      const matches = tasks.filter(task => writable(task) && episodeNumber(task.name) === episode);
+      const id=seriesID(file.name);
+      const matches=tasks.filter(task=>{
+        if(!writable(task))return false;
+        const other=seriesID(task.name);
+        if(id.season&&other.season&&id.season!==other.season)return false;
+        if(id.client&&other.client&&id.client!==other.client)return false;
+        if(id.episode&&other.episode)return id.episode===other.episode;
+        if(id.client&&other.client)return true;
+        return episodeNumber(task.name)===episode;
+      });
       if (matches.length === 1) target.value = matches[0].id;
       else if (!matches.length && root?.role === 'owner') target.value = 'new';
     }
+    // A reel-only file can belong to the current project. Never infer its episode from R.
+    if(!episode && seriesID(file.name).reel && root && !root.has_units && writable(root)
+        && el('files').files.length===1 && !root.ready)target.value=root.id;
     target.required = true;
     grid.append(field('导入目标', target, 'destination'));
-    const reelIndex = episode > 0 && episode <= 23 ? episode - 1 : index;
+    const reel=seriesID(file.name).reel;
+    const reelIndex = reel>0&&reel<=23 ? reel-1 : 0;
     defaults(rate, start, lookup(target.value), reelIndex);
     const rateField = field('帧率', rate);
     const startField = field('起始时间码', start);
@@ -923,6 +1003,7 @@ function setPlaybackActions(task) {
 function openSingleImport(task, previous) {
   scrSettings = null;
   el('importScript').multiple=true;
+  el('sheetField').hidden=true;
   el('reanalyzeTask').hidden=true;
   singleTask = task;
   clearSharedSelection();
@@ -1006,6 +1087,7 @@ async function openScrSettings(previous) {
     el('singleRate').value = settings.rate;
     el('singleRate').disabled = true;
     delete el('singleStart').dataset.beforeMovie;
+    el('sheetZero').value=settings.sheet_zero||'';
     el('singleStart').value = settings.origin;
     el('singleStart').disabled = processing;
     if (previous?.file && !processing) {
@@ -1087,7 +1169,9 @@ function updateScrSettings() {
     startField.value=startField.dataset.beforeMovie;
     delete startField.dataset.beforeMovie;
   }
-  const dirty=startField.value!==scrSettings.origin;
+  el('sheetField').hidden=!scrSettings.script_clock||!scrSettings.sheet_zero||replacing;
+  el('sheetZero').disabled=processing||el('sheetField').hidden;
+  const dirty=startField.value!==scrSettings.origin||(!el('sheetField').hidden&&el('sheetZero').value!==scrSettings.sheet_zero);
   const changeMode=el('importScenario').value!==scrSettings.scenario;
   el('importScenarioField').hidden=!replacing&&!scrSettings.media_name;
   el('importScenario').disabled=processing||el('importScenarioField').hidden;
@@ -1099,12 +1183,12 @@ function updateScrSettings() {
   el('timecodeHint').hidden = false;
   el('timecodeHint').textContent = replacing
     ? '更换后会按新素材重新识别和对本。系统保留旧素材和旧审校稿作为备份。'
-    : scrSettings.script_clock?'填写视频第一帧对应的原文时间码。原文不变，早于首帧的台词无对应画面。'
+    : scrSettings.script_clock?'起始时间码用于工程定位。首帧对应原文决定同步位置，原文时间码不变。'
     : '仅修改首帧时，台词在画面中的位置保持一致。';
   el('singleFeedback').textContent = '';
   el('singleSubmit').textContent = replacing ? '更换并分析' : '保存设置';
   if(files[0]){
-    el('timecodeHint').textContent='原稿和人工修改会备份。新台本将作为新工作稿，不继承旧稿校对结果。';
+    el('timecodeHint').textContent='保留原稿，按新台本核对变化。人工修改有冲突时暂停替换。';
     el('singleSubmit').textContent=(pickedMedia()||sharedAsset)?'更换台本和媒体并分析':scrSettings.media_name?'更换台本并分析':'更换台本';
   }
   el('singleSubmit').disabled = processing || (loadingChoices && !!pickedMedia()) || (!replacing && !dirty);
@@ -1129,7 +1213,7 @@ function updateScrSettings() {
     void previewBookChange(scrSettings,files[0],sequence);
   }
 }
-el('singleStart').oninput = () => {
+el('sheetZero').oninput=el('singleStart').oninput = () => {
   if (scrSettings && !el('closeTaskImport').disabled) updateScrSettings();
 };
 singleDialog.addEventListener('cancel', event => {
@@ -1153,7 +1237,7 @@ function updateEpisodes(){
   all.checked=count>0&&count===available.length;
   all.indeterminate=count>0&&count<available.length;
   el('episodeHint').textContent=episodeRows.some(row=>row.checking)?'正在核对各集素材…':
-    available.length?'请核对每集片源。提交期间请保留此页，后台接收后可关闭。':'当前没有可提交的任务，请查看各集状态。';
+    available.length?(serverQueue?'服务器接收后即可关页。已完成的集数会保留。':'请核对每集片源。提交期间请保留此页，后台接收后可关闭。'):'当前没有可提交的任务，请查看各集状态。';
   const submit=el('submitEpisodes');
   submit.disabled=!count;
   submit.textContent=count?'提交 '+count+' 集分析':'提交后台分析';
@@ -1172,6 +1256,8 @@ function eligibleEpisode(task){
   return '';
 }
 function checkEpisode(task,state){
+  if(state.candidate)return '已有候选稿';
+  if(dispatchActive(state.dispatch))return dispatchLabel[state.dispatch.state];
   if(['uploading','preparing','committing'].includes(state.state))return '正在导入素材';
   if(!task.ready&&task.source_available&&!state.ready)return '';
   if(!state.ready||state.job!==task.job)return '任务已变化，请刷新';
@@ -1197,6 +1283,7 @@ async function inspectEpisode(row){
       info.textContent=(state.scr_analysis==='failed'?'上次失败，可重试 · ':'')+
         (settings.scenario==='foreign'?'外语片译制':'中文片配音')+' · '+settings.media_name;
       tick.disabled=false;
+      if(serverQueue&&state.scr_analysis==='off')tick.checked=true;
     }else{
       const {choices}=await web(path+'/shared-media',{cache:'no-store'});
       const usable=choices.filter(choice=>choice.available);
@@ -1213,8 +1300,23 @@ async function inspectEpisode(row){
           settings?'首帧 '+(row.asset.relative?row.asset.origin:settings.origin):'将打开中央台本，沿用工程首帧'].filter(Boolean).join(' · '):'先核对本集片源，再勾选';
         updateEpisodes();
       };
-      if(usable.length===1)select.selectedIndex=1;
+      const id=seriesID(settings?.script_name||task.name);
+      const named=usable.filter(asset=>{
+        const media=seriesID(asset.name);
+        if(media.season&&id.season&&media.season!==id.season)return false;
+        if(media.episode&&id.episode&&media.episode!==id.episode)return false;
+        if(media.reel&&id.reel&&media.reel!==id.reel)return false;
+        return id.client&&media.client?id.client===media.client:!!id.episode&&id.episode===media.episode;
+      });
+      if(usable.length===1){
+        const media=seriesID(usable[0].name);
+        if((id.client&&media.client&&id.client!==media.client)||(id.episode&&media.episode&&id.episode!==media.episode)
+          ||(id.season&&media.season&&id.season!==media.season)||(id.reel&&media.reel&&id.reel!==media.reel))
+          return episodeStatus(row,'片号或分集冲突，保留原绑定，请核对');
+        select.selectedIndex=1;
+      }else if(named.length===1)select.value=named[0].id;
       select.onchange();
+      if(serverQueue&&row.asset&&named.length===1&&state.scr_analysis!=='failed')tick.checked=true;
       if(usable.length>1)box.insertBefore(select,info);
     }
   }catch(error){episodeStatus(row,'核对失败 · '+error.message)}
@@ -1253,9 +1355,9 @@ el('allEpisodes').onchange=()=>{
   for(const row of episodeRows)if(!row.tick.disabled)row.tick.checked=el('allEpisodes').checked;
   updateEpisodes();
 };
-async function submitAnalysis({id,revision,scenario}){
+async function submitAnalysis({id,revision,scenario,force=false}){
   const response=await fetch('./api/jobs/'+encodeURIComponent(id)+'/dialogue-analysis',
-    {...post({revision,scenario}),redirect:'manual'});
+    {...post({revision,scenario,...(force?{force}: {})}),redirect:'manual'});
   const status=await response.json().catch(()=>({}));
   if(!response.ok||!status.scr_analysis)throw new Error(status.detail||'未能提交分析，请刷新后重试');
   return status;
@@ -1306,9 +1408,29 @@ async function submitEpisode(row){
     if(lookup(task.id)&&!busy)draw();
   }
 }
-el('submitEpisodes').onclick=()=>{
+el('submitEpisodes').onclick=async()=>{
   const picked=episodeRows.filter(row=>row.tick.checked&&!row.tick.disabled&&!eligibleEpisode(row.task));
   if(!picked.length)return;
+  if(serverQueue){
+    const items=picked.map(({task,asset,settings})=>({project:task.id,asset:asset?.id||'',job:settings?.id,revision:settings?.revision}));
+    el('submitEpisodes').disabled=true;
+    el('episodeHint').textContent='正在提交，请稍候…';
+    try{
+      const reply=await web('episodes',post({items}));
+      const accepted=reply.items.filter(r=>r.state!=='busy');
+      if(!accepted.length)throw Error('任务已更新或正在处理，请重新核对');
+      const skipped=items.length-accepted.length;
+      for(const r of accepted)episodeStates.set(r.project,'排队中');
+      if(skipped){
+        el('episodeHint').textContent='后台已接收 '+accepted.length+' 集，另 '+skipped+' 集状态变化，请重新核对';
+        for(const row of picked)if(accepted.some(r=>r.project===row.task.id)){row.tick.disabled=true;row.tick.checked=false;row.info.textContent='后台已接收'}
+        el('submitEpisodes').disabled=true;
+        draw();return;
+      }
+      episodeDialog.close();choose(accepted[0].project,project);
+    }catch(error){el('episodeHint').textContent=error.message;el('submitEpisodes').disabled=false}
+    return;
+  }
   episodeDialog.close();
   for(const row of picked){
     const {task,asset}=row;
@@ -1339,6 +1461,9 @@ const reanalyzeConfirm=el('reanalyzeConfirm');
 el('reanalyzeTask').onclick=()=>{
   if(!scrSettings||el('reanalyzeTask').disabled||reanalyzeConfirm.open)return;
   el('reanalyzeSummary').textContent=scrSettings.task.name+' · '+el('importScenario').selectedOptions[0].textContent;
+  el('forceField').hidden=!scrSettings.can_rematch;
+  el('forceTranscribe').checked=false;
+  el('reanalyzeImpact').textContent=scrSettings.can_rematch?'默认复用已有转写重新匹配。先核对候选稿，再决定是否采用。':'使用当前素材识别原声并匹配台本。';
   reanalyzeConfirm.showModal();
 };
 el('cancelReanalysis').onclick=()=>reanalyzeConfirm.close();
@@ -1352,7 +1477,8 @@ el('confirmReanalysis').onclick=async()=>{
   button.disabled=el('closeTaskImport').disabled=el('importMaterials').disabled=el('singleStart').disabled=true;
   el('singleFeedback').textContent='正在提交分析…';
   try {
-    await submitAnalysis({id,revision,scenario});
+    const result=await submitAnalysis({id,revision,scenario,force:el('forceTranscribe').checked});
+    if(result.candidate){singleDialog.close();draw();return}
     el('singleFeedback').textContent='分析已提交，正在打开台本审校…';
     location.assign(editorLink(id));
   } catch(error){
@@ -1371,7 +1497,7 @@ async function submitTimecode() {
   const cancel = el('closeTaskImport');
   save.disabled = cancel.disabled = input.disabled = true;
   try {
-    const result = await web(path, {...post({id, revision, origin}), method:'PATCH'});
+    const result = await web(path, {...post({id, revision, origin,...(el('sheetField').hidden?{}:{sheet_zero:el('sheetZero').value})}), method:'PATCH'});
     el('scopeStatus').textContent = '起始时间码已保存 · ' + result.origin;
     singleDialog.close();
   } catch (error) {
@@ -1736,6 +1862,8 @@ async function load({keepImport = false} = {}) {
       importRuns.clear();samples.clear();episodeStates.clear();clearTimeout(statusTimer);++statusGeneration;reportTask('');
     }
     rows = state.projects;
+    serverQueue=state.server_queue===true;
+    for(const task of rows)if(dispatchActive(task.dispatch))episodeStates.set(task.id,'排队中');
     const fromLink = lookup(wantedTask());
     if (fromLink && isTask(fromLink)) {
       selected = fromLink.id;
@@ -1756,6 +1884,11 @@ async function load({keepImport = false} = {}) {
       panel.searchParams.delete('panel');
       history.replaceState(null,'',panel);
       await openScrSettings();
+    }
+    if(panel.searchParams.get('panel')==='bulletin'&&fromLink&&!el('projectBoard').open){
+      panel.searchParams.delete('panel');
+      history.replaceState(null,'',panel);
+      void showBulletin();
     }
     const legacy=wantedDelivery();
     if(legacy){
@@ -1840,3 +1973,783 @@ for(const kind of ['projects','tasks']){
   };
 }
 document.addEventListener('DOMContentLoaded', () => void load(), {once:true});
+
+// The board reads the same project heads as REC. History rows never select a version.
+const boardPanel=el('projectBoard'),boardContent=el('boardRows'),boardMessage=el('boardStatus');
+let boardRequest=0;
+function boardNode(tag,text,cls){
+  const node=document.createElement(tag);
+  node.textContent=text;
+  if(cls)node.className=cls;
+  return node;
+}
+function boardDate(t){
+  return t==null?'':new Date(t*1000).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+}
+// Show registration age, independent of file modification and subsequent notes.
+let ageTimer;
+function refreshVersionAges(){
+  clearTimeout(ageTimer);
+  if(!boardPanel.open)return;
+  const now=Date.now();
+  let delay=60000;
+  for(const time of boardContent.querySelectorAll('time.versionAge')){
+    const delta=Math.max(0,now-Date.parse(time.dateTime));
+    const minutes=Math.floor(delta/60000);
+    const value=minutes<1?'刚刚':minutes<60?minutes+' 分钟前':
+      minutes<1440?Math.floor(minutes/60)+' 小时前':Math.floor(minutes/1440)+' 天前';
+    if(time.textContent!==value)time.textContent=value;
+    delay=Math.min(delay,60000-delta%60000);
+  }
+  if(boardContent.querySelector('time.versionAge'))ageTimer=setTimeout(refreshVersionAges,delay+50);
+}
+function versionAge(stamp){
+  if(!Number.isFinite(stamp)||!Number.isFinite(new Date(stamp*1000).getTime())){
+    return boardNode('span','时间未记录','versionAge');
+  }
+  const time=boardNode('time','','versionAge');
+  time.dateTime=new Date(stamp*1000).toISOString();
+  time.title='版本登记时间 · '+boardDate(stamp);
+  return time;
+}
+const boardIcons={
+  camera:'M2 6.5H8L8.7 4H15.3L16 6.5H22V20H2Z M15.75 13a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 1 1 7.5 0',
+  edit:'M14 5l5 5 M4 20l5-1 12-12-5-5L4 14z',
+  folder:'M3 5h7l2 3h9v12H3z',
+  inbox:'M3 5h6l2 3h10v12H3z M12 10v7 M9 14l3 3 3-3',
+  outbox:'M3 5h6l2 3h10v12H3z M12 17v-7 M9 13l3-3 3 3',
+  script:'M6 3h9l4 4v14H5V3h1 M14 3v5h5 M9 12h6 M9 16h5',
+  picture:'M3 5h18v14H3z M7 5v14 M17 5v14 M3 10h4 M3 14h4 M17 10h4 M17 14h4',
+  audio:'M3 10v4 M7 6v12 M12 3v18 M17 7v10 M21 10v4',
+  qc:'M12 3l8 3v6q0 6-8 9-8-3-8-9V6z M8 12l3 3 5-6',
+  clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2',
+  more:'M9 6l6 6-6 6', refresh:'M20 11a8 8 0 1 0-2 7 M20 4v7h-7',
+  send:'M3 10l18-7-7 18-3-8z M11 13L21 3', close:'M6 6l12 12 M18 6L6 18',
+  archive:'M3 4h18v5H3z M5 9v11h14V9 M10 13h4'
+};
+function boardIcon(symbol){
+  const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),line=document.createElementNS(ns,'path');
+  for(const [k,v] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linejoin':'round','stroke-linecap':'round','aria-hidden':'true'}))icon.setAttribute(k,v);
+  line.setAttribute('d',boardIcons[symbol]);icon.append(line);return icon;
+}
+for(const [id,key] of [['boardRefresh','refresh'],['boardNotify','send'],['boardClose','close']])el(id).prepend(boardIcon(key));
+const checkedBoards=new Map();
+el('boardRefresh').onclick=()=>showBulletin();
+const channels=[
+  {key:'INPUT',label:'客户提供',tone:'rec',icon:'inbox'},
+  {key:'internal',label:'内部协作',tone:'mix',icon:'folder'},
+  {key:'OUTPUT',label:'团队输出',tone:'scr',icon:'outbox'}
+];
+function folderItems(data){
+  const groups={INPUT:[],OUTPUT:[],internal:[]};
+  for(const section of data.sections){
+    const active=section.history.find(h=>h.version===section.current);
+    if(!active?.folder)continue;
+    const [root,...sub]=active.folder.split('/');
+    const flow=root==='INPUT'||root==='OUTPUT'?root:'internal';
+    groups[flow].push({section,active,folder:sub.join(' / ')||root});
+  }
+  return groups;
+}
+// Only registered versions of the same file slot can be selected for the bulletin.
+function versionFields(data,changed){
+  const rows=el('noteFiles'),collect=[];
+  rows.replaceChildren();
+  if(!data)return ()=>[];
+  for(const {section,active} of Object.values(folderItems(data)).flat()){
+    if(!Number.isInteger(section.latest))continue;
+    const items=section.history.filter(v=>v.folder&&Number.isInteger(v.version));
+    const block=boardNode('div','','noteAsset');
+    const title=boardNode('span'),select=boardNode('select'),note=boardNode('textarea');
+    select.setAttribute('aria-label',section.label+' 公告版本');
+    select.add(new Option('跟随最新 · v'+section.latest,'auto'));
+    for(const v of items)select.add(new Option('锁定 v'+v.version+'　'+v.folder+' / '+v.name,String(v.version)));
+    select.value=section.pinned?String(section.current):'auto';
+    note.maxLength=500;note.rows=1;note.placeholder='添加备注';
+    note.setAttribute('aria-label',section.label+' 版本备注');
+    const drafts=new Map();
+    let selected=active;
+    function display(){
+      title.textContent=selected.folder+' / '+selected.name;
+      note.value=drafts.get(selected.version)??selected.note??'';
+      select.title=title.textContent;
+    }
+    display();
+    select.onchange=()=>{
+      drafts.set(selected.version,note.value);
+      selected=items.find(v=>v.version===(select.value==='auto'?section.latest:Number(select.value)));
+      display();changed();
+    };
+    note.oninput=changed;
+    collect.push(()=>{
+      const pinned=select.value!=='auto',text=note.value.trim();
+      if(pinned===!!section.pinned&&selected.version===section.current&&text===(selected.note||''))return null;
+      return {section:section.key,version:selected.version,pinned,pinRevision:section.pinRevision||0,
+        latest:section.latest,revision:selected.noteRevision||0,note:text};
+    });
+    block.append(title,select,note);rows.append(block);
+  }
+  return ()=>collect.map(read=>read()).filter(Boolean);
+}
+function noteCell(data,section,active){
+  const general=section.key==='_announcement';
+  const editable=data.canEdit!==false&&['owner','editor','manager'].includes(lookup(data.project)?.role);
+  const field=boardNode(editable?'button':'span',active.note||(editable?'添加备注':'—'),'fileNote'+(active.note?'':' blankNote'));
+  if(!editable)return field;
+  field.type='button';
+  if(general){
+    field.className='editAnnouncement';field.textContent='编辑公告';field.title='编辑公告';
+  }else{
+    field.title=active.note?'编辑版本备注':'添加版本备注';
+    field.setAttribute('aria-label',field.title+' '+active.name+' v'+active.version+(active.note?' '+active.note:''));
+    field.append(boardIcon('edit'));
+  }
+  field.onclick=event=>{
+    event.preventDefault();
+    event.stopPropagation();
+    const dialog=el('noteDialog'),input=el('noteText'),message=el('noteMessage');
+    const save=el('noteSave'),cancel=el('noteCancel'),epoch=boardRequest;
+    el('noteTitle').textContent=general?'编辑公告':'版本备注';
+    save.textContent=general?'保存公告':'保存备注';
+    input.setAttribute('aria-label',general?'项目说明':'版本备注');
+    input.placeholder=general?'填写项目成员需要了解的事项':'这版改了哪里？使用时要注意什么？';
+    el('noteFile').textContent=general?taskName(lookup(data.project)):active.folder+'/'+active.name+' · v'+active.version;
+    message.textContent=general?'保存后项目成员可见，原文件不变。':'保存在本版公告中，企微卡片预览也会显示。';
+    input.value=active.note||'';
+    const versions=versionFields(general?data:null,()=>update());
+    const update=()=>{save.disabled=input.value.trim()===(active.note||'')&&!versions().length;};
+    input.oninput=update;
+    update();
+    cancel.onclick=()=>dialog.close();
+    dialog.oncancel=e=>{if(cancel.disabled)e.preventDefault();};
+    save.onclick=async()=>{
+      if(epoch!==boardRequest||data.project!==selected)return;
+      el('noteFiles').disabled=true;
+      input.disabled=save.disabled=cancel.disabled=true;
+      message.textContent='正在保存…';
+      const body={section:section.key,version:active.version,revision:active.noteRevision||0,note:input.value.trim()};
+      try{
+        const changes=versions();
+        const batch=changes.length>0;
+        if(batch&&input.value.trim()!==(active.note||''))changes.unshift(body);
+        const updated=await web('projects/'+data.project+'/bulletin/note',post(batch?{changes}:body));
+        if(updated?.project!==data.project||!Array.isArray(updated.sections))throw Error('保存结果未确认，请刷新核对');
+        dialog.close();
+        if(epoch===boardRequest&&selected===data.project&&boardPanel.open){
+          const open=[...boardContent.querySelectorAll('details[open]')].map(node=>node.dataset.section);
+          const scroll=boardPanel.scrollTop;
+          await showBulletin(updated);
+          for(const node of boardContent.querySelectorAll('details'))node.open=open.includes(node.dataset.section);
+          boardPanel.scrollTop=scroll;
+        }
+      }catch(error){message.textContent=error.message;}
+      finally{el('noteFiles').disabled=false;input.disabled=cancel.disabled=false;update();}
+    };
+    dialog.showModal();
+    input.focus();
+  };
+  return field;
+}
+// Render only registered fields; sizing uses the same font and width as the final pass.
+// Scaled from the same AppLogo.png as the native workbench title bar.
+function workbenchLogo(){
+  const logo=new Image();
+  logo.className='imMark';
+  logo.alt='';
+  logo.src='./scr-app-logo.png';
+  return logo;
+}
+async function handoffImage(title,files,supplement=''){
+  const logo=workbenchLogo();
+  try{await logo.decode();}catch{throw Error('工作台图标加载失败，未复制快照。请刷新后重试。');}
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  const ink='#1d3531',muted='#566c68',teal='#166558',summary=files.length>1;
+  const reels=[...new Set(files.map(f=>f.reel).filter(Boolean))].sort((a,b)=>a-b);
+  if(reels.length&&!/卷|\bR\d+\b/i.test(title))title+=' · '+reels.map(n=>'R'+n).join('、');
+  function font(size,weight){ctx.font=weight+' '+size+'px system-ui,sans-serif';}
+  function lines(text,width,size,weight){
+    font(size,weight);
+    const rows=[];
+    for(const para of text.split(/\r?\n/)){
+      let line='';
+      for(const part of para){
+        if(line&&ctx.measureText(line+part).width>width){rows.push(line);line='';}
+        line+=part;
+      }
+      rows.push(line);
+    }
+    return rows;
+  }
+  function write(text,x,y,color,size,weight=400){
+    font(size,weight);ctx.fillStyle=color;ctx.fillText(text,x,y+size);
+  }
+  function box(x,y,w,h,r,color){
+    ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+  }
+  function icon(path,x,y,color,scale=1){
+    ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.strokeStyle=color;
+    ctx.lineWidth=1.9;ctx.lineJoin=ctx.lineCap='round';ctx.stroke(new Path2D(path));ctx.restore();
+  }
+  // Match the 356 pt mobile card while keeping a 960 px PNG for the clipboard.
+  const width=356,scale=960/width;
+  // Shared PNGs use the light appearance, independent of the sender's theme.
+  const style=getComputedStyle(boardPanel);
+  function divider(y,x=0){ctx.fillStyle='#e0e8e5';ctx.fillRect(x,y,width-2*x,1);}
+  function right(text,x,top,color,size,weight=400){
+    ctx.textAlign='right';write(text,x,top,color,size,weight);ctx.textAlign='left';
+  }
+  function paragraph(rows,x,top,leading,color,size,weight){
+    for(const line of rows){
+      write(line,x,top,color,size,weight);
+      top+=leading;
+    }
+    return top;
+  }
+  // Measure everything first. A long name or note must not silently disappear from the image.
+  function begin(height){
+    if(height*scale>15000)throw Error('快照过长，请减少勾选的文件，分批复制。');
+    canvas.width=960;canvas.height=Math.ceil(height*scale);ctx.scale(scale,scale);
+    ctx.fillStyle='#edf2f3';ctx.fillRect(0,0,width,height+1);
+    box(0,0,width,height,13,'white');
+    ctx.strokeStyle='#e0e8e5';ctx.lineWidth=1;ctx.stroke();
+    ctx.drawImage(logo,18,17,26,26);
+  }
+  if(summary){
+    const heading=lines(title,320,26,500);
+    const extra=supplement?lines(supplement,320,19,400):[];
+    let y=73+heading.length*35+(extra.length?extra.length*28+12:0);
+    const blocks=files.map((f,index)=>{
+      const start=y,version='v'+f.version;
+      const channel=channels.find(c=>c.key===f.flow);
+      const sameFolder=index>0&&files[index-1].folder===f.folder;
+      font(16,400);
+      const path=sameFolder?[]:lines(f.folder.split('/').join(' / '),264-ctx.measureText(channel.label).width,17,400);
+      font(18,400);
+      const names=lines(f.name,290-ctx.measureText(version).width,21,400);
+      const note=f.note?lines(f.note,300,18,400):[];
+      const bar=path.length?10+path.length*24:1;
+      y+=bar+12+names.length*29+(note.length?6+note.length*27:0)+19;
+      return {channel,start,version,path,names,note,bar};
+    });
+    begin(y+55);
+    write('TTD 配音工作台',52,19,muted,16,400);
+    write('项目公告',182,19,ink,16,400);
+    box(254,16,84,28,5,'#fbe7b7');
+    write('SCR 台本',261,19,'#74501c',15,400);
+    paragraph(heading,title.startsWith('《')?6:18,58,35,ink,26,500);
+    paragraph(extra,18,66+heading.length*35,28,ink,19,400);
+    for(const {channel,start,version,path,names,note,bar} of blocks){
+      if(path.length){
+        const color=style.getPropertyValue('--folder-'+channel.key).trim();
+        const bg=style.getPropertyValue('--folder-'+channel.key+'-fill').trim();
+        box(18,start,320,bar,7,bg);
+        icon(boardIcons[channel.icon],28,start+7,color,.84);
+        paragraph(path,56,start+5,24,color,17,400);
+        right(channel.label,328,start+6,color,16);
+      }else divider(start,18);
+      const top=start+bar+12;
+      right(version,328,top+3,'#737d86',18);
+      const bottom=paragraph(names,28,top,29,ink,21,400);
+      paragraph(note,28,bottom+6,27,'#45525d',18,400);
+    }
+    divider(y);
+    const time=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+    write('共 '+files.length+' 份文件',18,y+16,muted,15);
+    write('· '+time,117,y+16,muted,15);
+    right('查看项目公告',310,y+15,teal,16,400);
+    icon(boardIcons.more,317,y+16,teal,.92);
+  }else{
+    const f=files[0],stamp=f.stamp?boardDate(f.stamp):'';
+    const subject=f.subject?.trim();
+    const titleText=!f.submitted?'文件已登记':/^第 *[0-9]+ *场补录$/.test(subject)?subject+'已提交':'文件已提交';
+    const heading=lines(titleText,320,27,500);
+    const project=lines(title,320,20,400);
+    const note=[f.note,supplement].filter(Boolean).flatMap(text=>lines(text,320,20,400));
+    const fields=[['文件',f.name],['目录',f.folder.split('/').join(' / ')],['版本','v'+f.version]]
+      .map(([label,value])=>[label,lines(value,250,19,400)]);
+    font(16,400);
+    const author=f.author?.trim()?lines(f.author.trim(),stamp?310-ctx.measureText(stamp).width:320,16,400):[];
+    const details=78+heading.length*38+3+project.length*29+(note.length?16+note.length*30:0)+18;
+    const bottom=details+16+fields.reduce((height,[,value])=>height+value.length*28+10,0)+8;
+    begin(bottom+(author.length||stamp?28+Math.max(1,author.length)*24:0));
+    write('项目公告',53,15,ink,22,400);
+    box(254,16,84,28,5,'#fbe7b7');
+    write('SCR 台本',261,19,'#74501c',15,400);
+    divider(62,18);
+    let y=paragraph(heading,18,78,38,ink,27,500);
+    y=paragraph(project,title.startsWith('《')?9:18,y+3,29,muted,20,400);
+    paragraph(note,18,y+16,30,'#45525d',20,400);
+    divider(details,18);
+    y=details+16;
+    for(const [label,value] of fields){
+      write(label,18,y,muted,19);
+      y=paragraph(value,88,y,28,label==='版本'?'#737d86':ink,19,400)+10;
+    }
+    if(author.length||stamp){
+      divider(bottom);
+      paragraph(author,18,bottom+14,24,muted,16,400);
+      if(stamp)right(stamp,338,bottom+14,muted,16);
+    }
+  }
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('生成快照失败，请重试。')),'image/png'));
+}
+
+function snapshotButton(data,selection,feedback){
+  const button=boardNode('button','','snapshot');
+  button.type='button';
+  button.title='复制交接快照';
+  button.setAttribute('aria-label',button.title);
+  button.append(boardIcon('camera'));
+  button.append(button.title);
+  button.onclick=async e=>{
+    e.preventDefault();e.stopPropagation();
+    const id=data.project,epoch=boardRequest,task=lookup(id);
+    const valid=()=>boardPanel.open&&epoch===boardRequest&&id===selected&&button.isConnected&&!el('boardCard').hidden;
+    if(!valid()||!task||task.role==='reader'||boardContent.dataset.copying)return;
+    const {files,supplement}=selection();
+    if(!files.length)return;
+    boardContent.dataset.copying='1';
+
+    feedback.textContent='正在核对…';
+    try{
+      const image=(async()=>{
+        const current=await web('projects/'+id+'/bulletin',{cache:'no-store'});
+        if(!valid())throw Error('操作已取消');
+        if(current.project!==id||JSON.stringify(data.sections)!==JSON.stringify(current.sections)){
+          await showBulletin();
+          boardMessage.textContent='公告有更新，请核对后再复制';
+          throw Error('公告有更新');
+        }
+        const result=await handoffImage(taskName(task),files,supplement);
+        if(!valid())throw Error('操作已取消');
+        return result;
+      })();
+      // Initiate clipboard access within the click gesture, including on Safari.
+      try{
+        await navigator.clipboard.write([new ClipboardItem({'image/png':image})]);
+        if(valid())feedback.textContent='快照已复制，可粘贴到企微。';
+      }catch{
+        const blob=await image;
+        if(!valid())return;
+        const dialog=document.createElement('dialog'),photo=new Image(),close=boardNode('button','关闭');
+        dialog.className='snapshotPreview';photo.src=URL.createObjectURL(blob);photo.alt=button.title;
+        close.onclick=()=>dialog.close();
+        dialog.onclose=()=>{URL.revokeObjectURL(photo.src);dialog.remove();};
+        dialog.append(boardNode('p','浏览器未能自动复制，请右键或长按图片复制。'),photo,close);
+        boardPanel.append(dialog);dialog.showModal();
+        feedback.textContent='请手动复制快照。';
+      }
+    }catch(error){if(valid())feedback.textContent=error.message;}
+    finally{delete boardContent.dataset.copying;}
+  };
+  return button;
+}
+
+let folderMode=true;
+// Measure the actual label centres. Notes, history and wrapped names can all change row height.
+const folderLayout=new ResizeObserver(entries=>{
+  const groups=new Set(entries.map(e=>e.target.closest('.flow')));
+  for(const group of groups){
+    if(!group?.isConnected)continue;
+    const svg=group.querySelector('.folderTree'),rect=group.getBoundingClientRect();
+    const icon=group.querySelector('.flowTitle svg').getBoundingClientRect();
+    const x=icon.x+icon.width/2-rect.x;
+    const labels=Array.from(group.querySelectorAll('summary .item'),el=>el.getBoundingClientRect());
+    const mid=box=>box.y+box.height/2-rect.y;
+    const trunk=document.createElementNS(svg.namespaceURI,'path');
+    let path='M'+x+' '+(icon.bottom-rect.y-2)+' V'+mid(labels.at(-1));
+    const dots=labels.map(box=>{
+      const dot=document.createElementNS(svg.namespaceURI,'circle'),end=box.x-rect.x-9;
+      path+=' M'+x+' '+mid(box)+' H'+end;
+      dot.setAttribute('cx',end);dot.setAttribute('cy',mid(box));dot.setAttribute('r',3);
+      return dot;
+    });
+    trunk.setAttribute('d',path);
+    svg.replaceChildren(trunk,...dots);
+  }
+});
+function renderBoard(data){
+  folderLayout.disconnect();
+  boardContent.replaceChildren();
+  const switcher=boardNode('div','','modes');
+  for(const [title,mode] of [['文件夹',true],['按类型',false]]){
+    const button=boardNode('button',title);
+    button.setAttribute('aria-pressed',String(mode===folderMode));
+    button.onclick=()=>{folderMode=mode;renderBoard(data);boardPanel.scrollTop=0;};
+    switcher.append(button);
+  }
+  const groups=folderItems(data);
+  const count=Object.values(groups).reduce((n,rows)=>n+rows.length,0);
+  const bar=boardNode('div','','modeBar');
+  bar.append(switcher);
+  if(data.canEdit===true&&['owner','editor','manager'].includes(lookup(data.project)?.role)){
+    bar.append(noteCell(data,{key:'_announcement'},{...data.announcement,version:0}));
+  }
+  if(folderMode)bar.append(boardNode('span','已登记 '+count+' 项 · 文件只读'));
+  boardContent.append(bar);
+  if(data.announcement?.note)boardContent.append(boardNode('p',data.announcement.note,'announcementText'));
+  if(!folderMode){drawVersions(data);return;}
+  if(!count){
+    boardContent.append(boardNode('p','暂无带文件夹信息的素材，已有记录可在「按类型」查看。','emptyFolders'));
+    return;
+  }
+  for(const channel of channels){
+    const rows=groups[channel.key];
+    if(!rows.length)continue;
+    const group=boardNode('section','','flow');
+    const title=boardNode('h3','','flowTitle '+channel.tone);
+    title.append(boardIcon(channel.icon));
+    if(channel.key!=='internal')title.append(boardNode('b',channel.key));
+    title.append(boardNode('span',channel.label),boardNode('small',rows.length+' 项'));
+    group.append(title);
+    const head=boardNode('div','','head');
+    for(const text of ['文件夹',rows.some(r=>r.section.pinned)?'公告版本':'当前登记版本','版本备注','登记时间','版本记录'])head.append(boardNode('span',text));
+    group.append(head);
+    for(const {section,active,folder} of rows){
+      const details=document.createElement('details'),summary=document.createElement('summary');
+      const item=boardNode('span','','item');
+      item.textContent=folder;
+      const version=boardNode('span','','latest');
+      version.append(boardNode('b',(section.pinned?'锁定 ':'')+'v'+active.version),boardNode('span',active.name));
+      details.dataset.section=section.key;
+      const note=noteCell(data,section,active);
+      const records=boardNode('span',section.history.length+' 条','history');
+      records.append(boardIcon('more'));
+      summary.append(item,version,note,versionAge(active.stamp),records);
+      const trail=boardNode('div','','trail');
+      for(const entry of section.history){
+        const row=boardNode('div','','past '+(entry===active?'used':''));
+        row.append(boardNode('strong',entry===active?(section.pinned?'公告锁定':'当前登记'):'v'+entry.version+'　'+(entry.version===section.latest?'最新登记 · ':'')+entry.name),
+          boardNode('small',[entry.folder,entry.author,boardDate(entry.stamp),
+            entry===active&&entry.note&&entry.noteAuthor&&entry.noteAuthor+' 备注',
+            entry===active&&entry.note&&boardDate(entry.noteStamp)].filter(Boolean).join(' · ')));
+        if(entry.note&&entry!==active){
+          row.append(boardNode('div',entry.note,'pastNote'),boardNode('small',
+            [entry.noteAuthor&&entry.noteAuthor+' 备注',boardDate(entry.noteStamp)].filter(Boolean).join(' · ')));
+        }
+        trail.append(row);
+      }
+      details.append(summary,trail);group.append(details);
+    }
+    const tree=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    tree.setAttribute('class','folderTree');
+    tree.setAttribute('aria-hidden','true');
+    tree.style.fill='var(--folder-'+channel.key+')';
+    group.append(tree);
+    boardContent.append(group);
+    for(const item of group.querySelectorAll('.flowTitle,.head,details,summary,.item'))folderLayout.observe(item);
+  }
+  refreshVersionAges();
+  if(data.sections.some(s=>s.history.length&&!s.history.some(h=>h.version===s.current&&h.folder))){
+    boardContent.append(boardNode('p','台本采纳、质检及未关联目录的记录见「按类型」。','flowNote'));
+  }
+}
+function folderMessage(data,name,url){
+  const groups=folderItems(data),fields=[],files=[];
+  for(const {key,label,tone} of channels){
+    for(const {section,active} of groups[key]){
+      // Compare within one binding, even if other bindings used intervening revision numbers.
+      const prior=section.history.find(h=>h.version<active.version);
+      const old=prior&&prior.name!=='已移除'?prior:null;
+      const sameContent=old?.fingerprint&&old.fingerprint===active.fingerprint;
+      const sameLocation=old&&old.name===active.name&&old.folder===active.folder;
+      const current='v'+active.version+'  '+active.name;
+      // History stays in the project board. Only the active file and its own note are shared.
+      const status=!old?'首次登记':sameContent?(sameLocation?'文件未变':'路径变更'):
+        !old.folder||sameLocation&&(!old.fingerprint||!active.fingerprint)?'请核对':'';
+      const note=active.note?.trim()||'';
+      const info=[active.folder,'当前 '+current,note&&'备注 '+note,status].filter(Boolean);
+      fields.push({keyname:label,value:info.join('\n')});
+      files.push({heading:label,tone,folder:active.folder,current,note,status,
+        submitted:section.submitted!=null&&section.submitted===active.version,
+        subject:active.title??section.label?.split(' · ').at(-1),flow:key,
+        reel:Number(section.label?.match(/^R([1-9]\d*)\b/)?.[1]),
+        name:active.name,version:active.version,author:active.author,stamp:active.stamp});
+    }
+  }
+  if(!fields.length)return bulletinMessage(data,name,url);
+  const action='请按当前版本核对文件。';
+  const template={card_type:'text_notice',source:{desc:'TTD 配音工作台'},main_title:{title:'项目公告 · '+name,desc:'文件版本核对 · '+files.length+' 项'},
+    sub_title_text:action,horizontal_content_list:fields,card_action:{type:1,url:url.href}};
+  return {data,template,projectName:name,text:['项目公告',name,...fields.map(f=>f.keyname+'\n'+f.value),action,url.href].join('\n'),files};
+}
+function drawFileComparison(files){
+  const list=boardNode('div','','imFiles');
+  for(const file of files){
+    const item=boardNode('div','','imFile '+file.tone);
+    const heading=boardNode('label','','imFolder');
+    heading.append(boardIcon('folder'),boardNode('b',file.folder),boardNode('small',file.heading));
+    item.append(heading);
+    const line=boardNode('div','','imCurrent');
+    line.append(boardNode('span','当前'),boardNode('span',file.current));
+    item.append(line);
+    const toggle=boardNode('input','','shareToggle');
+    toggle.type='checkbox';toggle.checked=true;toggle.setAttribute('aria-label',file.name);
+    heading.prepend(toggle);
+    const note=boardNode('div','',file.note?'imFileNote':'imBlank');
+    const field=boardNode('span',file.note,'shareNote');
+    field.contentEditable='plaintext-only';
+    field.setAttribute('role','textbox');
+    field.setAttribute('aria-label',file.name+' 本次备注');
+    note.append(boardNode('b','备注'),field);
+    item.append(note);
+    if(file.status)item.append(boardNode('span',file.status,'imStatus'));
+    list.append(item);
+  }
+  return list;
+}
+function drawVersions(data){
+  const script=data.sections.find(item=>item.key==='script');
+  const pending=script?.submitted!=null&&script.submitted!==script.current;
+  const stale=data.sections.some(item=>item.stale);
+  if(pending||stale){
+    const note=boardNode('div','','callout');
+    note.append(boardIcon('clock'),boardNode('strong',pending?'台本 v'+script.submitted+' 待采纳':'QC 待复核'),
+      boardNode('span',pending?'请录音师在 REC 核对改动'+(script.current!=null?'，当前仍使用 v'+script.current:''):'项目已有更新，请质检人员复核。'));
+    boardContent.append(note);
+  }
+  const header=boardNode('div','','head');
+  for(const title of ['分项','当前使用','协作岗位','版本记录'])header.append(boardNode('span',title));
+  boardContent.append(header);
+  for(const section of data.sections){
+    const {key,label,history}=section;
+    const current=history.find(item=>item.version===section.current);
+    const kind=key==='script'?'script':key==='qc'?'qc':key==='edition'?'archive':/音轨/.test(label)?'audio':'picture';
+    const tone={script:'scr',audio:'mix',picture:'rec',archive:'neutral',qc:'qc'}[kind];
+    const details=document.createElement('details'),summary=document.createElement('summary');
+    const badge=boardNode('span','','badge '+tone),title=boardNode('span','','item');
+    badge.append(boardIcon(kind));title.append(badge,boardNode('span',label));
+    const active=boardNode('span','','latest');
+    if(current){
+      active.append(boardNode('b',(section.pinned?'锁定 ':'')+'v'+current.version),boardNode('span',current.name));
+    }else active.append(boardNode('span','暂无采用版'));
+    if(key==='script'&&pending)active.append(boardNode('span','待采纳 v'+section.submitted,'chip qc'));
+    if(section.stale)active.append(boardNode('span','待复核','chip qc'));
+    const roles=boardNode('span','','latest');
+    const desks=key==='script'?['SCR','REC']:key==='qc'?['QC']:current?.roles||[];
+    for(const role of desks)roles.append(boardNode('span',role,'chip '+role.toLowerCase()));
+    if(!desks.length)roles.textContent=key==='edition'?'负责人':'—';
+    const count=boardNode('span',history.length+' 条','history');count.append(boardIcon('more'));
+    summary.append(title,active,roles,count);
+    const trail=boardNode('div','','trail');
+    for(const item of history){
+      const inUse=item.version===section.current;
+      const row=boardNode('div','','past '+(inUse?'used':item.name==='待采纳'?'pending':''));
+      const meta=[item.author,boardDate(item.stamp),item.origin,item.fingerprint,
+        item.adopter&&item.adopter+' 采纳',boardDate(item.adopted_at)];
+      row.append(boardNode('strong','v'+item.version+'　'+(inUse?(section.pinned?'公告锁定':'当前使用'):(item.version===section.latest?'最新登记 · ':'')+item.name)),
+        boardNode('small',meta.filter(Boolean).join(' · ')));
+      trail.append(row);
+    }
+    if(!history.length)trail.append(boardNode('p','暂无版本记录'));
+    details.append(summary,trail);boardContent.append(details);
+  }
+}
+// Render a read-only IM preview from the same version snapshot. No recipients, NAS paths or script text.
+function bulletinMessage(data,name,url){
+  const script=data.sections.find(s=>s.key==='script');
+  const review=data.sections.find(s=>s.key==='qc');
+  const pending=script?.submitted!=null&&script.submitted!==script.current;
+  const current=script?.current;
+  const source=script?.history.find(row=>row.version===script.submitted);
+  const headline=pending?'台本更新':review?.stale?'质检待复核':'项目版本公告';
+  const action=pending?'请录音师在 REC 核对改动后采纳。':review?.stale?'请质检人员核对最新台本和素材。':'请按项目公告中的当前版本协作。';
+  const fields=[];
+  if(current!=null)fields.push(['当前台本','v'+current]);
+  if(pending)fields.push(['待采纳','v'+script.submitted]);
+  if(!pending&&data.media)fields.push(['项目素材','v'+data.media]);
+  if(review?.stale)fields.push(['QC','待复核']);
+  const text=['项目公告',name,headline,...fields.map(([label,value])=>label+' '+value),action,url.href].join('\n');
+  const template={card_type:'text_notice',source:{desc:'TTD 配音工作台'},main_title:{title:'项目公告 · '+name,desc:headline},
+    sub_title_text:action,horizontal_content_list:fields.map(([keyname,value])=>({keyname,value})),
+    card_action:{type:1,url:url.href}};
+  return {template,text,projectName:name,source:pending?source:null,pending};
+}
+function drawNotification(card,message,validate,desk=null){
+  const {template,source,pending}=message;
+  const box=boardNode('div','','imBox'),body=boardNode('div','','imBody');
+  const brand=boardNode('div','','imBrand'),mark=workbenchLogo();
+  brand.append(mark,template.source.desc);
+  if(source?.stamp)brand.append(boardNode('time',boardDate(source.stamp).slice(5)));
+  const meta=boardNode('div',template.main_title.desc,'imMeta');
+  if(source?.author)meta.append('· '+source.author+'提交');
+  body.append(brand,boardNode('div','项目公告','imHeadline'),boardNode('div',message.projectName,'imName'),meta);
+  if(message.files){
+    body.append(drawFileComparison(message.files));
+  }else{
+    const compare=boardNode('div','','imCompare');
+    for(const row of template.horizontal_content_list){
+      const field=boardNode('div','',row.keyname==='当前台本'?'scr':row.keyname==='项目素材'?'rec':'qc');
+      field.append(boardNode('small',row.keyname),boardNode('strong',row.value));
+      compare.append(field);
+    }
+    if(pending&&compare.childElementCount===2)compare.append(boardIcon('more'));
+    if(compare.childElementCount)body.append(compare);
+  }
+  const target=boardNode('div','','imTarget');
+  if(pending)target.append(boardNode('span','REC','chip rec'));
+  target.append(template.sub_title_text);body.append(target);
+  const link=boardNode('a','查看项目公告','imAction');link.href=template.card_action.url;link.append(boardIcon('more'));
+  box.append(body,link);
+  const notice=boardNode('small','复制后，在企微中选择联系人或群聊。','imNotice');
+  notice.setAttribute('role','status');
+  const copy=boardNode('button','复制到剪贴板','imCopy');
+  let getText=()=>message.text,hasSelection=()=>true;
+  copy.type='button';
+  copy.onclick=async()=>{
+    copy.disabled=true;
+    try{
+      if(!await validate()||card.hidden||!copy.isConnected)return;
+      try{
+        await navigator.clipboard.writeText(getText());
+        notice.textContent='已复制，请在企微粘贴发送。';
+      }catch{
+        notice.style.whiteSpace='pre-wrap';
+        notice.textContent='无法自动复制，请手动复制下方内容。\n'+getText();
+      }
+    }catch(e){notice.textContent=e.message}
+    finally{copy.disabled=!hasSelection()}
+  };
+  card.replaceChildren(box,notice,copy);
+  if(message.files){
+    const controls=boardNode('div','','shareControls');
+    const all=boardNode('button','全选'),none=boardNode('button','清空');
+    controls.append(all,none);
+    meta.after(controls);
+    const extra=boardNode('textarea','','shareExtra');
+    extra.rows=2;extra.placeholder='补充说明（选填）';
+    extra.setAttribute('aria-label','补充说明');
+    const attach=boardNode('input','','shareToggleDesk');
+    attach.type='checkbox';
+    if(desk){
+      const include=boardNode('label','','shareInclude');
+      include.append(attach,'附上本次版本通知');
+      target.before(include);
+      for(const toggle of body.querySelectorAll('.shareToggle'))toggle.checked=false;
+    }
+    target.before(extra);
+    const items=Array.from(body.querySelectorAll('.imFile'),(row,i)=>({
+      row,file:message.files[i],toggle:row.querySelector('.shareToggle'),field:row.querySelector('.shareNote')
+    }));
+    const selection=()=>({
+      files:items.filter(item=>item.toggle.checked).map(({file,field})=>({...file,note:field.innerText.trim()})),
+      supplement:[desk&&attach.checked?desk.text.split('\n').slice(2,-1).join('\n'):'',extra.value.trim()].filter(Boolean).join('\n')
+    });
+    getText=()=>{
+      const {files,supplement}=selection();
+      const entries=files.map(f=>[f.heading,f.folder,'当前 '+f.current,f.note&&'备注 '+f.note,f.status].filter(Boolean).join('\n'));
+      return ['项目公告',message.projectName,...entries,supplement,template.sub_title_text,link.href].filter(Boolean).join('\n');
+    };
+    hasSelection=()=>items.some(item=>item.toggle.checked);
+    const snapshot=snapshotButton(message.data,selection,notice);
+    const actions=boardNode('div','','shareActions');
+    copy.textContent='复制文字';actions.append(copy,snapshot);card.append(actions);
+    function update(){
+      const count=items.filter(item=>item.toggle.checked).length;
+      meta.textContent='已选 '+count+' / '+items.length+' 份文件';
+      copy.disabled=snapshot.disabled=!count;
+      notice.textContent=count?'只修改本次通知，不改项目备注。':'请至少选择一份文件。';
+      for(const {row,toggle,field} of items){
+        row.classList.toggle('unshared',!toggle.checked);
+        field.contentEditable=toggle.checked?'plaintext-only':'false';
+      }
+    }
+    for(const [button,checked] of [[all,true],[none,false]]){
+      button.type='button';button.onclick=()=>{for(const {toggle} of items)toggle.checked=checked;update();};
+    }
+    body.oninput=event=>{
+      if(event.target.classList.contains('shareToggle'))update();
+      else if(hasSelection())notice.textContent='只修改本次通知，不改项目备注。';
+    };
+    update();
+  }
+  card.hidden=false;
+}
+function togglePreview(enabled){
+  el('boardCard').hidden=!enabled;
+  el('boardTitle').textContent=enabled?'通知协作':'项目公告';
+  el('boardStatus').hidden=enabled;
+  el('boardNotify').replaceChildren(boardIcon(enabled?'more':'send'),enabled?'返回公告':'通知协作者');
+  boardPanel.scrollTop=0;
+}
+
+async function showBulletin(snapshot=null){
+  const id=selected,task=lookup(id),epoch=++boardRequest;
+  if(!task)return;
+  const valid=()=>boardPanel.open&&epoch===boardRequest&&id===selected;
+  const check=el('boardCheck'),note=el('checkNote'),context=el('workspace').dataset.account+'|'+id;
+  check.disabled=true;note.textContent='';
+  boardContent.replaceChildren();
+  togglePreview(false);el('boardNotify').hidden=true;
+  boardMessage.textContent='正在读取…';
+  if(!boardPanel.open)boardPanel.showModal();
+  const api='projects/'+id+'/';
+  try{
+    const data=snapshot??await web(api+'bulletin',{cache:'no-store'});
+    if(!valid())return;
+    boardMessage.textContent=taskName(task);
+
+    if(data.project!==id)throw Error('项目已切换，请重新打开公告');
+    renderBoard(data);
+    const signatureFor=value=>JSON.stringify([value.sections,value.announcement]);
+    const signature=signatureFor(data);
+    function showCheck(){
+      const done=checkedBoards.get(context)===signature;
+      check.disabled=done;check.textContent=done?'已核对':'我已核对';
+      note.textContent=done?'仅本窗口已核对，项目版本保持不变。':'核对仅在当前窗口有效，不会切换版本。';
+    }
+    showCheck();
+    check.onclick=async()=>{
+      check.disabled=true;
+      try{
+        const latest=await web(api+'bulletin',{cache:'no-store'});
+        if(!valid())return;
+        if(latest.project!==id||signature!==signatureFor(latest)){
+          await showBulletin();boardMessage.textContent='版本有变化，请核对最新公告';return;
+        }
+        checkedBoards.set(context,signature);showCheck();
+      }catch(e){if(valid()){note.textContent=e.message;check.disabled=false;}}
+    };
+    const notify=el('boardNotify');
+    notify.hidden=task.role==='reader';
+    notify.onclick=async()=>{
+      const card=el('boardCard');
+      if(!card.hidden){togglePreview(false);return;}
+      notify.disabled=true;
+      try{
+        const current=await web(api+'bulletin',{cache:'no-store'});
+        if(!valid())return;
+        if(current.project!==id||signature!==signatureFor(current)){await showBulletin();boardMessage.textContent='公告已更新，请重新核对后再通知';return;}
+        const url=new URL('./',location.href);
+        url.searchParams.set('task',id);url.searchParams.set('panel','bulletin');
+        const validate=async()=>{
+          const latest=await web(api+'bulletin',{cache:'no-store'});
+          if(!valid()||card.hidden)return false;
+          if(latest.project===id&&signature===signatureFor(latest))return true;
+          await showBulletin();
+          boardMessage.textContent='公告已更新，请重新核对后再复制';
+          return false;
+        };
+        const name=taskName(task),files=folderMessage(data,name,url);
+        const desk=folderMode?null:bulletinMessage(data,name,url);
+        function renderNotice(choosing){
+          drawNotification(card,choosing?files:desk,validate,choosing?desk:null);
+          if(desk&&files.files){
+            const label=choosing?'返回版本通知':'项目公告 · 选择文件';
+            const switcher=boardNode('button',label,'shareBoard');
+            switcher.type='button';
+            switcher.onclick=()=>{renderNotice(!choosing);boardPanel.scrollTop=0;};
+            if(choosing)card.prepend(switcher);
+            else card.querySelector('.imTarget').after(switcher);
+          }
+        }
+        renderNotice(folderMode);
+        togglePreview(true);
+      }catch(e){if(valid())boardMessage.textContent=e.message;}
+      finally{notify.disabled=false;}
+    };
+  }catch(e){if(valid())boardMessage.textContent=e.message;}
+}
+el('viewBoard').onclick=()=>showBulletin();
+el('boardClose').onclick=()=>boardPanel.close();
+boardPanel.addEventListener('close',()=>{folderLayout.disconnect();clearTimeout(ageTimer);boardRequest++;folderMode=true;boardContent.replaceChildren();el('boardCard').replaceChildren();});

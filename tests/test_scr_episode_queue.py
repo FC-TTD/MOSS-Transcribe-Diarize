@@ -122,3 +122,63 @@ def test_episode_queue(tmp_path):
         status('已排队')
         assert not errors
         browser.close()
+
+
+def test_dispatched_progress_and_review(tmp_path):
+    play=pytest.importorskip('playwright.sync_api').sync_playwright
+    root=dict(id='00000000-0000-0000-0000-000000000000',name='海岛来信',role='owner',has_units=True)
+    tasks=[dict(id=root['id'][:-1]+str(i),name=f'海岛来信 · 第 {i} 集',unit_kind='episode',
+                parent_id=root['id'],role='editor',ready=True,job=str(i)*32) for i in range(1,4)]
+    sent=[]
+    reviewed=[]
+    state=dict(ready=True,revision=2,media=True,cues=20,segments=0,scr_analysis='off')
+    def serve(route):
+        req=route.request
+        path=urlparse(req.url).path
+        name=path.split('/')[-1]
+        if not name:return route.fulfill(path=TRIAL/'scr-workspace.html')
+        if name.endswith(('.css','.js')):
+            return route.fulfill(path=TRIAL/name if (TRIAL/name).exists() else SITE/name)
+        if name=='projects':return route.fulfill(json=dict(projects=[root,*tasks],name='测试',account='demo',server_queue=True))
+        key=path.split('/')[-2]
+        if name=='episodes':
+            sent.extend(req.post_data_json['items'])
+            state.update(dispatch=dict(ticket='xx',state='waiting',created=1))
+            return route.fulfill(json=dict(items=[dict(project=r['project'],state='waiting') for r in sent]))
+        if name=='processing':return route.fulfill(json=dict(state,job=key[-1]*32))
+        if name=='timecode':return route.fulfill(json=dict(id=key[-1]*32,revision=2,scenario='foreign',rate='25',origin='00:00:00:00',media_name='样片.mov'))
+        if name=='candidate':
+            if req.method=='POST':
+                reviewed.append(req.post_data_json)
+                state.pop('candidate')
+                return route.fulfill(json=dict(action='adopt'))
+            return route.fulfill(json=dict(state='ready',token='tok',editable=True,reason='原声重新匹配',changes=[dict(line=6,old='旧时间',new='新时间')]))
+        return route.fulfill(json=dict(items=[],scope={},notes={},rows=[],versions=[]))
+    with play() as p:
+        browser=p.chromium.launch(channel='chrome',headless=True)
+        page=browser.new_page(viewport=dict(width=1280,height=800))
+        page.set_default_timeout(4000)
+        page.route('**/*',serve)
+        page.goto('https://fixture.test/?task='+tasks[0]['id'])
+        page.locator('#episodes').click()
+        page.locator('#allEpisodes:enabled').wait_for()
+        assert page.locator('#episodeList input:checked').count()==3
+        page.screenshot(path=tmp_path/'queue.png')
+        page.locator('#submitEpisodes').click()
+        page.get_by_text('后台已接收，排队中',exact=False).first.wait_for()
+        assert len(sent)==3
+        page.reload()
+        page.locator('#dispatchFirst').wait_for()
+        state.pop('dispatch')
+        state.update(candidate=dict(state='ready'))
+        page.reload()
+        page.locator('#taskAction').click()
+        page.get_by_text('旧时间',exact=False).first.wait_for()
+        page.set_viewport_size(dict(width=390,height=760))
+        assert page.locator('#candidateReview').evaluate('e=>e.scrollWidth<=e.clientWidth')
+        page.screenshot(path=tmp_path/'review.png')
+        assert not reviewed
+        page.locator('#adoptCandidate').click()
+        page.locator('#candidateReview').wait_for(state='hidden')
+        assert reviewed==[dict(action='adopt',token='tok')]
+        browser.close()

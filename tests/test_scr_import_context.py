@@ -609,7 +609,7 @@ def test_trial_pool_pair_atomic(tmp_path,monkeypatch):
     monkeypatch.setattr(service,'STATE',tmp_path)
     monkeypatch.setattr(service,'ROOT',tmp_path/'root')
     (service.ROOT/JOB).mkdir(parents=True)
-    initial.update(id=JOB,title='项目名',revision=7,source_format='project')
+    initial.update(id=JOB,title='项目名',revision=7,source_format='project',scr_project_source_revision=3)
     (tmp_path/JOB).write_text(json.dumps(initial))
     media=tmp_path/'audio.wav'
     with wave.open(str(media),'wb') as out:
@@ -626,6 +626,11 @@ def test_trial_pool_pair_atomic(tmp_path,monkeypatch):
         return service.scr_project_import(TASK,request,script,'25','','','auto','original',None,False,'',JOB,7,'8:one:audio',None)
     view=service.read_scr_timecode(TASK,request)
     assert not view['script_name'] and view['script_source']=='项目台本'
+    scope.update(board_versions=True,source_file=dict(name='第1集_1215.docx',revision=5,changed=2))
+    view=service.read_scr_timecode(TASK,request)
+    assert view['script_name']=='第1集_1215.docx' and view['script_revision']==3 and view['board_versions']
+    scope['source_file']['changed']=4
+    assert not service.read_scr_timecode(TASK,request)['script_name']
     assert not service.read_shared_scr_media(TASK,request)['choices'][0]['available']
     token=service.scr_features.trial.set(True)
     try:

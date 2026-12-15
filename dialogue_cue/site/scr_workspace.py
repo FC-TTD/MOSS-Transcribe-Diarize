@@ -144,6 +144,8 @@ async def authorize_scope(request, call_next):
                                     'GET' if request.method in ('GET','HEAD') else 'POST',{} if request.method not in ('GET','HEAD') else None)
             request.state.scr_role = scope['role']
             request.state.scr_delivery = {field: scope.get(field) for field in ('project','submitted','adopted')}
+            if scope.get('adoption'):
+                request.state.scr_delivery['adoption'] = scope['adoption']
         except HTTPException as err:
             return JSONResponse({'detail':err.detail},status_code=err.status_code)
     return await call_next(request)
