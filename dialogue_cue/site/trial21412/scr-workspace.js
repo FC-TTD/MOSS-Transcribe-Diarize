@@ -302,7 +302,7 @@ function matchMedia(choices,file) {
 function confirmUpload(files) {
   if(!files.length)return true;
   const names=files.map(file=>file.name).join('、');
-  return confirm('以下音视频将从本机整份上传，是否继续？\n'+names);
+  return confirm('未使用 NAS 直读。继续会经浏览器整份上传，是否继续？\n'+names);
 }
 function waitingForImport(item) {
   return !item.valid || (item.matching && (item.mediaFirst || item.media.files.length > 0));
@@ -917,6 +917,7 @@ async function openScrSettings(previous) {
     for (const id of ['singleModeField','singleModeHint','singleAnalysisField','singleOverrideField','singleRetry']) el(id).hidden = true;
     el('singleRate').value = settings.rate;
     el('singleRate').disabled = true;
+    delete el('singleStart').dataset.beforeMovie;
     el('singleStart').value = settings.origin;
     el('singleStart').disabled = processing;
     if (previous?.file && !processing) {
@@ -988,12 +989,22 @@ function updateScrSettings() {
     el(id + 'Name').title = name;
   }
   const replacing = files.some(Boolean) || !!sharedAsset;
-  const dirty=el('singleStart').value!==scrSettings.origin;
   const processing=['queued','transcribing'].includes(scrSettings.analysis);
+  const native = sharedAsset?.relative;
+  const startField=el('singleStart');
+  if(native){
+    if(!startField.hasAttribute('data-before-movie'))startField.dataset.beforeMovie=startField.value;
+    startField.value=sharedAsset.origin;
+  }else if(startField.hasAttribute('data-before-movie')){
+    startField.value=startField.dataset.beforeMovie;
+    delete startField.dataset.beforeMovie;
+  }
+  const dirty=startField.value!==scrSettings.origin;
+  el('singleRate').value=native ? sharedAsset.rate : scrSettings.rate;
   const retry=el('reanalyzeTask');
   retry.disabled=processing || replacing || dirty || !scrSettings.media_name;
   retry.title=processing?'正在分析':!scrSettings.media_name?'请先添加视频或音频':dirty||replacing?'请先保存修改':'使用当前台本和原声，保留人工修改';
-  el('singleStart').disabled=processing || !!files[0];
+  el('singleStart').disabled=processing || !!files[0] || !!native;
   el('timecodeHint').hidden = false;
   el('timecodeHint').textContent = replacing
     ? '更换后会按新素材重新识别和对本。系统保留旧素材和旧审校稿作为备份。'
@@ -1005,6 +1016,13 @@ function updateScrSettings() {
     el('singleSubmit').textContent=(pickedMedia()||sharedAsset)?'更换台本和媒体并分析':scrSettings.media_name?'更换台本并分析':'更换台本';
   }
   el('singleSubmit').disabled = processing || (loadingChoices && !!pickedMedia()) || (!replacing && !dirty);
+  if(native){
+    el('timecodeHint').textContent='按片源 '+sharedAsset.clockLabel+' 审校，台本时间从首帧起算。'+(sharedAsset.example||'')+'录音工程帧率需另行核对。';
+    if(books){
+      el('singleSubmit').disabled=true;
+      el('singleFeedback').textContent='此视频对应当前台本，请勿同时更换台本。';
+    }
+  }
   if((books>1 || (books && scrSettings.book_count)) && (pickedMedia()||sharedAsset)){
     showBookMedia(false);
     el('singleSubmit').disabled=true;

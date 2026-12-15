@@ -12,7 +12,47 @@ VIDEO = {'.mp4','.m4v','.mov','.webm','.mkv','.avi'}
 AUDIO = {'.wav','.mp3','.m4a','.flac','.aac','.ogg'}
 
 
+# A single operator-approved, read-only mount. Never accept a path from a browser.
+TRIAL_MOVIE = Path('/shared/approved/video.mov')
+
+
+def trial_movie():
+    raw = os.environ.get('SCR_TRIAL_MOVIE')
+    if not raw:
+        return None
+    data = json.loads(raw)
+    digest = data['sha256']
+    if not re.fullmatch('[0-9a-f]{64}', digest) or Path(data['name']).name != data['name']:
+        return None
+    return dict(data, id='movie:'+digest, reference='@movie/'+digest, kind='video',
+                field='video', reel=1, relative=True)
+
+
+def approved_movie(project, scope):
+    asset = trial_movie()
+    if (not asset or scope.get('role') not in ('owner','editor') or scope.get('has_units')
+            or project != asset['project'] or scope.get('job') != asset['job']):
+        return None
+    path = resolve(asset['reference'])
+    if path:
+        stat = path.stat()
+        asset.update(size=stat.st_size, modified_ms=stat.st_mtime_ns//1_000_000)
+    asset['available'] = path is not None
+    return asset
+
+
 def resolve(reference, *, stored=False):
+    if reference.startswith('@movie/'):
+        asset = trial_movie() if stored or scr_features.trial.get() else None
+        if asset and reference == asset['reference']:
+            try:
+                stat = TRIAL_MOVIE.stat()
+                if (TRIAL_MOVIE.is_file() and stat.st_size == asset['size']
+                        and stat.st_mtime_ns == asset['mtime_ns']):
+                    return TRIAL_MOVIE
+            except OSError:
+                pass
+        return None
     parts = reference.split('/')
     if len(parts) < 2 or any(part in ('', '.', '..') for part in parts):
         return None
@@ -83,6 +123,8 @@ def draft_path(root, draft):
     item = draft.get('scr_shared_ref')
     if item is None:
         return root / draft['id'] / draft['media']
+    if item.startswith('@movie/') and (trial_movie() or {}).get('job') != draft.get('id'):
+        raise HTTPException(404, '该任务未关联此视频')
     path = resolve(item, stored=bool(draft.get('scr_trial_media')))
     if path is None:
         raise HTTPException(404, '无法访问此任务的共享素材')

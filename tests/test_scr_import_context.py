@@ -552,3 +552,61 @@ def test_trial_pool_pair_atomic(tmp_path,monkeypatch):
         service.scr_features.trial.reset(token)
     assert service.shared_media.draft_path(service.ROOT,job)==media.resolve()
     assert service.shared_media.resolve('ro/audio.wav') is None
+
+
+def test_approved_movie_isolated_native_timeline(tmp_path,monkeypatch):
+    movie=tmp_path/'video.mov'
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=48x32:rate=24000/1001',
+        '-f','lavfi','-i','anullsrc','-t','24','-timecode','00:59:59:00','-c:v','libx264',
+        '-preset','ultrafast','-c:a','pcm_s16le',str(movie)],check=True)
+    digest=hashlib.sha256(movie.read_bytes()).hexdigest()
+    asset=dict(job=JOB,project=TASK,name='示例_原片.mov',sha256=digest,size=movie.stat().st_size,
+        mtime_ns=movie.stat().st_mtime_ns,share='示例',origin='00:59:59:00',clockLabel='23.976 fps',rate='24000/1001')
+    request=Request({'type':'http','headers':[]})
+    request.state.author='iam:fixture'
+    for name,value in dict(CUE_ACCESS_MODE='employee-workspace',CUE_INGRESS_CLIENT_TLS='1',
+            SCR_TRIAL_SUBJECT_SHA256=hashlib.sha256(b'iam:fixture').hexdigest(),SCR_TRIAL_MOVIE=json.dumps(asset)).items():
+        monkeypatch.setenv(name,value)
+    monkeypatch.setattr(service.shared_media,'TRIAL_MOVIE',movie)
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    monkeypatch.setattr(service,'ROOT',tmp_path/'root')
+    (service.ROOT/JOB).mkdir(parents=True)
+    initial=service.scr_import.import_project(dict(title='示例',revision=1,
+        frame_rate=dict(numerator=25,denominator=1,nominal=25,drop_frame=False),
+        cues=[dict(id='line',role='旁白',text='海上。',start='00:00:21:00',end=None,reel='R1')]))
+    initial.update(id=JOB,revision=1)
+    (tmp_path/JOB).write_text(json.dumps(initial))
+    scope=dict(role='editor',project=TASK,job=JOB,has_units=False)
+    plan=dict(reels=[],revision=0)
+    monkeypatch.setattr(service.scr_workspace,'iam',lambda r,path,*args:plan if path.endswith('/media') else scope)
+    queued=[]
+    monkeypatch.setattr(service.pool,'submit',lambda *args:queued.append(args))
+    def choices(task=TASK):return service.read_shared_scr_media(task,request)['choices']
+    def submit(key):return service.scr_project_import(TASK,request,None,'25','','','auto','original',None,False,'',JOB,1,key,None)
+    token=service.scr_features.trial.set(True)
+    try:
+        option,=choices()
+        assert option['available'] and option['relative'] and '01:00:20:00' in option['example']
+        assert not set(option)&{'reference','project','job','sha256'}
+        assert not choices(TASK[:-1]+'8')
+        scope['role']='reader'
+        assert not choices()
+        scope['role']='editor'
+        request.state.author='iam:other'
+        assert not choices()
+        with pytest.raises(HTTPException):submit(option['id'])
+        request.state.author='iam:fixture'
+        with pytest.raises(HTTPException):submit('movie:'+'0'*64)
+        assert not queued
+        assert submit(option['id'])['analysis'] and len(queued)==1
+        job=service.record(JOB)
+        assert job['origin']=='00:59:59:00' and job['rate']=='24000/1001'
+        assert job['rows'][0]['source_values']['in']=='00:00:21:00'
+        assert job['rows'][0]['in']=='01:00:20:00'
+        assert service.scr_import.cue_references(job)[0][0]==504
+        assert service.shared_media.draft_path(service.ROOT,job)==movie
+        assert not list(service.ROOT.rglob('*.mov')) and not choices()
+        assert json.loads((tmp_path/(JOB+'.media-before.1')).read_text())==initial
+    finally:
+        service.scr_features.trial.reset(token)
+    with pytest.raises(HTTPException):service.media_file(JOB)

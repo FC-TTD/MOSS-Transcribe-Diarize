@@ -2648,8 +2648,22 @@ def read_shared_scr_media(project: str, request: Request):
     trial = scr_trial(request)
     if trial:
         fields += ('origin', 'clockLabel', 'size', 'modified_ms', 'share')
-    return {'choices': [{key:item[key] for key in fields if key in item}
-                        for item in shared_media.choices(plan, metadata=trial)]}
+    assets = list(shared_media.choices(plan, metadata=trial))
+    if trial and not plan.get('reels'):
+        movie = shared_media.approved_movie(project, scope)
+        if movie:
+            draft = record(scope['job'])
+            if draft.get('kind') == 'document' and draft.get('source_format') == 'project':
+                fields += ('relative', 'rate', 'example')
+                first = next((r['source_values']['in'] for r in draft['rows']
+                              if (r.get('source_values') or {}).get('in')), None)
+                rate = Fraction(movie['rate'])
+                offset = scr_import.source_frame(first, rate, False, 0)
+                if offset is not None:
+                    tc = clock(frame(movie['origin'],rate,False)+offset,rate,False)
+                    movie['example'] = f'首条时码 {first} → {tc}。'
+                assets.append(movie)
+    return {'choices': [{key:item[key] for key in fields if key in item} for item in assets]}
 
 
 def publish_scr_media(request, path, draft):
@@ -2676,10 +2690,22 @@ def register_saved_scr_media(project: str, request: Request):
 
 
 def read_scr_asset(request, path, selected, checkpoint, rate, origin, analysis):
-    asset = shared_media.selected_asset(scr_workspace.iam(request, path+'/media'), selected)
+    plan = scr_workspace.iam(request, path+'/media')
+    if selected.startswith('movie:'):
+        asset = None
+        if scr_trial(request) and not plan.get('reels'):
+            asset = shared_media.approved_movie(path.rsplit('/',1)[-1],scr_workspace.iam(request,path))
+        if not asset or asset['id'] != selected:
+            raise HTTPException(409, '试用视频不可用，请刷新素材库')
+        rate = origin = ''
+    else:
+        asset = shared_media.selected_asset(plan, selected)
     source = shared_media.verify(asset, checkpoint)
     try:
-        timing = probe(source, rate, origin or asset['origin'], require_audio=analysis, checkpoint=checkpoint)
+        embedded = asset.get('relative')
+        timing = probe(source, rate, '' if embedded else origin or asset['origin'], require_audio=analysis, checkpoint=checkpoint)
+        if embedded and timing[:2] != (asset['rate'],asset['origin']):
+            raise ValueError('片源帧率或首帧已变化，请重新核对')
     except (ValueError, OSError, subprocess.SubprocessError, ZeroDivisionError) as error:
         raise HTTPException(422, str(error) if isinstance(error, ValueError) else '无法读取共享素材时间信息') from error
     return source, asset['sha256'], timing, asset
@@ -2904,6 +2930,8 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
             mode='auto'
         if extra and (not script or not scr_trial(request) or media or shared_media_id or analysis):
             raise HTTPException(422,'分卷台本请使用项目播放列表，不单独指定视频')
+        if shared_media_id and shared_media_id.startswith('movie:') and not replace_id:
+            raise HTTPException(409, '试用视频仅可关联原任务')
         if shared_media_id and (media or task_name):
             raise HTTPException(422, '共享素材只能用于当前任务，请选择一种媒体来源')
         if replace_id:
@@ -2956,6 +2984,12 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
     if (';' in origin) != (';' in draft['origin']):
         raise HTTPException(422, '起始时间码的分隔符须与当前工程一致')
     result = {'job': key, 'project': scope['project']}
+    relative = bool(shared_media_id and shared_media_id.startswith('movie:'))
+    if relative and (script or draft.get('source_format') != 'project' or
+                     draft.get('kind') != 'document' or draft.get('scr_books') or
+                     draft.get('scr_confirmed') or scope.get('submitted') is not None or
+                     any(draft.get('intervals', []))):
+        raise HTTPException(409, '该试用视频仅支持已有未排时的项目台本，请核对稿件')
     paired = bool(script and (media or shared_media_id))
     if paired and (not scr_trial(request) or extra or draft.get('scr_books')):
         raise HTTPException(422, '分卷台本请使用项目播放列表，单独更换对应卷')
@@ -3044,6 +3078,8 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
             filename = f'picture-{digest}{source.suffix}'
             destination = ROOT / key / filename
             if asset:
+                if relative:
+                    draft.update(rate=str(rate),origin=origin,scr_relative_source=True)
                 draft['scr_shared_ref'] = asset['reference']
                 if scr_trial(request):
                     draft['scr_trial_media'] = True
@@ -4620,6 +4656,8 @@ def wave_peaks(path, chunk):
 @app.get('/api/jobs/{key}/waveform/{chunk}')
 def waveform(key: str, chunk: int):
     job = record(key)
+    if str(job.get('scr_shared_ref','')).startswith('@movie/') and not scr_features.trial.get():
+        raise HTTPException(404)
     if 'media' not in job or chunk < 0 or chunk * WAVE_SECONDS >= job['duration']:
         raise HTTPException(404, '这个区段没有音轨')
     try:
@@ -4650,6 +4688,8 @@ def scr_reel_video(key: str, asset: str, request: Request):
 @app.get('/api/jobs/{key}/media')
 def media_file(key:str):
     d=record(key)
+    if str(d.get('scr_shared_ref','')).startswith('@movie/') and not scr_features.trial.get():
+        raise HTTPException(404)
     if 'media' not in d:raise HTTPException(404,'纯文档没有媒体轨')
     return FileResponse(shared_media.draft_path(ROOT, d))
 

@@ -299,6 +299,11 @@ def _group_starts(starts):
     return groups
 
 
+def sheet_origin(job, origin):
+    # Preserve the verbatim sheet. Relative IN/OUT use the picture's first frame as zero.
+    return 0 if job.get('scr_relative_source') else origin
+
+
 def source_intervals(job):
     """Map supplied source timecodes to picture-relative review intervals."""
     if 'duration' not in job or job.get('kind') != 'media':
@@ -314,7 +319,7 @@ def source_intervals(job):
         if row.get('role') in ('画面字幕', '上屏字幕', '片头字幕'):
             continue
         source = row.get('source_values') or {}
-        start, end = (source_frame(source.get(field), rate, drop, origin) for field in ('in', 'out'))
+        start, end = (source_frame(source.get(field), rate, drop, sheet_origin(job, origin)) for field in ('in', 'out'))
         if start is not None and 0 <= start < limit:
             sources[index] = (start, end)
         elif not source.get('in') and end is not None and 0 < end <= limit:
@@ -388,7 +393,7 @@ def cue_references(job):
                 fixed[i] = pair
         if job.get('scr_source_mode')!='untimed' and source.get('in'):
             refs[i] = None
-            start = source_frame(source['in'],rate,drop,origin)
+            start = source_frame(source['in'],rate,drop,sheet_origin(job, origin))
             if start is not None and 0 <= start < limit:
                 starts[i] = start
     # A yellow result is auditioned at the director's original timestamp. A
@@ -403,7 +408,7 @@ def cue_references(job):
                     continue
                 source = row['source_values']
                 if source.get('out'):
-                    end = source_frame(source['out'],rate,drop,origin)
+                    end = source_frame(source['out'],rate,drop,sheet_origin(job, origin))
                 else:
                     length = timing.reading_frames(row.get('subtitle_text') or source.get('text',''),rate,230)
                     end = min(next_start, start + max(math.ceil(rate*1.2),length))
@@ -418,7 +423,7 @@ def cue_references(job):
             continue
         row = job['rows'][i]
         start = starts[i]
-        end = source_frame(row['source_values'].get('out'),rate,drop,origin)
+        end = source_frame(row['source_values'].get('out'),rate,drop,sheet_origin(job, origin))
         if end is None:
             if counts[start] > 1:
                 continue

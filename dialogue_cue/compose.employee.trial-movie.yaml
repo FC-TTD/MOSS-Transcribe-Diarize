@@ -1,0 +1,12 @@
+# Only the approved file, never its containing folder. Both values come from the host.
+services:
+  scr:
+    environment:
+      SCR_TRIAL_MOVIE: "${SCR_TRIAL_MOVIE:?missing approved movie manifest}"
+    volumes:
+      - type: bind
+        source: "${SCR_MOVIE_FILE:?missing read-only source}"
+        target: /shared/approved/video.mov
+        read_only: true
+        bind:
+          create_host_path: false
