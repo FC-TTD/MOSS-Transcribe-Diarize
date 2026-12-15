@@ -1448,10 +1448,14 @@ function updateAnalysis(state){
  const banner=$('scrAnalysisBanner'),retry=$('scrAnalysisRetry');
  const count=state.segment_count??d.segments?.length??0;
  const empty=state.scr_analysis==='ready'&&!count;
- const canStart=state.scr_analysis==='failed'||state.scr_analysis==='off'||empty;
+ const ready=state.scr_analysis==='ready'&&count>0;
+ const matched=state.matched??d.rows.filter(row=>row.status==='ready'&&row.ids?.length).length;
+ const pending=state.pending??d.rows.filter(row=>row.status==='review').length;
+ const unmatched=ready&&!matched&&pending>0;
+ const canStart=state.scr_analysis==='failed'||state.scr_analysis==='off'||empty||unmatched;
  retry.hidden=d.scr_role==='reader'||!canStart||d.scr_confirmed?.revision===d.revision;
- retry.textContent=state.scr_analysis==='off'?'识别原声':'重试';
- banner.toggleAttribute('data-done',state.scr_analysis==='ready'&&!empty);
+ retry.textContent=unmatched?'重新匹配':state.scr_analysis==='off'?'识别原声':'重试';
+ banner.toggleAttribute('data-done',ready&&!unmatched);
  bar.hidden=!assignedWorkspace||!hasMedia()||!label;
  banner.hidden=!assignedWorkspace;
  const progressLabel=$('scrAnalysisProgress');
@@ -1473,7 +1477,9 @@ function updateAnalysis(state){
   const text=state.scr_analysis==='failed'?'对白分析失败 · '+(state.scr_analysis_message||'请核对音轨')
    :empty?'未识别到对白，请核对音轨'
    :state.scr_analysis==='off'?'素材已导入 · 未启动对白分析'
-   :state.scr_analysis==='ready'?'分析完成 · '+count+' 段原声'
+   :unmatched?'已识别 '+count+' 段原声 · 未匹配到台词，请核对片源和项目类型'
+   :ready&&matched+pending?'已匹配 '+matched+' 句 · 待核对 '+pending+' 句'
+   :ready?'已识别 '+count+' 段原声'
    :state.scr_analysis==='transcribing'&&message==='等待识别原声'?label:message;
   const progress=$('scrAnalysisProgress');
   const eta=$('scrAnalysisETA');
@@ -1511,11 +1517,11 @@ function updateAnalysis(state){
   updateETA();
  }
  const summary=bar.querySelector('summary');
- summary.textContent=label;
+ summary.textContent=unmatched?'台词未匹配':ready?'已识别原声':label;
  summary.title=status.textContent;
  const canReviewAgain=state.scr_analysis==='ready' && d.scr_scenario==='original' && d.rows.length>0 && d.scr_confirmed?.revision!==d.revision;
  button.hidden=d.scr_role==='reader'||d.scr_confirmed?.revision===d.revision||(!canReviewAgain&&!canStart);
- button.textContent=canReviewAgain?'重新对照台本':state.scr_analysis==='failed'?'继续识别':'识别原声';
+ button.textContent=unmatched?'重新匹配':canReviewAgain?'重新对照台本':state.scr_analysis==='failed'?'继续识别':'识别原声';
  CueTools.refreshExport();
  if(['queued','transcribing'].includes(state.scr_analysis))analysisTimer=setTimeout(async()=>{
    try{const next=await(await request(url+'/dialogue-analysis')).json();
@@ -1550,15 +1556,15 @@ analysisDisclosure.addEventListener('keydown',event=>{
 $('analysisRetry').onclick=async()=>{
  if(!await clean())return;
  analysisDisclosure.open=false;
- const again=d.scr_analysis==='ready'&&d.scr_scenario==='original';
+ const again=d.scr_analysis==='ready'&&d.rows.length>0;
  const dialog=CueTools.modal($('analysisRetry').textContent),scene=document.createElement('select');scene.setAttribute('aria-label','项目类型');
- scene.add(new Option('外语片译制','foreign'));scene.add(new Option('中文片配音','original'));scene.value=d.scr_scenario||'foreign';
+ scene.add(new Option('外语片译制','foreign'));scene.add(new Option('中文片配音','original'));scene.value=d.recommended_scenario||d.scr_scenario||'foreign';
  const submit=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('output');
  submit.textContent=again?'开始对照':'开始识别';submit.className='primary';cancel.textContent='取消';cancel.onclick=()=>dialog.close();
  submit.onclick=async()=>{submit.disabled=true;try{const state=await(await request(url+'/dialogue-analysis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:d.revision,scenario:scene.value})})).json();Object.assign(d,state);updateAnalysis(state);dialog.close()}catch(e){msg.textContent=e.message;submit.disabled=false}};
  const actions=document.createElement('footer');actions.className='modalActions';actions.append(cancel,submit);
  if(again){const note=document.createElement('p');note.textContent='重新核对自动匹配，保留人工修改。';dialog.append(note);}
- else dialog.append(scene);
+ dialog.append(scene);
  dialog.append(msg,actions);dialog.showModal();
 };
 let submittingEdition=false;
@@ -1809,7 +1815,26 @@ $('upgrade').onclick=async()=>{
  catch(e){$('message').textContent=e.message;$('upgrade').disabled=false}
 };
 
-function originalMediaURL(){return url+'/media?asset='+encodeURIComponent(d.media)}
+function originalMediaURL(){return url+'/media?asset='+encodeURIComponent(d.media)+(d.scr_preview_mp4?'&preview=true':'')}
+media.addEventListener('error',()=>{
+ if(d?.scr_preview_mp4&&media.getAttribute('src')===originalMediaURL())
+  $('message').textContent='兼容画面加载失败，请刷新重试。原文和时间码已保留。';
+});
+window.scriptFrame=value=>{
+ if(!d?.scr_fixed_script||!/^\d{2}:\d{2}:\d{2}([:;]\d{2})?$/.test(value))return null;
+ return toFrame(value.length===8?value+':00':value)-origin;
+};
+window.seekScriptTime=(at,source)=>{
+ if(!reviewOpen||locked()||opened!==null||punch)return;
+ if(at<0||at>=maxFrame()){
+  $('message').textContent=at<0?'这句早于视频首帧 '+d.origin+'，没有对应画面。':'这句超出视频时长，没有对应画面。';
+  return;
+ }
+ $('message').textContent='';
+ const i=d.rows.findIndex(r=>r.source===source);
+ if(i>=0)setSelected(i);
+ gotoFrame(at);
+};
 async function reload(refreshPaper=true){
  const previousMedia=d?.media;
  d=await(await request(url+'/workspace?source_review=true')).json();
@@ -1924,6 +1949,7 @@ function candidatePair(frame,duration){
  return [a,Math.min(maxFrame(),a+duration)];
 }
 window.locateCandidate=(source,frame,length)=>{
+ if($('message').textContent.startsWith('这句早于视频首帧'))$('message').textContent='';
  const i=d.rows.findIndex(r=>r.source===source);
  if(i<0||!CueTools.pendingCandidate(d.rows[i]))return;
  const saved=intervals[i],duration=length??(saved?saved[1]-saved[0]:CueTools.candidateLength(words(i),rate));

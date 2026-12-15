@@ -94,8 +94,19 @@ function reportTask(message, attention=false, action='', handler=null) {
 }
 // Keep short, neutral markers in the list. Only the selected task owns the status box.
 const episodeStates=new Map();
+function noMatches(state){
+  return state.scr_analysis==='ready'&&state.segments>0&&state.matched===0&&state.pending>0;
+}
+function matchSummary(state){
+  if(!state.segments)return '未识别到对白，请核对音轨后重试';
+  if(noMatches(state))return '已识别 '+state.segments+' 段原声 · 未匹配到台词，请核对片源和项目类型';
+  if(Number.isInteger(state.matched)&&state.matched+state.pending>0){
+    return '已匹配 '+state.matched+' 句 · 待核对 '+state.pending+' 句';
+  }
+  return '已识别 '+state.segments+' 段原声';
+}
 function markEpisode(task,state){
-  const label={queued:'排队中',transcribing:'分析中',failed:'分析失败',ready:state.segments?'已完成':'待核对'}[state.scr_analysis]||'';
+  const label={queued:'排队中',transcribing:'分析中',failed:'分析失败',ready:state.segments&&!state.pending?'已完成':'待核对'}[state.scr_analysis]||'';
   episodeStates.set(task.id,label);
   const marker=el('tasks').querySelector('[data-task="'+CSS.escape(task.id)+'"]');
   if(marker&&!importRuns.has(task.id))marker.textContent=label&&task.id!==selected?' · '+label:'';
@@ -141,7 +152,7 @@ function taskSummary(state) {
     case 'queued': return '已排队，轮到本集后自动识别对白';
     case 'transcribing': return analysisProgress(state);
     case 'failed': return '对白分析失败 · '+(state.scr_analysis_message||'可在审校页重试');
-    case 'ready': return state.segments ? '分析完成 · 识别到 '+state.segments+' 段原声 · '+count : '未识别到对白，请核对音轨后重试';
+    case 'ready': return matchSummary(state);
     case 'off': return count+' · 未启动对白分析';
     default: return count+' · 暂无分析状态，请在素材管理中核对';
   }
@@ -200,7 +211,7 @@ async function showTaskProgress(task) {
       const previous={failed:'上次导入失败',cancelled:'上次导入中断或已取消'}[state.state];
       const detail=task.ready ? taskSummary(state) : task.source_available ? '已有中央台本，尚未创建审校稿' :
         task.submitted!=null ? '已有交接记录，请恢复审校稿' : '尚未导入素材，暂无分析任务';
-      reportTask(previous ? previous+' · '+detail : detail,!!previous||!task.ready||['queued','transcribing','failed'].includes(state.scr_analysis)||(state.media&&!state.segments));
+      reportTask(previous ? previous+' · '+detail : detail,!!previous||!task.ready||['queued','transcribing','failed'].includes(state.scr_analysis)||noMatches(state)||(state.media&&!state.segments));
       if(['queued','transcribing'].includes(state.scr_analysis))statusTimer=setTimeout(check,5000);
     }catch{
       if(generation!==statusGeneration)return;
@@ -976,8 +987,11 @@ async function openScrSettings(previous) {
     el('singleImport').reset();
     el('taskImportTitle').textContent = '素材管理';
     setPlaybackActions(task);
-    el('importScenarioField').hidden = el('importScenario').disabled = true;
     const processing = ['queued','transcribing'].includes(settings.analysis);
+    el('importScenarioField').hidden=false;
+    el('importScenario').disabled=processing;
+    el('importScenario').value=previous?.scenario||settings.scenario||'original';
+    scrSettings.scenarioChosen=!!previous?.scenario;
     el('importMaterials').hidden = false;
     el('importMaterials').disabled = processing;
     el('importScriptRow').hidden = false;
@@ -1074,6 +1088,9 @@ function updateScrSettings() {
     delete startField.dataset.beforeMovie;
   }
   const dirty=startField.value!==scrSettings.origin;
+  const changeMode=el('importScenario').value!==scrSettings.scenario;
+  el('importScenarioField').hidden=!replacing&&!scrSettings.media_name;
+  el('importScenario').disabled=processing||el('importScenarioField').hidden;
   el('singleRate').value=native ? sharedAsset.rate : scrSettings.rate;
   const retry=el('reanalyzeTask');
   retry.disabled=processing || replacing || dirty || !scrSettings.media_name;
@@ -1082,6 +1099,7 @@ function updateScrSettings() {
   el('timecodeHint').hidden = false;
   el('timecodeHint').textContent = replacing
     ? '更换后会按新素材重新识别和对本。系统保留旧素材和旧审校稿作为备份。'
+    : scrSettings.script_clock?'填写视频第一帧对应的原文时间码。原文不变，早于首帧的台词无对应画面。'
     : '仅修改首帧时，台词在画面中的位置保持一致。';
   el('singleFeedback').textContent = '';
   el('singleSubmit').textContent = replacing ? '更换并分析' : '保存设置';
@@ -1090,6 +1108,9 @@ function updateScrSettings() {
     el('singleSubmit').textContent=(pickedMedia()||sharedAsset)?'更换台本和媒体并分析':scrSettings.media_name?'更换台本并分析':'更换台本';
   }
   el('singleSubmit').disabled = processing || (loadingChoices && !!pickedMedia()) || (!replacing && !dirty);
+  if(!replacing&&changeMode&&scrSettings.media_name){
+    el('timecodeHint').textContent=dirty?'请先保存首帧，再重新分析。':'点击「重新分析任务」按所选类型匹配，保留人工修改。';
+  }
   if(native){
     el('timecodeHint').textContent='按片源 '+sharedAsset.clockLabel+' 审校，台本时间从首帧起算。'+(sharedAsset.example||'')+'录音工程帧率需另行核对。';
     if(books){
@@ -1156,7 +1177,7 @@ function checkEpisode(task,state){
   if(!state.ready||state.job!==task.job)return '任务已变化，请刷新';
   if(state.scr_analysis==='queued')return '已在后台排队';
   if(state.scr_analysis==='transcribing')return '正在分析';
-  if(state.scr_analysis==='ready'&&state.segments)return '分析完成';
+  if(state.scr_analysis==='ready'&&state.segments)return matchSummary(state);
   return '';
 }
 async function inspectEpisode(row){
@@ -1173,7 +1194,8 @@ async function inspectEpisode(row){
     const settings=row.settings=state.ready?await web(path+'/timecode',{cache:'no-store'}):null;
     if(settings&&(settings.id!==task.job||settings.revision!==state.revision))return episodeStatus(row,'台本已更新，请刷新');
     if(settings?.media_name&&state.media){
-      info.textContent=(state.scr_analysis==='failed'?'上次失败，可重试 · ':'使用当前素材 · ')+settings.media_name;
+      info.textContent=(state.scr_analysis==='failed'?'上次失败，可重试 · ':'')+
+        (settings.scenario==='foreign'?'外语片译制':'中文片配音')+' · '+settings.media_name;
       tick.disabled=false;
     }else{
       const {choices}=await web(path+'/shared-media',{cache:'no-store'});
@@ -1316,7 +1338,7 @@ el('submitEpisodes').onclick=()=>{
 const reanalyzeConfirm=el('reanalyzeConfirm');
 el('reanalyzeTask').onclick=()=>{
   if(!scrSettings||el('reanalyzeTask').disabled||reanalyzeConfirm.open)return;
-  el('reanalyzeSummary').textContent=scrSettings.task.name;
+  el('reanalyzeSummary').textContent=scrSettings.task.name+' · '+el('importScenario').selectedOptions[0].textContent;
   reanalyzeConfirm.showModal();
 };
 el('cancelReanalysis').onclick=()=>reanalyzeConfirm.close();
@@ -1325,7 +1347,8 @@ el('confirmReanalysis').onclick=async()=>{
   reanalyzeConfirm.close();
   const button=el('reanalyzeTask');
   if(!scrSettings||button.disabled)return;
-  const {id,revision,scenario}=scrSettings;
+  const {id,revision}=scrSettings;
+  const scenario=el('importScenario').value;
   button.disabled=el('closeTaskImport').disabled=el('importMaterials').disabled=el('singleStart').disabled=true;
   el('singleFeedback').textContent='正在提交分析…';
   try {
@@ -1396,7 +1419,10 @@ for (const id of singleSlots) {
 }
 for (const id of ['importScenario','singleMode','singleOverride','singleRate','singleStart','singleAnalysis']) {
   el(id).onchange = () => {
-    if (scrSettings) return;
+    if (scrSettings) {
+      if(id==='importScenario'){scrSettings.scenarioChosen=true;updateScrSettings()}
+      return;
+    }
     if (id === 'singleAnalysis') { analysisTouched = true; return; }
     if (id === 'importScenario') analysisTouched = false;
     if (id === 'singleRate' && el(id).value !== '30000/1001') el('singleStart').value = el('singleStart').value.replace(';', ':');
@@ -1661,11 +1687,13 @@ el('singleImport').onsubmit = event => {
     const origin = el('singleStart').value;
     const form = new FormData();
     const source = sharedAsset ? {shared_media_id:sharedAsset.id} : media ? {media} : {};
+    const scenario=scrSettings.scenarioChosen?el('importScenario').value:'';
+    if(scenario)source.replacement_scenario=scenario;
     if(script) source.script=script;
     for (const [field, value] of Object.entries({...source, origin, replace_id:id, replace_revision:revision})) form.append(field,value);
     if(script)appendBooks(form);
     startMediaImport(task, form, {replacement:true, autoOpen:false,
-      retry:{file:script||media,localMedia:script && media,mediaSlot:video?'importVideo':'importAudio',books:Array.from(el('importScript').files), slot:script?'importScript':video ? 'importVideo' : 'importAudio', origin, sharedID:sharedAsset?.id}});
+      retry:{scenario,file:script||media,localMedia:script && media,mediaSlot:video?'importVideo':'importAudio',books:Array.from(el('importScript').files), slot:script?'importScript':video ? 'importVideo' : 'importAudio', origin, sharedID:sharedAsset?.id}});
     return;
   }
   if (!singleTask || importRuns.get(singleTask.id)?.pending) return;

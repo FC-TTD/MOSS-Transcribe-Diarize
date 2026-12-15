@@ -235,6 +235,35 @@ def preview(draft):
                 before_origin=early, first_early=first, origin=draft['origin'])
 
 
+def project_scenario(job):
+    """Respect explicit choices. Only infer a mode for unclassified shared scripts."""
+    prior = job.get('scr_scenario') or 'original'
+    if (job.get('source_format') != 'project' or job.get('scr_scenario_explicit')
+            or prior == 'foreign'):
+        return prior
+    if re.search(r'译制|中文配音|外语|dubbed', job.get('title') or '', re.I):
+        return 'foreign'
+    # Older project imports defaulted to original even for English narration.
+    speech = [s.get('text','') for s in job.get('segments', []) if s.get('text','').strip()]
+    if len(speech) >= 3 and any(re.search(r'[一-鿿]', r.get('subtitle_text','')) for r in job.get('rows', [])):
+        foreign = sum(bool(re.search(r'[a-zA-Z]{2,}', text)) and not re.search(r'[一-鿿]', text)
+                      for text in speech)
+        if foreign >= .8 * len(speech):
+            return 'foreign'
+    return prior
+
+
+def match_counts(job):
+    """ASR segments, provisional timecodes and candidate links are not accepted matches."""
+    lines = [row for row in job.get('rows', []) if row.get('status') not in ('excluded','merged')
+             and not row.get('kind') and row.get('role') not in ('画面字幕','上屏字幕','片头字幕')]
+    size = len(job.get('segments', []))
+    matched = sum(row.get('status') == 'ready' and
+                  any(type(i) is int and 0 <= i < size for i in (row.get('ids') or []))
+                  for row in lines)
+    return dict(matched=matched, pending=sum(row.get('status') == 'review' for row in lines))
+
+
 def import_project(source):
     """Build a review draft from the shared task's structured dialogue rows."""
     base = source['frame_rate']
@@ -274,6 +303,12 @@ def import_project(source):
                  timing='tap', pace=220, split_version=2, open_frame=None,
                  scr_source_type=source_type, scr_source_mode='auto', scr_scenario='original',
                  scr_director_confirmation=True, scr_project_source_revision=source['revision'])
+    if scr_features.trial.get():
+        declared = source.get('scr_scenario') or source.get('scenario')
+        if declared in ('foreign','original'):
+            draft.update(scr_scenario=declared, scr_scenario_explicit=True)
+        else:
+            draft['scr_scenario'] = project_scenario(draft)
     timing.assign(draft, intervals)
     return draft
 
@@ -302,6 +337,25 @@ def _group_starts(starts):
 def sheet_origin(job, origin):
     # Preserve the verbatim sheet. Relative IN/OUT use the picture's first frame as zero.
     return 0 if job.get('scr_relative_source') else origin
+
+
+def anchor_script(job):
+    # Manual calibration defines the script clock at video frame zero.
+    # Refresh only imported, unconfirmed source placements, never hand edits or ASR spans.
+    job.pop('scr_relative_source', None)
+    job['scr_fixed_script'] = True
+    intervals = source_intervals(job)
+    rate, drop, origin = timing.base(job)
+    for i, row in enumerate(job['rows']):
+        if (row.get('status')!='review' or not source_timing_pending(row) or row.get('ids')
+                or not row.get('reason','').startswith('原台本') or not row.get('source_values')):
+            continue
+        pair = intervals.get(i)
+        if pair:
+            row['in'],row['out'] = (clock(origin+at, rate, drop) for at in pair)
+        else:
+            row.pop('in',None)
+            row.pop('out',None)
 
 
 def source_intervals(job):

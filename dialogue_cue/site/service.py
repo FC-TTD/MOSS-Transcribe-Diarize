@@ -140,6 +140,13 @@ def record(key):
             if (row.get('reason')=='台词待定位确认' and row.get('status')=='review'
                     and row.get('source_values',{}).get('in') and row.get('in') and row.get('out')):
                 row.update(human_confirmed=True,status='ready' if row.get('role') else 'review',reason='人工确认')
+        # Older single-film drafts added the new first-frame address to each source IN.
+        # Normalize the trial view in memory without saving or advancing the revision.
+        if scr_features.trial.get() and data.get('scr_relative_source') and data.get('scr_trial_media'):
+            asset = shared_media.trial_movie()
+            if (asset and asset['job']==key and asset['reference']==data.get('scr_shared_ref')
+                    and data['origin'] != asset['origin']):
+                scr_import.anchor_script(data)
         mw.assign_review_lanes(data.get('rows',[]))
 
     return data
@@ -419,8 +426,9 @@ def process_scr_media(key):
         for i,row in enumerate(draft['rows']):
             line=row.get('line')
             if legacy_heading(row,heads) or (line in heads and row.get('reason')=='角色标题'):continue
-            if not foreign and use_original_time:
-                at = scr_import.source_frame(row.get('source_values',{}).get('in'),rate,drop,offset)
+            if use_original_time and (not foreign or draft.get('scr_fixed_script')):
+                at = scr_import.source_frame(row.get('source_values',{}).get('in'),rate,drop,
+                                              scr_import.sheet_origin(draft, offset))
                 if at is not None and not 0<=at<draft['duration']*rate:continue
             if row.get('role') in ('画面字幕','上屏字幕','片头字幕'):continue
             context=contexts.get(line,{})
@@ -443,6 +451,9 @@ def process_scr_media(key):
             transcribe(key,draft,checkpoint)
         if not draft['segments']:
             raise ValueError('没有识别到对白，请核对所选音轨')
+        if not foreign and draft.get('scr_detect_scenario') and scr_import.project_scenario(draft)=='foreign':
+            foreign=True
+            steps.insert(1,'translate')
         if foreign:
             progress('translate', '正在准备翻译原声')
             scr_reel.translate(draft['segments'],scr_media_cache(draft, 'translations'),ask,
@@ -469,6 +480,8 @@ def process_scr_media(key):
     with lock:
         latest = record(key)
         if latest.get('scr_confirmed',{}).get('revision')!=latest['revision']:
+            if latest.pop('scr_detect_scenario',False) and foreign:
+                latest['scr_scenario']='foreign'
             if draft.get('segments'):
                 latest['segments'] = draft['segments']
             if latest.get('scr_media_only') and not latest['rows']:
@@ -552,6 +565,7 @@ def dialogue_analysis(key:str):
                                     'scr_analysis_phase','scr_analysis_steps','scr_scenario','revision')}
     if scr_features.trial.get():
         state['segment_count'] = len(draft.get('segments', []))
+        state.update(scr_import.match_counts(draft))
     return state
 
 
@@ -568,6 +582,9 @@ def analyze_existing(key:str,body:dict,request:Request):
         if draft.get('scr_confirmed',{}).get('revision')==draft['revision']:raise HTTPException(409,'请在工作稿上识别原声')
         if draft.get('scr_analysis')=='failed' and draft.get('duration',0)<=90:
             draft.pop('moss_id',None)
+        if scr_trial(request):
+            draft['scr_scenario_explicit']=True
+            draft.pop('scr_detect_scenario',None)
         draft.update(scr_analysis='queued',scr_scenario=scenario,scr_analysis_message='等待识别原声', scr_analysis_at=time.time())
         save(draft);pool.submit(process_scr_media,key)
         return dialogue_analysis(key)
@@ -2717,6 +2734,9 @@ def read_scr_timecode(project: str, request: Request):
     draft=record(scope.get('job') or '')
     view=scr_timecode_view(draft)
     if scr_trial(request):
+        view['scenario'] = scr_import.project_scenario(draft)
+        view['script_clock'] = draft.get('scr_source_mode')!='untimed' and any(
+            (r.get('source_values') or {}).get('in') for r in draft.get('rows',[]))
         view['allow_books'] = bool(draft.get('scr_media_only') and not draft.get('rows'))
         if not (draft.get('scr_document_asset') or {}).get('name') and not draft.get('scr_media_only'):
             view.update(script_name='', script_source='项目台本', script_rows=len(draft.get('rows', [])))
@@ -2755,6 +2775,10 @@ def rebase_scr_timecode(draft, origin):
                   'undo_stack', 'redo_stack', 'document_undo', 'structure_undo'):
         shift_addresses(draft.get(field))
     draft.update(origin=origin, revision=draft['revision'] + 1)
+    if (scr_features.trial.get() and draft.get('kind')=='media'
+            and draft.get('scr_source_mode')!='untimed'
+            and any((r.get('source_values') or {}).get('in') for r in draft['rows'])):
+        scr_import.anchor_script(draft)
 
 
 @app.patch('/api/scr/projects/{project}/timecode')
@@ -2812,6 +2836,7 @@ def scr_processing_view(project: str, request: Request):
         return dict(state=state, ready=False)
     draft = record(job)
     return dict(state=state, ready=True, job=job, media=bool(draft.get('media')),
+                **scr_import.match_counts(draft),
                 cues=len(draft.get('rows', [])), segments=len(draft.get('segments', [])),
                 **{k:draft.get(k) for k in ('scr_analysis','scr_analysis_message','scr_analysis_phase',
                                            'scr_analysis_steps','scr_scenario','revision')})
@@ -2904,7 +2929,8 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
                        rate: str=Form(''), origin: str=Form(''),
                        task_name: str=Form(''), mode: str=Form('legacy'), scenario:str=Form('original'),
                        media: UploadFile|None=File(None), analysis: bool=Form(False), run: str=Form(''),
-                       replace_id: str=Form(''), replace_revision: int|None=Form(None), shared_media_id: str=Form(''), extra_scripts: list[UploadFile] | None=File(None)):
+                       replace_id: str=Form(''), replace_revision: int|None=Form(None), shared_media_id: str=Form(''), extra_scripts: list[UploadFile] | None=File(None),
+                       replacement_scenario: str=Form('')):
     path = scr_import_scope(project)
     operation = None
     if run:
@@ -2938,7 +2964,11 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
             paired = bool(script and (media or shared_media_id) and scr_trial(request))
             if (not paired and bool(media or shared_media_id)==bool(script)) or task_name:
                 raise HTTPException(422, '每次请选择一份台本、视频或音频')
-            result = replace_scr_media(request, path, media, replace_id, replace_revision, origin, checkpoint, script=script, shared_media_id=shared_media_id,extra=extra)
+            choice = replacement_scenario if isinstance(replacement_scenario,str) and scr_trial(request) else ''
+            if choice not in ('','original','foreign'):
+                raise HTTPException(422,'请选择项目类型')
+            result = replace_scr_media(request, path, media, replace_id, replace_revision, origin, checkpoint,
+                                       script=script, shared_media_id=shared_media_id,extra=extra, scenario=choice)
         else:
             result = prepare_scr_import(request, project, path, script, rate, origin, task_name,
                                         mode, scenario, media, analysis, checkpoint, shared_media_id,extra=extra)
@@ -2965,7 +2995,14 @@ def store_scr_script(key, filename, data, digest):
     return dict(file=asset.name,name=filename,sha256=digest)
 
 
-def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *, script=None, shared_media_id='',extra=()):
+def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *, script=None, shared_media_id='',extra=(),scenario=''):
+    def apply_scenario(target):
+        if scenario:
+            target.update(scr_scenario=scenario, scr_scenario_explicit=True)
+            target.pop('scr_detect_scenario',None)
+        elif target.get('source_format')=='project' and scr_trial(request) and not target.get('scr_scenario_explicit'):
+            target.update(scr_scenario=scr_import.project_scenario(target),scr_detect_scenario=True)
+
     scope = scr_workspace.iam(request, path)
     if scope['role'] == 'reader':
         raise HTTPException(403, '当前账号只能查看台本')
@@ -3029,6 +3066,7 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 checkpoint(commit=True)
                 archive=STATE/f'{key}.script-before.{revision}'
                 if not archive.exists():scr_reel.put(archive,json.loads((STATE/key).read_bytes()))
+                apply_scenario(fresh)
                 fresh.update(id=key,revision=revision+1,scr_document_asset=store_scr_script(key,filename,data,digest))
                 save(fresh)
             if analysis:pool.submit(process_scr_media,key)
@@ -3050,6 +3088,8 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
         with lock:
             draft = current()
             if not paired and digest == draft.get('media_sha256'):
+                if scenario and scenario!=draft.get('scr_scenario'):
+                    raise HTTPException(409,'片源未变，请直接选择项目类型并重新分析')
                 if origin != draft['origin']:
                     try:
                         rebase_scr_timecode(draft, origin)
@@ -3077,6 +3117,9 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 draft['scr_document_asset'] = store_scr_script(key, script_name, data, script_digest)
             filename = f'picture-{digest}{source.suffix}'
             destination = ROOT / key / filename
+            if scr_trial(request):
+                draft.pop('scr_fixed_script', None)
+                draft.pop('scr_relative_source', None)
             if asset:
                 if relative:
                     draft.update(rate=str(rate),origin=origin,scr_relative_source=True)
@@ -3105,6 +3148,7 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                           'document_undo', 'structure_undo', 'scr_import_digest', 'open_frame'):
                 draft.pop(field, None)
             draft.setdefault('subtitle_settings', {'timing':'tap'}).pop('open_frame', None)
+            apply_scenario(draft)
             draft.update(kind='media', media=filename, media_sha256=digest, scr_media_generation=digest[:24],
                          scr_media_name=asset['name'] if asset else Path(media.filename or filename).name, duration=duration, origin=origin,
                          revision=revision + 1, segments=[], scr_analysis='queued',
@@ -3700,8 +3744,11 @@ def get_workspace(key:str,source_review:bool=False,request:Request=None):
         view['scr_role']=request.state.scr_role
         view['scr_delivery']=request.state.scr_delivery
         if scr_trial(request):
+            view.update(scr_import.match_counts(d),recommended_scenario=scr_import.project_scenario(d))
             view['scr_import_state']=scr_processing(request.state.scr_delivery.get('project'),request.state.author)
             view['source_format']=d.get('source_format')
+            view['scr_preview_mp4']=str(d.get('scr_shared_ref','')).startswith('@movie/')
+            view['scr_fixed_script']=bool(d.get('scr_fixed_script'))
             view['scr_source_type']=d.get('scr_source_type')
         view['scr_account']=request.state.author
         for field in ('scr_director_confirmation','scr_confirmed','scr_analysis','scr_analysis_message','scr_analysis_at',
@@ -4686,12 +4733,21 @@ def scr_reel_video(key: str, asset: str, request: Request):
 
 
 @app.get('/api/jobs/{key}/media')
-def media_file(key:str):
+def media_file(key:str, preview:bool=False):
     d=record(key)
     if str(d.get('scr_shared_ref','')).startswith('@movie/') and not scr_features.trial.get():
         raise HTTPException(404)
     if 'media' not in d:raise HTTPException(404,'纯文档没有媒体轨')
-    return FileResponse(shared_media.draft_path(ROOT, d))
+    source=shared_media.draft_path(ROOT, d)
+    if preview and str(d.get('scr_shared_ref','')).startswith('@movie/'):
+        # Only serve the verified, frame-for-frame proxy of this authorized NAS file.
+        # draft_path already checked job, manifest, size and timestamp on this request.
+        digest=shared_media.trial_movie()['sha256']
+        proxy=STATE/'.scr-preview'/(digest+'.mp4')
+        if not proxy.is_file():
+            raise HTTPException(503,'兼容画面尚未就绪，请稍后刷新')
+        return FileResponse(proxy, media_type='video/mp4',headers={'Cache-Control':'private, no-store'})
+    return FileResponse(source)
 
 
 def validate_range(d,row):

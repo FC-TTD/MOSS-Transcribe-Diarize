@@ -58,6 +58,22 @@
       line.classList.add('sourceSheetCell','sourceDialogueCell');
       line.firstElementChild?.classList.remove('sourceSheetCell','sourceFullRow');
       wrapper.append(at,role,line);
+      const mark=line.querySelector('[data-cue]');
+      const start=mark&&source.in&&window.parent!==window?parent.scriptFrame?.(source.in):null;
+      if(Number.isFinite(start)){
+        const seek=()=>parent.seekScriptTime(start,Number(mark.dataset.cue));
+        if(start<0){
+          at.title='早于视频首帧，无对应画面';
+          mark.addEventListener('click',event=>{
+            if(!event.ctrlKey&&!event.shiftKey&&!event.metaKey)seek();
+          });
+        }
+        at.style.cursor='pointer';
+        at.title=at.title||'按原文入点定位视频';
+        at.tabIndex=0;at.setAttribute('role','button');
+        at.onclick=seek;
+        at.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();at.click()}};
+      }
     }
   }
   function setup(container,job) {

@@ -142,6 +142,8 @@ def test_import_browser(tmp_path):
         name=path.split('/')[-1]
         requests.append((r.request.method,name))
         if name=='projects':return r.fulfill(json=dict(projects=[task,other],account='test',name='示例管理员'))
+        if name=='timecode':return r.fulfill(json=dict(id=JOB,revision=1,scenario='foreign',analysis='ready',
+            media_name='R1.mov',script_name='海岛来信.docx',rate='25',origin='00:00:00:00'))
         if name=='processing':return r.fulfill(json=state if TASK in path else dict(ready=False,state=None))
         if name=='imports':return r.fulfill(status=201,json=dict(run='b'*32))
         if name=='import':
@@ -158,6 +160,12 @@ def test_import_browser(tmp_path):
                 '<template id="scrCastPlaceholder"></template>',(SITE/'scr-cast-panel.html').read_text()
                 ).replace('<title>','<meta name="ttd-scr-workspace" content="1"><title>'))
         if name=='workspace':return r.fulfill(json=data)
+        if name=='media' and data.get('scr_preview_mp4'):
+            assert 'preview=true' in r.request.url
+            payload=(tmp_path/'preview.mp4').read_bytes()
+            first=int(r.request.headers.get('range','bytes=0-').split('=')[1].split('-')[0])
+            return r.fulfill(status=206,body=payload[first:],content_type='video/mp4',headers={
+                'Accept-Ranges':'bytes','Content-Range':f'bytes {first}-{len(payload)-1}/{len(payload)}'})
         if name==JOB:return r.fulfill(json=service.review_view(job))
         if name=='source-review':return r.fulfill(path=SITE/'index.html')
         if name.endswith(('.css','.js')) and (SITE/name).exists():return r.fulfill(path=TRIAL/name if (TRIAL/name).exists() else SITE/name)
@@ -197,6 +205,22 @@ def test_import_browser(tmp_path):
         expect_status('未识别到对白')
         page.set_viewport_size(dict(width=390,height=840))
         page.screenshot(path=tmp_path/'mobile.png',full_page=True)
+        state.update(segments=317,matched=0,pending=201)
+        page.reload()
+        expect_status('未匹配到台词')
+        page.locator('#editScrSettings').click()
+        page.locator('#importScenario:visible').wait_for()
+        assert page.locator('#importScenario').input_value()=='foreign'
+        page.screenshot(path=tmp_path/'mode-mobile.png')
+        page.locator('#importScenario').select_option('original')
+        page.locator('#reanalyzeTask').click()
+        assert '中文片配音' in page.locator('#reanalyzeSummary').inner_text()
+        page.locator('#cancelReanalysis').click()
+        page.locator('#closeTaskImport').click()
+        state.update(matched=4,pending=197)
+        page.reload()
+        expect_status('已匹配 4 句 · 待核对 197 句')
+        state.update(segments=0,matched=0,pending=2)
         assert page.evaluate('document.body.scrollWidth<=innerWidth+1')
         page.set_viewport_size(dict(width=1400,height=880))
         page.locator('#open').click()
@@ -260,11 +284,52 @@ def test_import_browser(tmp_path):
         page.screenshot(path=tmp_path/'foreign.png')
         assert not any(n in ('media','reel-video') or m!='GET' for m,n in requests)
         assert '未启动对白分析' in page.locator('#scrAnalysisProgress').inner_text()
+        page.evaluate('''()=>{d.scr_scenario='original';d.recommended_scenario='foreign';
+          d.scr_analysis='ready';updateAnalysis({...d,segment_count:317,matched:0,pending:201})}''')
+        assert '未匹配到台词' in page.locator('#scrAnalysisProgress').inner_text()
+        page.locator('#scrAnalysisRetry').click()
+        scene=page.locator('dialog[open] select[aria-label="项目类型"]')
+        assert scene.input_value()=='foreign'
+        page.screenshot(path=tmp_path/'rematch.png')
+        page.locator('dialog[open] button').filter(has_text='取消').click()
+        page.evaluate('''()=>{updateAnalysis({...d,segment_count:317,matched:4,pending:197})}''')
+        assert '已匹配 4 句' in page.locator('#scrAnalysisProgress').inner_text()
         for status,expected in [('queued','等待'),('transcribing','分析'),('failed','失败'),('ready','未识别到对白')]:
             page.evaluate('state=>updateAnalysis({...d,scr_analysis:state})',status)
             assert expected in page.locator('#scrAnalysisProgress').inner_text()
         page.locator('#scrAnalysisRetry').click()
         assert page.get_by_text('开始对照',exact=True).is_visible() or page.get_by_text('开始识别',exact=True).is_visible()
+        assert not errors
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=24000/1001',
+                        '-t','19','-c:v','libx264','-g','24','-movflags','+faststart',str(tmp_path/'preview.mp4')],check=True)
+        source.update(frame_rate=dict(numerator=24000,denominator=1001,drop_frame=False),
+                      cues=[dict(text='海岛来信。'+str(i),role='解说',start=f'00:00:{sec}:00',end=None,
+                                 id='cue'+str(i),reel='R1') for i,sec in enumerate([21,30,32,35,42])])
+        job=service.scr_import.import_project(source)
+        job.update(id=JOB,origin='00:00:30:00',scr_relative_source=True)
+        service.scr_attach_media(job,Path('test.mov'),'e'*64,60,True)
+        job.update(scr_analysis='ready',duration=19)
+        service.scr_import.anchor_script(job)
+        assign()
+        data.update(scr_preview_mp4=True,scr_fixed_script=True)
+        page.goto("http://fixture.test/document#"+JOB)
+        page.wait_for_function("media.videoWidth===320&&media.readyState>=2")
+        sheet=page.frame_locator('iframe[src*="source-review"]').locator('#manuscriptText')
+        sheet.locator('[data-sheet-row="4"] .sourceTimecode').click()
+        page.wait_for_function("Math.abs(media.currentTime-5.005)<.01 && !media.seeking && stamp(now())==='00:00:35:00'")
+        assert '00:00:35:00' in sheet.inner_text()
+        page.screenshot(path=tmp_path/'aligned.png')
+        sheet.locator('[data-sheet-row="1"] .sourceTimecode').click()
+        assert '早于视频首帧' in page.locator('#message').text_content()
+        sheet.locator('[data-sheet-row="2"] [data-cue]').first.click()
+        page.wait_for_function("media.currentTime===0 && stamp(now())==='00:00:30:00'")
+        page.set_viewport_size(dict(width=965,height=720))
+        sheet.locator('[data-sheet-row="4"] [data-cue]').first.click()
+        page.wait_for_function("Math.abs(media.currentTime-5.005)<.01 && !media.seeking")
+        page.screenshot(path=tmp_path/'aligned-narrow.png')
+        page.evaluate('media.play()')
+        page.wait_for_function("media.currentTime>5.2")
+        page.evaluate('media.pause()')
         assert not errors
         browser.close()
 
@@ -582,7 +647,7 @@ def test_approved_movie_isolated_native_timeline(tmp_path,monkeypatch):
     queued=[]
     monkeypatch.setattr(service.pool,'submit',lambda *args:queued.append(args))
     def choices(task=TASK):return service.read_shared_scr_media(task,request)['choices']
-    def submit(key):return service.scr_project_import(TASK,request,None,'25','','','auto','original',None,False,'',JOB,1,key,None)
+    def submit(key,scenario=''):return service.scr_project_import(TASK,request,None,'25','','','auto','original',None,False,'',JOB,1,key,None,scenario)
     token=service.scr_features.trial.set(True)
     try:
         option,=choices()
@@ -598,15 +663,32 @@ def test_approved_movie_isolated_native_timeline(tmp_path,monkeypatch):
         request.state.author='iam:fixture'
         with pytest.raises(HTTPException):submit('movie:'+'0'*64)
         assert not queued
-        assert submit(option['id'])['analysis'] and len(queued)==1
+        with pytest.raises(HTTPException):submit(option['id'],'unknown')
+        assert submit(option['id'],'foreign')['analysis'] and len(queued)==1
         job=service.record(JOB)
         assert job['origin']=='00:59:59:00' and job['rate']=='24000/1001'
+        assert job['scr_scenario']=='foreign' and job['scr_scenario_explicit']
         assert job['rows'][0]['source_values']['in']=='00:00:21:00'
         assert job['rows'][0]['in']=='01:00:20:00'
         assert service.scr_import.cue_references(job)[0][0]==504
         assert service.shared_media.draft_path(service.ROOT,job)==movie
         assert not list(service.ROOT.rglob('*.mov')) and not choices()
         assert json.loads((tmp_path/(JOB+'.media-before.1')).read_text())==initial
+        assert service.media_file(JOB).path==movie
+        with pytest.raises(HTTPException):service.media_file(JOB,True)
+        cache=tmp_path/'.scr-preview'/(digest+'.mp4')
+        cache.parent.mkdir()
+        cache.write_bytes(b'proxy')
+        assert service.media_file(JOB,True).path==cache
+        service.rebase_scr_timecode(job,'00:00:16:00')
+        assert service.scr_import.cue_references(job)[0][0]==120
+        assert job['rows'][0]['in']=='00:00:21:00'
+        service.rebase_scr_timecode(job,'00:00:30:00')
+        assert service.scr_import.cue_references(job)[0] is None
+        assert 'in' not in job['rows'][0]
+        service.rebase_scr_timecode(job,'00:00:16:00')
+        assert job['rows'][0]['in']=='00:00:21:00'
+        assert job['rows'][0]['source_values']['in']=='00:00:21:00'
     finally:
         service.scr_features.trial.reset(token)
     with pytest.raises(HTTPException):service.media_file(JOB)
