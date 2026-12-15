@@ -651,6 +651,7 @@ customElements.define('cue-range',class extends HTMLElement{
    if(!e.isPrimary||e.button!==0||!this.config||this.config.recording||this.pointerEditing)return;
    const rect=this.lanes.getBoundingClientRect();
    if(!rect.width)return;
+   const resume=this.config.resumeRuler?.();
    this.config.pauseEditing?.();
    const fractionAt=x=>Math.max(0,Math.min(1,(x-rect.left)/rect.width));
    const left=this.lo,span=this.span,fraction=fractionAt(e.clientX),anchor=left+fraction*span;
@@ -681,6 +682,7 @@ customElements.define('cue-range',class extends HTMLElement{
     move(up);
     if(gesture==='zoom')return;
     seekAt(frameAt(up.clientX));
+    resume?.();
 
    };
    axis.onlostpointercapture=()=>{
@@ -1172,7 +1174,7 @@ customElements.define('cue-range',class extends HTMLElement{
     approve.classList.toggle('alignOriginalCue',alignOriginal);
     approve.title=alignOriginal?'对齐原声':align?'对齐实录':'确认加入正式台词';
     approve.setAttribute('aria-label',approve.title+' · '+item.text);
-    approve.onclick=align?()=>this.config.alignTiming?.(item,approve):()=>this.config.tracks.approve(item.row);
+    approve.onclick=align?()=>this.config.alignTiming?.(item,approve):()=>this.config.tracks.approve(item.row,approve);
    }else approve?.remove();
    let pending=lane.querySelector('.pendingCue');
    if(item.a==null&&!this.config.placePending){

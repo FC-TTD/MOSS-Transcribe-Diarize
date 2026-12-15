@@ -1,0 +1,18 @@
+# Nest only. Verify the existing read-only CIFS mounts before enabling.
+services:
+  scr:
+    environment:
+      SCR_TRIAL_MEDIA_ROOTS: '{"A项目中心":"/shared/project-center","译制片院线项目":"/shared/nas-27/theatrical"}'
+    volumes:
+      - type: bind
+        source: /mnt/ttd-project-center
+        target: /shared/project-center
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/ttd-media/nas-27/theatrical
+        target: /shared/nas-27/theatrical
+        read_only: true
+        bind:
+          create_host_path: false

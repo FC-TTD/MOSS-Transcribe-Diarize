@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="scr-build" content="21412-trial"><title>字幕编辑 · 台词校对</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="scr-build" content="21418-trial"><title>字幕编辑 · 台词校对</title>
 <link rel="stylesheet" href="./scr-source-table.css">
 <link rel="stylesheet" href="./scr-cast-panel.css">
 <style>
@@ -427,6 +427,10 @@ dialog.paperMetadataDialog output:not(:empty){display:block;margin-top:8px}
 #reelText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #reelLine #reelPlaylist{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:13px}
 #reelLine:has(:focus-visible) #reelText{text-decoration:underline;text-underline-offset:3px}
+#recordingExportStatus{display:block;margin-top:8px;font-size:14px;line-height:1.5;font-weight:600;overflow-wrap:anywhere}
+#recordingExportStatus[data-submission]{background:#f2f6f3;color:#22392b;padding:6px 8px;border-radius:4px}
+#recordingExportStatus[data-submission=error]{background:#fff2ee;color:#a42e25}
+#recordingExportStatus[data-submission=success]{background:#e2f4ea;color:#196045}
 /* The original and annotation pane stay on light paper even under a dark toolbar. */
 body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 @media(prefers-color-scheme:dark){
@@ -491,7 +495,10 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #qcImportDialog :is(button,summary):focus-visible{outline:2px solid var(--qc-accent);outline-offset:2px}
 #qcImportDialog #closeQC{width:36px;flex:none;padding:0;background:transparent;border-color:transparent;color:var(--qc-muted);font-size:22px;line-height:1}
 #scrAnalysisBanner{color:#765400;font-size:14px;font-weight:650;overflow-wrap:anywhere}
-#scrAnalysisBanner>span{display:inline-block;white-space:nowrap}
+#scrAnalysisBanner>span{white-space:normal}
+#scrAnalysisBanner{min-width:0;line-height:1.45}
+#scrAnalysisBanner[data-done]{color:inherit;font-weight:400}
+@media(max-width:900px){.scrEditor main>header{flex-wrap:wrap;height:auto}.scrEditor #scrAnalysisBanner{order:3;flex-basis:100%}}
 #scrAnalysisRetry{font-size:12px;margin-inline-start:6px;padding:2px 6px}
 @media(prefers-color-scheme:dark){
  #scrAnalysisBanner{color:#f6d36d}
@@ -564,14 +571,15 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
   </details>
   <div id="qcVideoRow" class="qcVideoRow qcMediaLine">
     <div class="qcVideoLine reviewFileRow">
-      <span><label class="qcSourceLabel"><input id="qcVideoSource" type="radio" name="qcSource" value="video" form="qcSourceChoice" disabled>替换视频</label><output id="qcVideoName">未选择文件</output></span>
-      <button id="pickVideo" type="button" title="可多选 R1 至 R12，按首帧时码自动切换">选择视频（可多选）</button>
+      <span><label class="qcSourceLabel"><input id="qcVideoSource" type="radio" name="qcSource" value="video" form="qcSourceChoice" disabled>本机视频</label><output id="qcVideoName">未选择文件</output></span>
+      <button id="pickVideo" type="button" title="可多选 R1 至 R12，按首帧时码自动切换">关联本机视频</button>
     </div>
     <div class="qcMediaActions" id="qcVideoActions" hidden>
       <label>播放声道 <select id="qcVideoChannel"><option value="stereo">立体声</option><option value="left">左声道</option><option value="right">右声道</option></select></label>
       <button id="resetVideo" type="button">移除视频</button>
     </div>
     <div id="qcReelStarts"></div>
+    <p style="font-size:13px;margin:4px 0">本机关联仅用于当前页面播放，可多选分卷。不会上传或更换项目素材。</p>
     <p id="qcVideoError" role="status"></p>
   </div>
   <h3 id="qcDocumentsTitle">对比文档</h3>
@@ -597,10 +605,12 @@ function toFrame(tc){const [h,m,s,f]=tc.split(/[:;]/).map(Number),minutes=h*60+m
 function stamp(pos){let n=origin+pos;if(drop){const rem=n%17982;n+=18*Math.floor(n/17982)+2*Math.max(0,Math.floor((rem-2)/1798))}const pad=x=>String(x).padStart(2,'0');return [Math.floor(n/nom/3600),Math.floor(n/nom/60)%60,Math.floor(n/nom)%60].map(pad).join(':')+(drop?';':':')+pad(n%nom)}
 const media=$('sourceMedia');
 let speed=1;
+const localOnly=assignedLocalMode();
+function assignedLocalMode(){return !!document.querySelector('meta[name=ttd-scr-workspace]')&&new URLSearchParams(location.search).get('panel')==='local'}
 function hasMedia(){return Boolean(d?.media)}
 let rulerSeekFrame=null,rulerNavigation=0;
 let rangePreviewTimer=null,rangePreviewTarget=null,lastRangeSeek=-Infinity;
-function hasPlayback(){return hasMedia()||qcKind==='video'}
+function hasPlayback(){return (hasMedia()&&!localOnly)||qcKind==='video'}
 function reelList(){return qcKind==='video'?qcAssets.video?.items:null}
 function reelStart(item){return item.start}
 function playerFrame(){
@@ -1043,28 +1053,61 @@ function actorPreview(i,visible=[],notes=visible){
 }
 let previewEnd=null;
 function trackLabel(i){return {role:d.rows[i].role,cueId:d.rows[i].cue_id,editRank:d.rows[i].timing_edit??0,screenHint:!!d.rows[i].screen_hint,manualDialogue:d.rows[i].subtitle_group==="对白",fromTranscript:d.rows[i].from_transcript,text:words(i),note:CueTools.trackHint(d.rows[i],d.lines),speechMarks:d.rows[i].speech_marks}}
-async function approveTrackCandidate(i){
- const row=d.rows[i],range=$('docRange');
- if(candidatePreview?.index===i){
-  if(anchor!==null)pause();commitCandidate(candidatePreview.pair);
-  if(!await rangesSaved())return;
- }
- if(!hasMedia()||locked()||locationDraft||punch||opened!==null||!Number.isInteger(row?.source)||!CueTools.pendingCandidate(row))return;
- if(!await clean()||updating||(reviewOpen&&!await frame.contentWindow.flushSourceFields?.()))return;
- if(updating||d.rows[i]!==row)return;
- updating=true;range.inert=true;pause();
- const position=head,left=range.browsing?range.lo:null;
- try{
-  await request(url,{method:'PATCH',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({action:'accept_match',row:row.source,revision:d.revision,reference_interval:row.timing_edit||row.reason==='台词待定位确认'?undefined:row.reference_interval})});
-  await reload();if(reviewOpen)await frame.contentWindow.refreshSourceReview();
-  const index=d.rows.findIndex(r=>r.source===row.source);
-  gotoFrame(position);setSelected(index);if(reviewOpen)frame.contentWindow.focusSource?.(row.source);
-  if(left!==null)range.panTo(left);
-  $('message').textContent='已加入正式台词，可撤销';
- }catch(e){$('message').textContent=e.message}
- finally{updating=false;range.inert=false;showState();tick()}
+// Serialize writes for one document revision. Repaint the two large views only once per burst.
+const timelineJobs=new Map();
+let timelineDrain=null;
+function queueTimeline(index,button,align=false){
+ const row=d.rows[index],id=row?.cue_id;
+ if(!id||timelineJobs.has(id)||locked()||!Number.isInteger(row.source)||punch||locationDraft||opened!==null||$('docRange').pointerEditing)return;
+ if(!align&&(!hasMedia()||!CueTools.pendingCandidate(row)))return;
+ const job={id,align,button,focus:button?.matches(':focus-visible')};
+ timelineJobs.set(id,job);
+ if(button){button.disabled=true;button.replaceChildren('…')}
+ $('message').textContent='正在保存 '+timelineJobs.size+' 处调整…';
+ if(!timelineDrain)timelineDrain=Promise.resolve().then(drainTimeline).finally(()=>{timelineDrain=null});
+ return timelineDrain;
 }
+async function drainTimeline(){
+ let error='',savedAny=false,last,attempted=false;
+ try{
+  if(!await clean(true)||(reviewOpen&&!await frame.contentWindow.flushSourceFields?.()))throw Error('请先完成当前编辑');
+  let revision=d.revision;
+  for(const job of timelineJobs.values()){
+   const i=d.rows.findIndex(r=>r.cue_id===job.id),row=d.rows[i];
+   if(!row||!Number.isInteger(row.source))throw Error('台词已变化，请刷新核对');
+   if(!job.align&&candidatePreview?.index===i){
+    pause();commitCandidate(candidatePreview.pair);
+    if(!await rangesSaved())throw Error('候选时间未保存');
+    revision=d.revision;
+   }
+   const body={revision,row:row.source,cue_id:job.id,timeline_receipt:true,
+    ...(job.align?{action:'foreign_review',choice:'align'}:{action:'accept_match',
+    reference_interval:row.timing_edit||row.reason==='台词待定位确认'?undefined:row.reference_interval})};
+   attempted=true;
+   const reply=await (await request(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+   if(reply.cue_id!==job.id||reply.revision!==revision+1)throw Error('保存回执异常，请刷新核对');
+   revision=reply.revision;savedAny=true;last=job;
+  }
+ }catch(e){error=e.message}
+ const batch=[...timelineJobs.values()];timelineJobs.clear();
+ try{
+  if(savedAny||attempted){
+   const range=$('docRange'),left=range.browsing?range.lo:null,id=d.rows[selected]?.cue_id;
+   await reload();
+   if(id)setSelected(d.rows.findIndex(r=>r.cue_id===id));
+   if(left!==null&&anchor===null)range.panTo(left);
+   if(reviewOpen)await frame.contentWindow.refreshSourceReview();
+   if(last?.focus&&id===last.id)range.querySelector('.activeLane .rangeBand')?.focus({preventScroll:true});
+  }
+ }catch(e){error='请刷新核对保存结果 · '+e.message}
+ finally{
+  for(const job of batch)if(job.button?.isConnected){job.button.disabled=false;job.button.replaceChildren(job.align?CueTools.alignTimingIcon():'↑')}
+  $('message').textContent=error||'时间轴调整已保存，可撤销';
+  if(timelineJobs.size)return drainTimeline();
+ }
+ return !error;
+}
+function approveTrackCandidate(i,button){return queueTimeline(i,button)}
 function episodeRoleCounts(current=''){
  const counts=new Map(Object.keys(d.role_library||{}).map(name=>[name,0]));
  if(current&&!counts.has(current))counts.set(current,0);
@@ -1148,23 +1191,11 @@ function trackItem(j){
  return {row:j,a:pair?.[0]??null,b:pair?.[1]??null,...trackLabel(j),pendingMatch,added:row.added,
   alignToOriginal:reviewOpen&&d.scr_role!=='reader'&&pair&&!pendingMatch&&timing&&(row.in!==timing.in||row.out!==timing.out)};
 }
-async function alignOriginalTiming(item,button){
- const range=$('docRange');
- if(locked()||range.pointerEditing)return;
- const returnFocus=button.matches(':focus-visible');
- button.disabled=true;
- try{
-  if(!await clean()||!reviewOpen)return;
-  const index=d.rows.findIndex(row=>row.cue_id===item.cueId);
-  if(index<0)return;
-  const source=d.rows[index].source;
-  if(source==null)return;
-  pause();
-  setSelected(index);
-  if(await frame.contentWindow.alignForeignReview?.(source)){
-   if(returnFocus&&selected===index)range.querySelector('.activeLane .rangeBand')?.focus({preventScroll:true});
-  }else $('message').textContent=frame.contentDocument?.getElementById('topnote')?.textContent||'本句时码未保存';
- }finally{if(button.isConnected)button.disabled=false}
+function alignOriginalTiming(item,button){
+ if(reviewOpen)return queueTimeline(d.rows.findIndex(r=>r.cue_id===item.cueId),button,true);
+}
+function resumeRuler(){
+ return anchor!==null&&!punch?()=>{if(!punch&&anchor===null)run()}:null;
 }
 function setRangeEditor(i=selected,{keepView=false}={}){
  if(usesReviewTimeline()){
@@ -1175,7 +1206,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
   const select=j=>delivery?selectReviewCue(reviewCatalog[j]):reviewDesk?.choose(reviewCatalog[j].id,false);
   $('docRange').setRange({row:c?.row??null,a:c?.a??null,b:c?.b??null,rate,min:0,max:maxFrame(),stamp,
    keepView,review:true,readOnly:!editable,reviewWorkspace:true,multiSelect:editable,selectionScope:reviewReference+'/'+reviewRevision,tracks:reviewSpeechTrack(),waveSource:reviewWave,
-   context:c?[c]:[],catalog:()=>catalog,position:at,seek:gotoFrame,showUnplaced:!delivery,
+   context:c?[c]:[],catalog:()=>catalog,position:at,resumeRuler,seek:gotoFrame,showUnplaced:!delivery,
    select,edit:delivery?select:j=>reviewDesk?.choose(reviewCatalog[j].id),
    alignTiming:editable?alignReviewTiming:undefined,
    pauseEditing:()=>{previewEnd=null;pause()},locate:gotoFrame,positionDrag:previewRangeFrame,
@@ -1191,7 +1222,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
  if(candidatePreview&&candidatePreview.index!==i)candidatePreview=null;
  const range=$('docRange'),p=trackInterval(i);
  if(!d.rows[i]&&!(hasMedia()&&i===-1)){
-  range.setRange(hasMedia()?{tracks:mediaTracks(),review:reviewOpen,row:null,a:null,b:null,rate,min:0,max:maxFrame(),stamp,context:[],catalog:()=>[],position:now(),seek:gotoFrame,waveSource:url+'/waveform/',undo,undoLabel}:null);return
+  range.setRange(hasMedia()?{tracks:mediaTracks(),review:reviewOpen,row:null,a:null,b:null,rate,min:0,max:maxFrame(),stamp,context:[],catalog:()=>[],position:now(),resumeRuler,seek:gotoFrame,waveSource:url+'/waveform/',undo,undoLabel}:null);return
  }
  const cueId=d.rows[i]?.cue_id;
  const min=0,max=maxFrame(),recording=!!punch||opened!==null;
@@ -1199,7 +1230,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
  const context=CueTools.rangeContext(order,i,trackItem),catalog=()=>order.map(trackItem);
  range.setRange({tracks:mediaTracks(),review:reviewOpen,placePending:true,selectionScope:key+'/'+d.revision,row:i,a:p?.[0]??null,b:p?.[1]??null,rate,min,max,stamp,context,catalog,waveSource:hasMedia()?url+'/waveform/':null,position:now(),recording,undo,undoLabel,
   pauseEditing:()=>{previewEnd=null;pause();tick()},
-  seek:frame=>{
+  resumeRuler,seek:frame=>{
    if(recording)return;seekWorkspace(frame);
    if(!candidatePreview&&editing===null&&lastActive>=0&&!range.dirty&&!range.items.some(item=>item.row===lastActive))setRangeEditor(lastActive);
   },
@@ -1298,13 +1329,48 @@ const assignedWorkspace=Boolean(document.querySelector('meta[name=ttd-scr-worksp
 if(assignedWorkspace){
  $('castView').hidden=false;document.body.classList.add('scrEditor');
  $('backProjects').hidden=false;$('scrDeliveryStatus').hidden=false;$('newProject').hidden=true;
- window.addEventListener('focus',async()=>{
-  if(!d)return;
+ const status=$('scrDeliveryStatus');
+ status.setAttribute('role','status');
+ status.setAttribute('aria-live','polite');
+ let polling=false;
+ async function pollAdoption(force=false){
+  const before=d?.scr_delivery;
+  if(!before?.project||document.hidden||polling||submittingEdition)return;
+  if(!force&&(before.submitted==null||before.submitted===before.adopted))return;
+  polling=true;
   try{
-   const receipt=await(await request(url+'/rec-receipt')).json();
-   if(receipt.project===d.scr_delivery?.project){d.scr_delivery=receipt;showSCRDelivery();syncSubmission();void refreshReviewMaterials();}
-  }catch(e){$('scrDeliveryStatus').textContent=e.message;}
- });
+   const next=await(await request(url+'/rec-receipt')).json();
+   if(before!==d?.scr_delivery||submittingEdition||next.project!==before.project||
+      (next.submitted??-1)<(before.submitted??-1)||(next.adopted??-1)<(before.adopted??-1))return;
+   if(next.submitted!==before.submitted||next.adopted!==before.adopted||
+      JSON.stringify(next.adoption)!==JSON.stringify(before.adoption)){
+    d.scr_delivery=next;
+    renderAdoption(next);
+    syncSubmission();
+   }
+   if(force)void refreshReviewMaterials();
+  }catch(e){
+   if(force&&before===d?.scr_delivery&&!submittingEdition)status.title='回执刷新失败 · '+e.message;
+  }finally{polling=false;}
+ }
+ window.addEventListener('focus',()=>pollAdoption(true));
+ document.addEventListener('visibilitychange',()=>pollAdoption(true));
+ setInterval(()=>pollAdoption(),3000);
+}
+function renderAdoption(receipt){
+ const el=$('scrDeliveryStatus'),a=receipt.adoption;
+ const stamp=a?.at!=null?new Date(a.at*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+ const details=receipt.adopted==null?'':['REC 已采纳 v'+receipt.adopted,...(a?.version===receipt.adopted?[a.name,stamp]:[])].filter(Boolean).join(' · ');
+ const text=receipt.submitted==null?'尚未提交至 REC 录音':
+  receipt.adopted===receipt.submitted?details:'等待 REC 采纳 v'+receipt.submitted+(details?'（'+details+'）':'');
+ el.title=text+'。项目采纳回执不代表每位录音师均已读。';
+ if(!['error','busy'].includes(el.dataset.submission))el.textContent=text;
+ for(const id of ['recordingExportStatus','message']){
+  const slot=$(id);
+  if(slot&&slot.dataset.submission==='success'&&slot.textContent===slot.dataset.sent){
+   slot.textContent=text;slot.dataset.sent=text;
+  }
+ }
 }
 function showSCRDelivery(){
  if(!assignedWorkspace)return;
@@ -1316,9 +1382,7 @@ function showSCRDelivery(){
  const receipt=d.scr_delivery||{};
  showReviewFiles();
  if(receipt.project)$('backProjects').href='./?task='+encodeURIComponent(receipt.project);
- $('scrDeliveryStatus').textContent=receipt.submitted==null?'尚未提交至 REC 录音':
-  receipt.adopted===receipt.submitted?'REC 已接收 · v'+receipt.adopted:
-  '等待 REC 接收 · v'+receipt.submitted+(receipt.adopted==null?'':'（已接收 v'+receipt.adopted+'）');
+ renderAdoption(receipt);
 }
 function syncSubmission(){
  const rev=assignedWorkspace?d.scr_delivery?.submitted:d.submitted_revision,link=$('submittedFile');
@@ -1329,7 +1393,7 @@ function syncSubmission(){
  syncScheduleVersions();
  link.hidden=!rev;if(rev){link.href=url+'/submissions/'+rev+'/xlsx';link.textContent='已提交 v'+rev+' ↓';link.title='下载此版本的四列审校表'}
  const shareNotes=assignedWorkspace&&!!readRecordingColumns?.().flat().includes('work_note');
- $('submitEdition').disabled=d.scr_role==='reader'||(assignedWorkspace ? rev===d.revision&&!shareNotes : typeof window.workbenchPreview?.submit==='function' ? d.shared_revision===d.revision : rev===d.revision);
+ $('submitEdition').disabled=submittingEdition||importInProgress()||d.scr_role==='reader'||(assignedWorkspace ? rev===d.revision&&!shareNotes : typeof window.workbenchPreview?.submit==='function' ? d.shared_revision===d.revision : rev===d.revision);
  const needsConfirmation=assignedWorkspace&&d.scr_director_confirmation;
  const confirmed=needsConfirmation&&d.scr_confirmed?.revision===d.revision;
  const scope=$('scrRecordingScope');
@@ -1347,16 +1411,56 @@ function syncSubmission(){
  updateAnalysis(d);
  $('submitEdition').textContent=assignedWorkspace||typeof window.workbenchPreview?.submit==='function' ? '提交至 REC 录音' : '提交审校版';
 }
-let analysisTimer,analysisCountdown,analysisSample;
+function importInProgress(){return ['uploading','preparing','committing'].includes(d?.scr_import_state)}
+let analysisTimer,analysisCountdown,analysisSample,importTimer;
+async function watchReplacement(snapshot){
+ if(d!==snapshot||!assignedWorkspace||!importInProgress())return;
+ const progress=$('scrAnalysisProgress');
+ $('scrAnalysisBanner').hidden=false;
+ $('scrAnalysisRetry').hidden=true;
+ $('scrAnalysisETA').textContent='';
+ progress.textContent='素材导入中 · 当前仍为旧稿，请等待完成';
+ try{
+  const state=await (await request('./api/scr/projects/'+encodeURIComponent(d.scr_delivery.project)+'/processing')).json();
+  if(d!==snapshot)return;
+  d.scr_import_state=state.state;
+  if(!importInProgress()){
+   if(state.revision!==d.revision){
+    d.scr_import_state='committing';
+    progress.textContent='素材已更新，请刷新后核对新版';
+   }else{
+    updateAnalysis(d);syncSubmission();
+    if(['failed','cancelled'].includes(state.state))progress.textContent='导入未完成 · 保留原稿';
+   }
+   return;
+  }
+ }catch{
+  if(d!==snapshot)return;
+  progress.textContent='导入状态待确认，正在重连…';
+ }
+ importTimer=setTimeout(()=>watchReplacement(snapshot),3000);
+}
 function updateAnalysis(state){
  const bar=$('analysisBar'),status=$('scrAnalysisStatus'),button=$('analysisRetry');
  clearTimeout(analysisTimer);
  clearInterval(analysisCountdown);
  const label={off:'原声尚未识别',queued:'等待识别原声',transcribing:'正在分析对白',failed:'对白分析失败',ready:'对白分析完成'}[state.scr_analysis];
  const banner=$('scrAnalysisBanner'),retry=$('scrAnalysisRetry');
- retry.hidden=d.scr_role==='reader'||state.scr_analysis!=='failed';
+ const count=state.segment_count??d.segments?.length??0;
+ const empty=state.scr_analysis==='ready'&&!count;
+ const canStart=state.scr_analysis==='failed'||state.scr_analysis==='off'||empty;
+ retry.hidden=d.scr_role==='reader'||!canStart||d.scr_confirmed?.revision===d.revision;
+ retry.textContent=state.scr_analysis==='off'?'识别原声':'重试';
+ banner.toggleAttribute('data-done',state.scr_analysis==='ready'&&!empty);
  bar.hidden=!assignedWorkspace||!hasMedia()||!label;
- banner.hidden=bar.hidden||state.scr_analysis==='ready'||state.scr_analysis==='off';
+ banner.hidden=!assignedWorkspace;
+ const progressLabel=$('scrAnalysisProgress');
+ if(bar.hidden){
+  retry.hidden=true;
+  progressLabel.textContent=hasMedia()?'暂无分析状态，请核对素材':!d.rows.length?'暂无台词，请核对台本':
+    d.source_format==='project'?'中央台本 · 仅显示已保存的原始字段':'仅台本 · 未附分析音视频';
+  $('scrAnalysisETA').textContent='';
+ }
  if(banner.hidden){
   analysisSample=null;
   $('scrAnalysisETA').textContent='';
@@ -1366,7 +1470,10 @@ function updateAnalysis(state){
  const message=CueTools.recognitionLabel(state.scr_analysis_message||label);
  status.textContent=message;
  if(!banner.hidden){
-  const text=state.scr_analysis==='failed'?'对白分析未完成'
+  const text=state.scr_analysis==='failed'?'对白分析失败 · '+(state.scr_analysis_message||'请核对音轨')
+   :empty?'未识别到对白，请核对音轨'
+   :state.scr_analysis==='off'?'素材已导入 · 未启动对白分析'
+   :state.scr_analysis==='ready'?'分析完成 · '+count+' 段原声'
    :state.scr_analysis==='transcribing'&&message==='等待识别原声'?label:message;
   const progress=$('scrAnalysisProgress');
   const eta=$('scrAnalysisETA');
@@ -1389,7 +1496,7 @@ function updateAnalysis(state){
    const percent=Math.floor(completed*100/total);
    summary=phase+' · '+percent+'%（'+completed+'/'+total+unit+'）';
   }else analysisSample=null;
-  const stagedSummary=CueTools.analysisStage(state)+summary;
+  const stagedSummary=(['queued','transcribing'].includes(state.scr_analysis)?CueTools.analysisStage(state):'')+summary;
   if(progress.textContent!==stagedSummary)progress.textContent=stagedSummary;
   banner.title=message;
   const updateETA=()=>{
@@ -1407,7 +1514,7 @@ function updateAnalysis(state){
  summary.textContent=label;
  summary.title=status.textContent;
  const canReviewAgain=state.scr_analysis==='ready' && d.scr_scenario==='original' && d.rows.length>0 && d.scr_confirmed?.revision!==d.revision;
- button.hidden=d.scr_role==='reader'||(!canReviewAgain&&!['failed','off'].includes(state.scr_analysis));
+ button.hidden=d.scr_role==='reader'||d.scr_confirmed?.revision===d.revision||(!canReviewAgain&&!canStart);
  button.textContent=canReviewAgain?'重新对照台本':state.scr_analysis==='failed'?'继续识别':'识别原声';
  CueTools.refreshExport();
  if(['queued','transcribing'].includes(state.scr_analysis))analysisTimer=setTimeout(async()=>{
@@ -1420,7 +1527,12 @@ function updateAnalysis(state){
      clearInterval(analysisCountdown);
      $('scrAnalysisProgress').textContent='请重新登录查看处理进度';
      $('scrAnalysisETA').textContent='';
-    }else analysisTimer=setTimeout(()=>updateAnalysis(state),4000);
+    }else{
+    clearInterval(analysisCountdown);
+    $('scrAnalysisProgress').textContent='进度暂不可用，正在重连…';
+    $('scrAnalysisETA').textContent='';
+    analysisTimer=setTimeout(()=>updateAnalysis(state),4000);
+   }
    }
  },5000);
 }
@@ -1450,12 +1562,19 @@ $('analysisRetry').onclick=async()=>{
  dialog.append(msg,actions);dialog.showModal();
 };
 let submittingEdition=false;
+function submitFeedback(value,state='busy'){
+ for(const id of ['recordingExportStatus','scrDeliveryStatus','message']){
+  const el=$(id);if(el){el.setAttribute('role',state==='error'?'alert':'status');el.dataset.submission=state;el.dataset.sent=value;el.textContent=value}
+ }
+}
 $('submitEdition').onclick=async()=>{
- if(submittingEdition)return;
+ if(submittingEdition||importInProgress())return;
  submittingEdition=true;
  $('submitEdition').disabled=true;
+ $('submitEdition').textContent='正在提交…';
+ submitFeedback('正在保存并提交至 REC 录音…');
  try{
- if(!await clean())return;
+ if(!await clean())throw Error('请先完成当前编辑并确认保存成功');
  const res=await(await request(url+'/submissions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:d.revision,cues:assignedWorkspace?Array.from($('scrSelectedCues').selectedOptions,o=>o.value):undefined,columns:assignedWorkspace?readRecordingColumns?.():undefined,share_work_notes:assignedWorkspace&&!!readRecordingColumns?.().flat().includes('work_note')})})).json();
  if(assignedWorkspace)d.revision=res.revision;
  d.submitted_revision=res.revision;
@@ -1463,9 +1582,10 @@ $('submitEdition').onclick=async()=>{
   await window.workbenchPreview.submit(res.revision);
   d.shared_revision=res.revision;$('message').textContent='已提交至 REC · v'+res.revision;
  }else if(res.delivery){
-  d.scr_delivery=res.delivery;showSCRDelivery();void loadScheduleEditions();
+  d.scr_delivery=res.delivery;showSCRDelivery();submitFeedback('审校版 v'+res.revision+(res.delivery.adopted===res.revision?' 已由录音师采用':' 已送达 REC，等待录音师采用'),'success');if(res.delivery.adopted===res.revision)renderAdoption(res.delivery);void loadScheduleEditions();
  }else{$('message').textContent='已提交整集审校版 v'+res.revision;}
- }catch(e){$(assignedWorkspace?'scrDeliveryStatus':'message').textContent=e.message}finally{submittingEdition=false;syncSubmission();if(recExportDialog?.open)$('recordingExportStatus').textContent=$('scrDeliveryStatus').textContent;}
+ }catch(e){submitFeedback((e.status&&e.status<500?'提交失败 · ':'未能确认送达，请核对版本 · ')+e.message,'error')}
+ finally{submittingEdition=false;$('submitEdition').textContent=assignedWorkspace?'提交至 REC 录音':'提交审校版';syncSubmission()}
 };
 function updateTools(){
  if(d)syncSubmission();
@@ -1694,12 +1814,14 @@ async function reload(refreshPaper=true){
  const previousMedia=d?.media;
  d=await(await request(url+'/workspace?source_review=true')).json();
  if(assignedWorkspace){
-  updateAnalysis(d);
+  clearTimeout(importTimer);
+  if(importInProgress())void watchReplacement(d);
+  else updateAnalysis(d);
   showSCRDelivery();
  }
  const [num,den=1]=d.rate.split('/').map(Number);rate=num/den;nom=Math.round(rate);drop=d.origin.includes(';');origin=toFrame(d.origin);
  $('workspace').hidden=false;$('views').hidden=false;$('listTitle').hidden=true;
- if(hasMedia()&&(!media.getAttribute('src')||previousMedia!==d.media)){
+ if(!localOnly&&hasMedia()&&(!media.getAttribute('src')||previousMedia!==d.media)){
   if(previousMedia&&previousMedia!==d.media){
    $('docRange').setRange(null);
    selectQC();
@@ -1716,7 +1838,7 @@ async function reload(refreshPaper=true){
  if(hasMedia()&&opened!=null&&media.paused)position(opened);
  if(refreshPaper&&assignedWorkspace&&activeDesk==='delivery'&&!actorSchedule&&!$('scheduleEdition').value)await showScheduleDelivery(false);
 }
-async function clean(){if(candidatePreview&&anchor!==null)pause();await formWrite;await cellQueue;if(cellError)return false;if(!await rangesSaved())return false;if(punch||!leaveEdit())return false;if(saved!==changes||busy||blocked||updating){$('message').textContent=blocked?'任务已在其他窗口修改，请刷新':'请等拍点保存后再操作';return false}return true}
+async function clean(inQueue=false){if(!inQueue&&timelineDrain&&!await timelineDrain)return false;if(candidatePreview&&anchor!==null)pause();await formWrite;await cellQueue;if(cellError)return false;if(!await rangesSaved())return false;if(punch||!leaveEdit())return false;if(saved!==changes||busy||blocked||updating){$('message').textContent=blocked?'任务已在其他窗口修改，请刷新':'请等拍点保存后再操作';return false}return true}
 async function rangesSaved(){
  const range=$('docRange'),conflicts=range.conflicts;await range.queue;
  if(conflicts!==range.conflicts)return false;
@@ -3249,6 +3371,7 @@ function scheduleReviewPoll(){
  if(ScrReview.processing(reviewMaterials))reviewPoll=setTimeout(()=>void refreshReviewMaterials(),3000);
 }
 async function refreshReviewMaterials(activate=false,report=false){
+ if(localOnly)return;
  const project=d?.scr_delivery?.project;
  if(!project)return;
  const sequence=++reviewRead;
@@ -3315,10 +3438,15 @@ function selectQC(source=''){
    qcAudio.pause();qcAudio.removeAttribute('src');qcAudio.load();
    seekReel(Math.round(at*rate),playing);routeQCVideoAudio();showQCTrack();return;
  }
- if(!qcKind&&!d.media){
+ if(!qcKind&&(!d.media||localOnly)){
    media.pause();media.removeAttribute('src');media.load();qcSeek=null;qcResume=false;
    head=Math.round(at*rate);anchor=null;$('stage').closest('.screen').classList.remove('hasPicture');
    showQCTrack();tick();return;
+ }
+ if(localOnly&&qcKind!=='video'){
+   qcKind='';activeQC='';
+   $('message').textContent='本机模式请先关联视频，项目音轨请从「开始审校」进入。';
+   showQCTrack();return;
  }
  const picture=qcKind==='video'?qcUrl:source==='saved'&&ref?.has_picture?ScrReview.audioPath(reviewMaterials.scope.project,ref.id).replace('/audio?','/picture?'):originalMediaURL();
  if(media.getAttribute('src')!==picture){
@@ -3584,7 +3712,7 @@ async function openAssignedPlaylist(){
   const data=await (await request('./api/scr/projects/'+encodeURIComponent(project)+'/shared-media')).json();
   if(generation!==qcProbeSequence.video||activeQC)return;
   const videos=(data.choices||[]).filter(item=>item.kind==='video').sort((a,b)=>a.origin.localeCompare(b.origin));
-  if(videos.length<2)return;
+  if(!videos.length)return;
   const settingsKey=JSON.stringify(['scr-playlist',d.scr_account,key,d.rate,d.origin,videos.map(v=>[v.id,v.origin])]);
   let overrides;
   try{overrides=JSON.parse(localStorage.getItem(settingsKey))}catch{}
@@ -3602,6 +3730,12 @@ async function openAssignedPlaylist(){
 }
 function openReviewTools(){
  if(!editorReviewFiles)$('qcReviewFiles').append(qcPlayer.videoRow);
+ if(localOnly){
+   $('qcReviewFiles').replaceChildren(qcPlayer.videoRow);
+   $('qcSourceChoice').hidden=true;
+   $('qcImportTitle').textContent='关联本机视频';
+   qcImportDialog.showModal();return;
+ }
  qcImportDialog.showModal();void refreshReviewMaterials(false,true);
 }
 
@@ -4101,11 +4235,13 @@ function openRecordingExport(){
   const workbook=document.createElement('a');workbook.textContent='选角工作表 Excel';workbook.href=url+'/cast.xlsx';
   const status=document.createElement('small');status.id='recordingExportStatus';status.textContent=$('scrDeliveryStatus').textContent;
   const captions=['docx','xlsx'].map(kind=>{const a=document.createElement('a');a.textContent='配音字幕表 '+(kind==='docx'?'Word':'Excel');return a});
-  links.append(workbook,$('scheduleWord'),$('scheduleExcel'),...captions);dialog.insertBefore(links,footer);dialog.insertBefore(status,footer);
+  links.append(workbook,$('scheduleWord'),$('scheduleExcel'),...captions);dialog.insertBefore(links,footer);
   dialog.insertBefore($('scrRecordingScope'),footer);
   const noteInfo=document.createElement('small');
   noteInfo.textContent='提交时自动确认当前版本。勾选「工作备注」可将本人的备注署名追加到 REC。';
   if(assignedWorkspace)dialog.insertBefore(noteInfo,footer);
+  status.setAttribute('role','status');
+  dialog.insertBefore(status,footer);
   footer.prepend($('submitEdition'));
   dialog.addEventListener('change',syncSubmission);
   syncSubmission();
@@ -4296,6 +4432,11 @@ reload().then(async()=>{
  await switchView(true,true);
  if(!assignedWorkspace)return;
  const locationUrl=new URL(location.href);
+ if(localOnly){
+   openReviewTools();
+   $('message').textContent='本机视频仅在本页播放，不上传。请核对卷号和首帧时码。';
+   return;
+ }
  const startReview=locationUrl.searchParams.get('track')==='review';
  if(locationUrl.searchParams.get('panel')==='export'){
    locationUrl.searchParams.delete('panel');history.replaceState(null,'',locationUrl);

@@ -1,7 +1,7 @@
 (function () {
   const tableFormats=new Set(['csv','tsv','xlsx','xls','ods']);
   const timingHeader=/时间|time|\b(in|out|start|end)\b|时码|入点|出点|时间码/i;
-  const dialogueHeader=/^(?:(?:中文|译文)?台词(?:原文|内容)?|原台词|(?:中文)?对白|对话|正文|文本|字幕文本|dialogue|line|text)$/i;
+  const dialogueHeader=/^(?:(?:中文|译文)?台词(?:原文|内容)?|原台词|(?:中文)?对白|对话|正文|文本|字幕文本|dialogue|line|text|dialog|original dialogue|original|原文|原文台词|外文台词|英文台词|英文对白)$/i;
   function isTable(job) {
     return tableFormats.has(job.source_format) || ['timed','mixed'].includes(job.scr_source_type) ||
       (job.lines.some(line=>line.includes('\t')) && job.rows.some(row=>row.source_values));
@@ -13,7 +13,58 @@
   }
   // Keep source characters (including the separator) for selection and annotation offsets.
   const pair=/^(\s*\d{1,2}:\d{2}:\d{2}(?:[:;]\d{2})?)(\s*[-–—~～至]\s*)(\d{1,2}:\d{2}:\d{2}(?:[:;]\d{2})?\s*)$/;
+  // Central scripts store the verbatim dialogue in lines and its other source
+  // fields separately. Keep the annotation/selection nodes on the original offsets.
+  const projections=new WeakMap();
+  function centralSheet(container,job){
+    const rows=new Map();
+    for(const row of [...job.rows,...(job.other_rows||[])]){
+      const source=row.source_values;
+      if(row.added||!source||rows.has(row.line)||source.text!==job.lines[row.line])continue;
+      rows.set(row.line,source);
+    }
+    const header='时间码\t角色\t台词';
+    const grid=container.querySelector('#manuscriptText')||container;
+    projections.set(grid,rows);
+    container.classList.add('sourceSheet');
+    container.style.setProperty('--source-cols','minmax(7.4rem,1fr) minmax(6rem,1fr) minmax(9rem,4fr)');
+    return {table:true,header,dialogueColumn:2};
+  }
+  function centralCells(root,header,rows){
+    const labels=document.createElement('div');
+    labels.className='sourceSheetRow sourceSheetHeader';
+    for(const value of header.split('\t')){
+      const el=document.createElement('span');el.className='sourceSheetCell';el.textContent=value;labels.append(el);
+    }
+    const nodes=Array.from(root.querySelectorAll('.sourceSheetRow'));
+    const first=nodes.findIndex((_,i)=>rows.has(i));
+    for(const [index,line] of nodes.entries()){
+      const source=rows.get(index);
+      if(!source)continue;
+      const wrapper=document.createElement('span');
+      wrapper.className='sourceSheetRow';
+      wrapper.dataset.sheetRow=String(index+1);
+      const at=document.createElement('span'),role=document.createElement('span');
+      at.className='sourceSheetCell sourceTimecode';
+      for(const time of [source.in,source.out]){
+        if(!time)continue;
+        const part=document.createElement('span');part.style.display='block';part.textContent=time;at.append(part);
+      }
+      if(!at.childNodes.length)at.textContent='—';
+      role.className='sourceSheetCell';role.textContent=source.role||'—';
+      line.before(wrapper);
+      if(index===first)wrapper.before(labels);
+      line.classList.remove('sourceSheetRow');
+      line.classList.add('sourceSheetCell','sourceDialogueCell');
+      line.firstElementChild?.classList.remove('sourceSheetCell','sourceFullRow');
+      wrapper.append(at,role,line);
+    }
+  }
   function setup(container,job) {
+    projections.delete(container.querySelector('#manuscriptText')||container);
+    if((job.source_format==='project'||job.scr_project_source_revision!=null)&&!job.lines.some(line=>line.includes('\t'))){
+      return centralSheet(container,job);
+    }
     const table=isTable(job);
     container.classList.toggle('sourceSheet',table);
     const count=Math.max(1,...job.lines.map(line=>line.split('\t').length));
@@ -50,7 +101,8 @@
     }
     if(table&&job.lines.some(line=>line.includes('\t')))container.style.setProperty('--source-cols',weights.join(' '));
     else container.style.removeProperty('--source-cols');
-    return {table,header,dialogueColumn:cells.findIndex(cell=>dialogueHeader.test(cell.trim()))};
+    const chinese=cells.findIndex(cell=>/^(?:中文台词|中文对白|译文台词)$/.test(cell.trim()));
+    return {table,header,dialogueColumn:chinese>=0?chinese:cells.findIndex(cell=>dialogueHeader.test(cell.trim()))};
   }
   function cells(lineNode,line,number,header) {
     lineNode.classList.add('sourceSheetRow');
@@ -134,6 +186,7 @@
     return select;
   }
   function filterSource(root,header){
+    if(projections.has(root))centralCells(root,header,projections.get(root));
     if(!header)return;
     const nodes=[...root.querySelectorAll('.sourceSheetRow')],head=nodes.find(n=>n.classList.contains('sourceSheetHeader'));
     if(head)return filterRoles(root,roleCell(head,header),nodes.filter(n=>n!==head&&roleCell(n,header)).map(n=>[n,n.dataset.filterRole||roleCell(n,header).textContent.trim()]));

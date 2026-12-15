@@ -1,4 +1,5 @@
 """Read common screenplay, lyric, office and subtitle documents locally."""
+import scr_features
 import csv
 import io
 import re
@@ -93,8 +94,19 @@ def office_lines(ext, data, flat_word=False, preserve_table=False):
             for block in body:
                 if block.tag.endswith('}tbl'):
                     separator = '\n' if preserve_table else ' '
-                    rows=['\t'.join(separator.join(paragraph(p) for p in cell.findall('.//{*}p')) for cell in row.findall('{*}tc'))
-                          for row in block.findall('{*}tr')]
+                    structured = preserve_table and scr_features.enhanced_tables()
+                    rows=[]
+                    for row in block.findall('{*}tr'):
+                        cells=[]
+                        for cell in row.findall('{*}tc'):
+                            value=separator.join(paragraph(p) for p in cell.findall('.//{*}p'))
+                            # Word tabs inside one cell are not column separators.
+                            cells.append(value.replace('\t','    ') if structured else value)
+                            span=cell.find('{*}tcPr/{*}gridSpan')
+                            if structured and span is not None:
+                                width=int(next((v for k,v in span.attrib.items() if k.endswith('}val')), '1'))
+                                cells.extend(['']*(min(width,64)-1))
+                        rows.append('\t'.join(cells))
                     output.extend(rows if preserve_table else table_dialogue(rows))
                 else:
                     output.extend(paragraph(p) for p in block.iter() if p.tag.endswith('}p'))

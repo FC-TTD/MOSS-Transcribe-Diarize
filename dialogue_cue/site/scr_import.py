@@ -1,5 +1,6 @@
 """Read SCR source cues without rewriting their original timecodes."""
 from bisect import bisect_left, bisect_right
+import scr_features
 import math
 import re
 from fractions import Fraction
@@ -33,7 +34,17 @@ def header_fields(cells):
         value = HEADER_SPACING.sub(' ', cell.strip().lower())
         for key, aliases in HEADERS.items():
             if value in aliases:
-                columns.setdefault(key, index)
+                # A bilingual script can put the original dialogue first.
+                # Review the Chinese column and retain both in the source sheet.
+                if scr_features.enhanced_tables() and key=='text' and value in ('中文台词','中文对白','译文台词'):
+                    columns[key]=index
+                else:
+                    columns.setdefault(key, index)
+                break
+    if scr_features.enhanced_tables() and 'text' not in columns and ('role' in columns or 'range' in columns or 'in' in columns):
+        for i, cell in enumerate(cells):
+            if cell.strip().lower() in ('原文','外文台词','英文台词','英文对白','原文台词','original dialogue','dialog','original'):
+                columns['text'] = i
                 break
     return columns if 'text' in columns else {}
 
@@ -124,7 +135,8 @@ def import_document(name, data, draft, mode='auto', *, review=False):
         label = raw.strip(' \t')
         if '\t' not in label:
             heading = timing.SCENE.search(label)
-            title = first_header is not None and line<first_header and DOCUMENT_TITLE.search(label)
+            title = first_header is not None and line<first_header and (
+                DOCUMENT_TITLE.search(label) or scr_features.enhanced_tables() and re.fullmatch(r'《.+》|第\s*[零〇一二三四五六七八九十百0-9]+\s*集',label))
             reel = re.fullmatch(r'第[一二三四五六七八九十百0-9]+本',label)
             if heading or title or reel:
                 if heading or reel:scene = label
@@ -165,7 +177,13 @@ def import_document(name, data, draft, mode='auto', *, review=False):
         if not any(original.values()):
             continue
         text = original['text']
-        at = max(0,raw.rfind(text))
+        # A translation or note may repeat the dialogue. Anchor edits to the declared column.
+        if scr_features.enhanced_tables() and 'text' in header and len(raw.split('\t')) > header['text']:
+            cells = raw.split('\t')
+            cell = cells[header['text']]
+            at = sum(len(c)+1 for c in cells[:header['text']]) + len(cell)-len(cell.lstrip())
+        else:
+            at = max(0,raw.rfind(text))
         row = dict(line=line,a=at,b=min(len(raw),at+len(text)),order=line,
                    role=speaker_name(original['role']),corrected_text=text,ids=[],status='review',
                    group='对白' if original['role'] else '正文',section=section,

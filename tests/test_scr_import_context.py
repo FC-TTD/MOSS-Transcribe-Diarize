@@ -1,0 +1,464 @@
+"""Synthetic Word, NAS and browser checks for the employee trial. No customer files."""
+import hashlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+from unittest.mock import patch
+from urllib.parse import urlparse
+import zipfile
+import wave
+
+import pytest
+from fastapi import HTTPException
+from starlette.requests import Request
+
+SITE=Path(__file__).resolve().parents[1]/'dialogue_cue'/'site'
+TRIAL=SITE/'trial21412'
+with patch.object(sys, 'path', [str(SITE),*sys.path]):
+    import service
+
+TASK='00000000-0000-0000-0000-000000000003'
+JOB='a'*32
+
+
+def word(foreign=False):
+    def para(text):
+        return f'<w:p><w:r><w:t>{text}</w:t></w:r></w:p>'
+    data=[['时间码','角色','中文台词'],['00:00:01','解说','这是一座岛。'],['00:00:03','船长','海面很平静。']]
+    if foreign:
+        for cells,english,note in zip(data,['Original dialogue','An island.','A calm sea.'],['备注','这是一座岛。','']):
+            cells[2:]=[english,cells[2],note]
+    table=''.join('<w:tr>'+''.join('<w:tc>'+para(col)+'</w:tc>' for col in row)+'</w:tr>' for row in data)
+    stream=io.BytesIO()
+    with zipfile.ZipFile(stream,'w') as doc:
+        doc.writestr('word/document.xml','<w:document xmlns:w="urn:word"><w:body>'+para('《海岛来信》')+para('第 1 集')+'<w:tbl>'+table+'</w:tbl></w:body></w:document>')
+    return stream.getvalue(), ['《海岛来信》','第 1 集',*['\t'.join(c) for c in data]]
+
+
+def draft(foreign=False,mode='auto'):
+    raw,lines=word(foreign)
+    job=service.scr_document('海岛来信.docx',raw,'25','00:00:00:00',mode)
+    assert job['lines']==lines
+    assert len(job['rows'])==2
+    row=job['rows'][0]
+    assert row['role']=='解说' and row['a']==lines[3].index('这是一座岛。')
+    assert row['source_values']['in']=='00:00:01'
+    job.update(id=JOB,scr_scenario='foreign' if foreign else 'original')
+    return job
+
+
+@pytest.mark.parametrize('foreign',[True,False])
+@pytest.mark.parametrize('mode',['auto','untimed'])
+def test_full_original(foreign,mode):
+    job=draft(foreign,mode)
+    original=job['lines'][:]
+    service.scr_attach_media(job,Path('synthetic.mp4'),'e'*64,10,False)
+    job['rows'][0]['subtitle_text']='人工修改'
+    assert service.review_view(job)['lines']==original
+    assert service.editor_view(job,True)['lines']==original
+
+
+def test_bilingual_columns_and_offsets():
+    text='Timecode\tCharacter\tDialogue\t中文台词\t备注\n00:00:21\tGuide\tWelcome\t欢迎\t欢迎'
+    job=service.scr_document('双语.tsv',text.encode(),'25','00:00:00:00','auto')
+    row,=job['rows']
+    assert row['source_values']==dict(role='Guide',text='欢迎',out='',**{'in':'00:00:21'})
+    assert job['lines']==text.splitlines()
+    assert row['a']==job['lines'][1].index('欢迎')
+
+
+def test_ticket_and_nas(tmp_path,monkeypatch):
+    request=Request({'type':'http','headers':[]})
+    request.state.author='iam:fiction'
+    media=tmp_path/'R1.wav'
+    with wave.open(str(media),'wb') as handle:
+        handle.setparams((1,2,16000,0,'NONE','NONE'))
+        handle.writeframes(bytes(16000*2*6))
+    plan=dict(revision=3,reels=[dict(id='fixture',number=1,origin='00:00:00:00',video=None,
+        audio='root/R1.wav',audioHash=hashlib.sha256(media.read_bytes()).hexdigest())],roles={'fixture:audio':['SCR']})
+    monkeypatch.setenv('CUE_SHARED_MEDIA_ROOTS',json.dumps(dict(root=str(tmp_path))))
+    monkeypatch.setattr(service,'scr_import_runs',{})
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    monkeypatch.setattr(service,'scr_trial',lambda _:True)
+    monkeypatch.setattr(service.scr_workspace,'enabled',lambda:True)
+    monkeypatch.setattr(service.scr_workspace,'iam',lambda r,path,*args:plan if path.endswith('/media') else dict(role='editor',project=TASK,job=JOB,has_units=False))
+    run=service.begin_scr_import(TASK,request)['run']
+    assert service.scr_processing_view(TASK,request)==dict(state='uploading',ready=False)
+    assert service.scr_processing('other',request.state.author) is None
+    with pytest.raises(HTTPException) as conflict:service.begin_scr_import(TASK,request)
+    assert conflict.value.status_code==409
+    service.scr_import_heartbeat(TASK,run,request)
+    service.scr_import_runs[run]['updated']-=200
+    assert service.scr_processing_view(TASK,request)['state']=='cancelled'
+    other=service.begin_scr_import(TASK,request)['run']
+    assert service.cancel_scr_import(TASK,other,request)['state']=='cancelled'
+    (tmp_path/JOB).write_text(json.dumps(draft()))
+    assert service.scr_processing_view(TASK,request)['cues']==2
+    choice,=service.read_shared_scr_media(TASK,request)['choices']
+    assert choice['available'] and not {'reference','sha256'}.intersection(choice)
+    monkeypatch.setattr(service,'ROOT',tmp_path/'service')
+    service.ROOT.mkdir()
+    path=service.scr_import_scope(TASK)
+    asset=service.read_scr_asset(request,path,choice['id'],lambda:None,'','',False)
+    assert asset[0]==media.resolve()
+    # A registered asset is probed in place. Only the script and job state are staged.
+    from starlette.datastructures import UploadFile
+    (tmp_path/JOB).unlink()
+    doc,lines=word()
+    stat=media.stat()
+    result=service.prepare_scr_import(request,TASK,path,UploadFile(io.BytesIO(doc),filename='海岛.docx'),
+        '25','','','auto','original',None,False,lambda **_:None,choice['id'])
+    stored=service.record(result['job'])
+    assert stored['lines']==lines and stored['scr_shared_ref']=='root/R1.wav'
+    assert not list(service.ROOT.rglob('*.wav'))
+    assert media.stat().st_mtime_ns==stat.st_mtime_ns
+    assert service.scr_processing_view(TASK,request)['scr_analysis']=='off'
+    media.write_bytes(b'new')
+    with pytest.raises(HTTPException) as stale:service.read_scr_asset(request,path,choice['id'],lambda:None,'','',False)
+    assert stale.value.status_code==409
+
+
+def test_import_browser(tmp_path):
+    play=pytest.importorskip('playwright.sync_api').sync_playwright
+    task=dict(id=TASK,role='owner',name='海岛来信 · 第 1 集',has_units=False,ready=False)
+    other=dict(task,id=TASK[:-1]+'4',name='海岛来信 · 第 2 集')
+    state=dict(ready=False,state=None)
+    requests=[]
+    errors=[]
+    body=[]
+    job=draft()
+    data={}
+    def assign():
+        data.clear()
+        data.update(service.editor_view(job,True),scr_delivery=dict(project=TASK),scr_role='editor',
+            scr_account='fiction',scr_director_confirmation=True,scr_scenario=job.get('scr_scenario','original'),
+            scr_analysis=job.get('scr_analysis'),source_format=job['source_format'])
+    assign()
+
+    def route(r):
+        path=urlparse(r.request.url).path
+        name=path.split('/')[-1]
+        requests.append((r.request.method,name))
+        if name=='projects':return r.fulfill(json=dict(projects=[task,other],account='test',name='示例管理员'))
+        if name=='processing':return r.fulfill(json=state if TASK in path else dict(ready=False,state=None))
+        if name=='imports':return r.fulfill(status=201,json=dict(run='b'*32))
+        if name=='import':
+            body.append(r.request.post_data_buffer)
+            return r.fulfill(status=409,json=dict(detail='共享素材内容已变化，请重新登记同版文件'))
+        if name=='shared-media' and task.get('ready'):return r.fulfill(json=dict(choices=[]))
+        if name=='shared-media':
+            return r.fulfill(json=dict(choices=[dict(id='1:demo:video',kind='video',field='video',available=True,
+                name='海岛来信_R1.mov',reel=1,clockLabel='25 fps',origin='00:00:00:00')]))
+        if name=='b'*32:return r.fulfill(json=dict(state='failed',detail='共享素材已变化，请重新选择'))
+        if name=='':return r.fulfill(path=TRIAL/'scr-workspace.html')
+        if name=='document':
+            return r.fulfill(content_type='text/html',body=(TRIAL/'document.html').read_text().replace(
+                '<template id="scrCastPlaceholder"></template>',(SITE/'scr-cast-panel.html').read_text()
+                ).replace('<title>','<meta name="ttd-scr-workspace" content="1"><title>'))
+        if name=='workspace':return r.fulfill(json=data)
+        if name==JOB:return r.fulfill(json=service.review_view(job))
+        if name=='source-review':return r.fulfill(path=SITE/'index.html')
+        if name.endswith(('.css','.js')) and (SITE/name).exists():return r.fulfill(path=TRIAL/name if (TRIAL/name).exists() else SITE/name)
+        return r.fulfill(json=dict(scope=dict(project=TASK,director=True,rate='25',origin='00:00:00:00'),items=[],notes={},rows=[],versions=[]))
+
+    with play() as p:
+        browser=p.chromium.launch(channel='chrome',headless=True)
+        page=browser.new_page(viewport=dict(width=1400,height=880))
+        page.set_default_timeout(4500)
+        page.on('pageerror',lambda e:errors.append(str(e)) or print('ERROR',e))
+        page.route('**/*',route)
+        page.goto('http://fixture.test/?task='+TASK)
+        def expect_status(text):
+            page.wait_for_function('s=>document.querySelector("#taskProgress").textContent.includes(s)',arg=text)
+        expect_status('尚未导入')
+        state.update(state='uploading')
+        page.reload()
+        expect_status('接收素材')
+        assert page.locator('#mediaEntry').is_disabled()
+        page.screenshot(path=tmp_path/'pending.png')
+        page.locator('#projects button').filter(has_text=other['name']).click()
+        expect_status('尚未导入')
+        state.update(state=None)
+        page.locator('#projects button').filter(has_text=task['name']).click()
+        page.locator('#mediaEntry').click()
+        page.locator('#importScenario').select_option('original')
+        page.locator('#sharedMediaChoices input').check()
+        assert '浏览器不上传' in page.locator('#mediaRoute').inner_text()
+        page.screenshot(path=tmp_path/'nas.png')
+        page.locator('#singleSubmit').click()
+        page.wait_for_function("document.querySelector('#importRuns').textContent.includes('已变化')")
+        assert len(body)==1 and b'1:demo:video' in body[0] and b'filename=' not in body[0]
+        task.update(ready=True,job=JOB)
+        state.update(ready=True,job=JOB,media=True,cues=2,scr_analysis='ready',segments=0)
+        page.reload()
+        expect_status('未识别到对白')
+        page.set_viewport_size(dict(width=390,height=840))
+        page.screenshot(path=tmp_path/'mobile.png',full_page=True)
+        assert page.evaluate('document.body.scrollWidth<=innerWidth+1')
+        page.set_viewport_size(dict(width=1400,height=880))
+        page.locator('#open').click()
+        page.locator('#scrOriginalPage .sourceSheetHeader').wait_for()
+        assert '解说' in page.locator('#scrOriginalPage').inner_text()
+        page.screenshot(path=tmp_path/'word.png')
+        page.locator('#scrOriginalPage .roleFilter').select_option('解说')
+        assert page.locator('#scrOriginalPage mark:visible').count()==1
+        page.locator('#scrOriginalPage .roleFilter').select_option('')
+        assert page.locator('#scrOriginalPage mark:visible').count()==2
+        source=dict(title='海岛来信',revision=1,frame_rate=dict(numerator=25,denominator=1,drop_frame=False),
+            cues=[dict(text='这是一座岛。',role='解说',start='00:00:01:00',end='00:00:02:00',id='line1',reel='R1')])
+        job=service.scr_import.import_project(source)
+        job.update(id=JOB)
+        job['rows'][0]['role']='新角色'
+        assign()
+        page.reload()
+        page.locator('#scrOriginalPage .sourceSheetHeader').wait_for()
+        assert '解说' in page.locator('#scrOriginalPage').inner_text()
+        assert '00:00:01:00' in page.locator('#scrOriginalPage').inner_text()
+        assert page.locator('#scrOriginalPage [data-line="0"]').text_content()=='这是一座岛。'
+        page.screenshot(path=tmp_path/'central.png')
+        job=draft(True)
+        service.scr_attach_media(job,Path('synthetic.mp4'),'e'*64,10,False)
+        assign()
+        requests.clear()
+        page.goto('http://fixture.test/document?panel=local#'+JOB)
+        page.locator('#qcImportDialog').wait_for()
+        movie=tmp_path/'R1.mp4'
+        subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=teal:size=240x130:rate=25','-t','10','-timecode','00:00:00:00','-c:v','libx264','-preset','ultrafast',str(movie)],check=True)
+        page.locator('#qcVideoFile').set_input_files(movie)
+        page.wait_for_function("media.src.startsWith('blob:') && media.readyState>=2")
+        page.locator('#closeQC').click()
+        sheet=page.frame_locator('iframe[src*="source-review"]').locator('#manuscriptText')
+        sheet.locator('.sourceSheetHeader').wait_for()
+        for value in ['00:00:01','解说','An island.','这是一座岛。','备注']:
+            assert value in sheet.inner_text()
+        page.screenshot(path=tmp_path/'foreign.png')
+        assert not any(n in ('media','reel-video') or m!='GET' for m,n in requests)
+        assert '未启动对白分析' in page.locator('#scrAnalysisProgress').inner_text()
+        for status,expected in [('queued','等待'),('transcribing','分析'),('failed','失败'),('ready','未识别到对白')]:
+            page.evaluate('state=>updateAnalysis({...d,scr_analysis:state})',status)
+            assert expected in page.locator('#scrAnalysisProgress').inner_text()
+        page.locator('#scrAnalysisRetry').click()
+        assert page.get_by_text('开始对照',exact=True).is_visible() or page.get_by_text('开始识别',exact=True).is_visible()
+        assert not errors
+        browser.close()
+
+
+def test_auto_nas_selection(tmp_path,monkeypatch):
+    """Real browser File metadata, isolated read-only server mount and mocked task IAM."""
+    play=pytest.importorskip('playwright.sync_api').sync_playwright
+    request=Request({'type':'http','headers':[]})
+    request.state.author='iam:fiction'
+    name='海岛来信_R1.wav'
+    media=tmp_path/name
+    with wave.open(str(media),'wb') as out:
+        out.setparams((1,2,16000,0,'NONE','NONE'))
+        out.writeframes(bytes(16000))
+    video=tmp_path/'海岛来信_R1.mov'
+    video.write_bytes(b'video-metadata-only')
+    reel=dict(id='reel',number=1,origin='01:00:00:00',audio='root/'+name,
+              audioHash=hashlib.sha256(media.read_bytes()).hexdigest(),video='root/'+video.name,
+              videoHash=hashlib.sha256(video.read_bytes()).hexdigest(),
+              audioA='root/private.wav',audioAHash='f'*64)
+    monkeypatch.setattr(service.scr_workspace,'enabled',lambda:True)
+    plan=dict(revision=8,reels=[reel],roles={'reel:audio':['SCR'],'reel:audioA':['QC']})
+    monkeypatch.setenv('CUE_SHARED_MEDIA_ROOTS',json.dumps(dict(root=str(tmp_path))))
+    monkeypatch.setattr(service,'scr_trial',lambda _:True)
+    monkeypatch.setattr(service.scr_workspace,'iam',lambda r,path,*args:plan if path.endswith('/media') else dict(role='editor',project=TASK,has_units=False))
+    choices=service.read_shared_scr_media(TASK,request)['choices']
+    assert len(choices)==2 and all(c['field']!='audioA' and not {'reference','sha256'}&c.keys() for c in choices)
+    picture,sound=choices
+    assert sound['size']==media.stat().st_size and sound['modified_ms']==media.stat().st_mtime_ns//1000000
+    monkeypatch.setattr(service,'scr_trial',lambda _:False)
+    assert all('size' not in c and 'modified_ms' not in c for c in service.read_shared_scr_media(TASK,request)['choices'])
+    task=dict(id=TASK,role='owner',name='海岛来信 · 第 1 集',has_units=False,ready=False)
+    other=dict(task,id=TASK[:-1]+'4',name='海岛来信 · 第 2 集',unit_kind='episode',parent_id=TASK)
+    errors,offers,records,delayed=[],[],[],[]
+    settings={'delay':False,'choices':choices}
+    def route(r):
+        path=urlparse(r.request.url).path
+        key=path.split('/')[-1]
+        if key=='projects':return r.fulfill(json=dict(projects=[task,other],account='test',name='示例管理员'))
+        if key=='processing':return r.fulfill(json=dict(ready=task['ready'],job=task.get('job'),state=None))
+        if key=='timecode':return r.fulfill(json=dict(id=JOB,revision=4,rate='25',origin='01:00:00:00',media_name='旧文件.mov',script_name='',script_source='项目台本',script_rows=342))
+        if key=='shared-media':
+            if other['id'] in path:return r.fulfill(json=dict(choices=[]))
+            if settings['delay']:delayed.append(r);return
+            return r.fulfill(json=dict(choices=settings['choices']))
+        if key=='imports':return r.fulfill(status=201,json=dict(run='b'*32))
+        if key=='import':
+            records.append(r.request.post_data_buffer)
+            return r.fulfill(status=409,json=dict(detail='共享素材已变化'))
+        if key=='b'*32:return r.fulfill(json=dict(state='failed',detail='共享素材已变化'))
+        if key=='import-preview':return r.fulfill(json=dict(total=2,kind='timed',before_origin=0))
+        if key=='':return r.fulfill(path=TRIAL/'scr-workspace.html')
+        if key.endswith(('.css','.js')) and (SITE/key).exists():return r.fulfill(path=TRIAL/key if (TRIAL/key).exists() else SITE/key)
+        return r.fulfill(json=dict(scope=dict(project=TASK,director=True,rate='25',origin='00:00:00:00'),items=[],notes={},rows=[],versions=[]))
+    with play() as p:
+        browser=p.chromium.launch(channel='chrome',headless=True)
+        page=browser.new_page(viewport=dict(width=1300,height=830))
+        page.set_default_timeout(4000)
+        page.on('pageerror',lambda e:errors.append(str(e)))
+        page.on('dialog',lambda d:offers.append(d.message) or d.dismiss())
+        page.route('**/*',route)
+        page.goto('http://fixture.test/?task='+TASK)
+        def pick():
+            page.locator('#mediaEntry').click()
+            page.locator('#importScenario').select_option('original')
+            page.locator('#importAudio').set_input_files(media)
+        def shared():
+            page.locator('#sharedMediaChoices input:checked').wait_for()
+            assert '浏览器不上传' in page.locator('#mediaRoute').inner_text()
+            assert not page.locator('#importAudio').input_value()
+        settings['delay']=True
+        pick()
+        assert page.locator('#singleSubmit').is_disabled()
+        delayed.pop().fulfill(json=dict(choices=choices))
+        settings['delay']=False
+        shared()
+        assert 'undefined' not in page.locator('body').inner_text()
+        page.screenshot(path=tmp_path/'auto.png')
+        page.locator('#importVideo').set_input_files(video)
+        shared()
+        assert page.locator('#sharedMediaChoices input').first.is_checked()
+        page.locator('#singleSubmit').click()
+        page.get_by_text('共享素材已变化',exact=False).first.wait_for()
+        assert len(records)==1 and picture['id'].encode() in records[0] and b'filename=' not in records[0]
+        for options,msg in [([sound,dict(sound,id='8:two:audio',reel=2)],'多个卷'),
+                            ([dict(sound,size=sound['size']+1)],'信息不一致'),
+                            ([dict(sound,modified_ms=sound['modified_ms']-10)],'信息不一致'),
+                            ([dict(sound,available=False)],'不可读'),([], '未匹配')]:
+            settings['choices']=options
+            pick()
+            page.locator('#mediaRoute').filter(has_text=msg).wait_for()
+            assert page.locator('#sharedMediaChoices input:checked').count()==0
+            page.locator('#singleSubmit').click()
+            assert len(records)==1 and name in offers.pop()
+            page.locator('#closeTaskImport').click()
+        task.update(ready=True,job=JOB)
+        settings['choices']=choices
+        page.reload()
+        page.set_viewport_size(dict(width=390,height=840))
+        page.locator('#editScrSettings').click()
+        page.locator('#taskImportDialog').wait_for()
+        assert '项目台本 · 342 条' in page.locator('#importScriptName').inner_text()
+        assert '旧文件.mov' in page.locator('#importVideoName').inner_text()
+        assert '旧文件.mov' not in page.locator('#importScriptName').inner_text()
+        page.locator('#importAudio').set_input_files(media)
+        shared()
+        assert page.evaluate('document.querySelector("#taskImportDialog").scrollWidth<=innerWidth')
+        page.screenshot(path=tmp_path/'replace.png')
+        page.locator('#singleSubmit').click()
+        page.get_by_text('共享素材已变化',exact=False).first.wait_for()
+        assert len(records)==2 and sound['id'].encode() in records[1] and b'replace_id' in records[1] and b'filename=' not in records[1]
+        page.set_viewport_size(dict(width=1300,height=900))
+        settings['choices']=[]
+        page.reload()
+        page.locator('#editScrSettings').click()
+        page.locator('#sharedMediaStatus').filter(has_text='暂无可用音视频').wait_for()
+        page.screenshot(path=tmp_path/'empty.png')
+        settings['choices']=choices
+        page.locator('#refreshPool').click()
+        page.locator('#sharedMediaChoices input').first.check()
+        script=tmp_path/'海岛来信_中文台本.docx'
+        script.write_bytes(word()[0])
+        page.locator('#importScript').set_input_files(script)
+        assert page.locator('#sharedMediaChoices input').first.is_checked()
+        page.locator('#sharedMediaChoices input').last.check()
+        assert script.name in page.locator('#importScriptName').inner_text()
+        page.locator('#refreshPool').click()
+        page.locator('#sharedMediaChoices input:checked').wait_for()
+        assert '更换台本和媒体' in page.locator('#singleSubmit').inner_text()
+        page.screenshot(path=tmp_path/'pair.png')
+        settings['choices']=[picture]
+        page.locator('#refreshPool').click()
+        page.locator('#sharedMediaStatus').filter(has_text='原勾选素材已变化').wait_for()
+        assert page.locator('#sharedMediaChoices input:checked').count()==0
+        page.locator('#sharedMediaChoices input').first.check()
+        page.locator('#singleSubmit').click()
+        page.get_by_text('共享素材已变化',exact=False).first.wait_for()
+        assert picture['id'].encode() in records[-1] and script.name.encode() in records[-1]
+        assert b'name="media"' not in records[-1] and records[-1].count(b'filename=')==1
+        records.pop()
+        settings['choices']=choices
+        task.update(ready=False,job=None)
+        page.reload()
+        page.locator('#batch').click()
+        settings['delay']=True
+        page.locator('#files').set_input_files(media)
+        target=page.locator('.file-settings select').first
+        assert target.input_value()==TASK and page.locator('#submitImport').is_disabled()
+        target.select_option(other['id'])
+        delayed.pop().fulfill(json=dict(choices=choices))
+        page.locator('.file-settings p').filter(has_text='未匹配').wait_for()
+        settings['delay']=False
+        target.select_option(TASK)
+        page.locator('.file-settings p').filter(has_text='已匹配').wait_for()
+        nas=page.locator('.file-settings select').nth(2)
+        nas.select_option('')
+        page.locator('.file-settings p').filter(has_text='本机上传').wait_for()
+        page.locator('#submitImport').click()
+        assert name in offers.pop() and len(records)==2
+        nas.select_option(sound['id'])
+        page.screenshot(path=tmp_path/'batch.png')
+        page.locator('#submitImport').click()
+        page.locator('.file-settings').get_by_text('共享素材已变化',exact=False).first.wait_for()
+        assert len(records)==3 and sound['id'].encode() in records[2] and b'filename=' not in records[2]
+        page.locator('#files').set_input_files(dict(name='第1集.docx',mimeType='application/octet-stream',buffer=word()[0]))
+        page.locator('.file-settings input[type=file]').set_input_files(media)
+        page.locator('.file-settings p').filter(has_text='已匹配').wait_for()
+        page.locator('#submitImport').click()
+        page.locator('.file-settings').get_by_text('共享素材已变化',exact=False).first.wait_for()
+        assert len(records)==4 and sound['id'].encode() in records[3] and records[3].count(b'filename=')==1 and b'name="media"' not in records[3]
+        assert not errors and not offers
+        browser.close()
+
+
+def test_trial_pool_pair_atomic(tmp_path,monkeypatch):
+    from starlette.datastructures import UploadFile
+    request=Request({'type':'http','headers':[]})
+    request.state.author='iam:fixture'
+    initial=draft()
+    monkeypatch.setenv('CUE_ACCESS_MODE','employee-workspace')
+    monkeypatch.setenv('CUE_INGRESS_CLIENT_TLS','1')
+    monkeypatch.setenv('SCR_TRIAL_SUBJECT_SHA256',hashlib.sha256(b'iam:fixture').hexdigest())
+    monkeypatch.setenv('SCR_TRIAL_MEDIA_ROOTS',json.dumps({'ro':str(tmp_path)}))
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    monkeypatch.setattr(service,'ROOT',tmp_path/'root')
+    (service.ROOT/JOB).mkdir(parents=True)
+    initial.update(id=JOB,title='项目名',revision=7,source_format='project')
+    (tmp_path/JOB).write_text(json.dumps(initial))
+    media=tmp_path/'audio.wav'
+    with wave.open(str(media),'wb') as out:
+        out.setparams((1,2,16000,0,'NONE','NONE'))
+        out.writeframes(bytes(16000*2*10))
+    plan=dict(revision=8,reels=[dict(id='one',number=1,origin='00:00:00:00',audio='ro/audio.wav',
+        audioHash=hashlib.sha256(media.read_bytes()).hexdigest())],roles={'one:audio':['SCR']})
+    scope=dict(role='editor',project=TASK,job=JOB,has_units=False)
+    monkeypatch.setattr(service.scr_workspace,'iam',lambda r,path,*args:plan if path.endswith('/media') else scope)
+    activity=[]
+    monkeypatch.setattr(service.pool,'submit',lambda *args:activity.append(args))
+    def submit():
+        script=UploadFile(io.BytesIO(word(True)[0]),filename='海岛.docx')
+        return service.scr_project_import(TASK,request,script,'25','','','auto','original',None,False,'',JOB,7,'8:one:audio',None)
+    view=service.read_scr_timecode(TASK,request)
+    assert not view['script_name'] and view['script_source']=='项目台本'
+    assert not service.read_shared_scr_media(TASK,request)['choices'][0]['available']
+    token=service.scr_features.trial.set(True)
+    try:
+        assert service.read_shared_scr_media(TASK,request)['choices'][0]['available']
+        plan['revision']=9
+        with pytest.raises(HTTPException) as err:submit()
+        assert err.value.status_code==409 and service.record(JOB)['revision']==7 and not activity
+        plan['revision']=8
+        assert submit()['analysis']
+        job=service.record(JOB)
+        assert job['revision']==8 and job['scr_document_asset']['name']=='海岛.docx'
+        assert job['scr_media_name']==media.name and job['scr_shared_ref']=='ro/audio.wav'
+        assert len(activity)==1 and not list(service.ROOT.rglob('*.wav'))
+        assert (tmp_path/(JOB+'.media-before.7')).exists()
+    finally:
+        service.scr_features.trial.reset(token)
+    assert service.shared_media.draft_path(service.ROOT,job)==media.resolve()
+    assert service.shared_media.resolve('ro/audio.wav') is None

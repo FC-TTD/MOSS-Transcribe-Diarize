@@ -82,6 +82,71 @@ function choose(task, parent) {
 function taskName(item) {
   return !item.unit_kind && item.has_units ? item.name + '（旧台本）' : item.name;
 }
+let statusGeneration=0, statusTimer;
+function reportTask(message, attention=false) {
+  const box=el('taskProgress');
+  box.hidden=!message;
+  box.toggleAttribute('data-attention',attention);
+  if(box.textContent!==message)box.textContent=message;
+}
+function taskSummary(state) {
+  const count=state.cues ? '台本 '+state.cues+' 条' : '暂无台词';
+  if(!state.media)return count+' · 未附分析音视频';
+  switch(state.scr_analysis){
+    case 'queued': return '等待识别原声 · '+count;
+    case 'transcribing': return CueTools.analysisStage(state)+CueTools.recognitionLabel(state.scr_analysis_message||'正在分析对白');
+    case 'failed': return '对白分析失败 · '+(state.scr_analysis_message||'可在审校页重试');
+    case 'ready': return state.segments ? '分析完成 · 识别到 '+state.segments+' 段原声 · '+count : '未识别到对白，请核对音轨后重试';
+    case 'off': return count+' · 未启动对白分析';
+    default: return count+' · 暂无分析状态，请在素材管理中核对';
+  }
+}
+function guardImport(active) {
+  for(const id of ['openSharedScript','mediaEntry','editScrSettings'])el(id).disabled=active||busy;
+  el('localPlayback').hidden=active||!lookup(selected)?.ready;
+  if(active)el('open').hidden=true;
+}
+async function showTaskProgress(task) {
+  clearTimeout(statusTimer);
+  const generation=++statusGeneration;
+  if(batch||!isTask(task)){reportTask('');return}
+  const run=importRuns.get(task.id);
+  if(run?.pending){reportTask(run.message.textContent,true);guardImport(true);return}
+  guardImport(true);
+  reportTask('正在核对任务状态…');
+  async function check(){
+    try{
+      const state=await web('projects/'+task.id+'/processing',{cache:'no-store'});
+      if(generation!==statusGeneration)return;
+      const active={uploading:'正在接收素材',preparing:'正在整理素材',committing:'正在保存任务'}[state.state];
+      if(active){
+        reportTask(active+'，请勿重复导入',true);
+        guardImport(true);
+        statusTimer=setTimeout(check,2500);
+        return;
+      }
+      if(typeof state.ready!=='boolean')throw Error();
+      if(state.ready!==Boolean(task.ready)||state.ready&&state.job!==task.job){
+        task.ready=state.ready;
+        if(state.ready)task.job=state.job;
+        draw();return;
+      }
+      guardImport(false);
+      el('open').hidden=!task.ready;
+      const previous={failed:'上次导入失败',cancelled:'上次导入中断或已取消'}[state.state];
+      const detail=task.ready ? taskSummary(state) : task.source_available ? '已有中央台本，尚未创建审校稿' :
+        task.submitted!=null ? '已有交接记录，请恢复审校稿' : '尚未导入素材，暂无分析任务';
+      reportTask(previous ? previous+' · '+detail : detail,!!previous||!task.ready||state.scr_analysis==='failed'||(state.media&&!state.segments));
+      if(['queued','transcribing'].includes(state.scr_analysis))statusTimer=setTimeout(check,5000);
+    }catch{
+      if(generation!==statusGeneration)return;
+      reportTask('暂时无法核对导入进度，请刷新后再导入',true);
+      guardImport(true);
+      statusTimer=setTimeout(check,10000);
+    }
+  }
+  await check();
+}
 function draw() {
   const filter = el('query').value.trim().toLocaleLowerCase();
   const matches = item => item.name.toLocaleLowerCase().includes(filter);
@@ -115,8 +180,11 @@ function draw() {
   el('permission').textContent = batch ? (root?.name || '直接分配的任务') : task ? (task.role === 'reader' ? '仅查看' : '可编辑') : '请从任务栏选择任务。';
   const {submitted, adopted} = task || {};
   el('delivery').textContent = !batch && submitted != null ?
-    (adopted === submitted ? 'REC 已接收 · v' + adopted : '等待 REC 接收 · v' + submitted) : '';
+    (adopted === submitted ? 'REC 已采纳 · v' + adopted : '等待 REC 采纳 · v' + submitted) : '';
   el('open').hidden = batch || !task?.ready;
+  el('localPlayback').hidden=true;
+  if(task?.ready)el('localPlayback').href='./document?panel=local#'+encodeURIComponent(task.job);
+  el('localPlayback').target=el('open').target;
   el('openSharedScript').hidden = batch || !task?.source_available || !writable(task);
   el('openSharedScript').disabled = busy || !!importRuns.get(task?.id)?.pending;
   el('editScrSettings').hidden = batch || !task?.ready || task.role === 'reader';
@@ -130,6 +198,7 @@ function draw() {
   el('mediaEntry').hidden=batch||!isTask(task)||!writable(task);
   el('mediaEntry').disabled = importRuns.get(task?.id)?.pending || false;
   el('import').hidden = !batch;
+  void showTaskProgress(task);
   el('importHelp').textContent = '文件名中的 01、02 对应第一本、第二本。请在导入前核对每份素材所属的任务。';
   if (!batch && submitted != null && !task.ready) el('scopeStatus').textContent = '已有中央交接记录，原审校稿恢复后可继续编辑。';
 }
@@ -217,9 +286,34 @@ async function previewImport(item) {
     if (item.sequence === sequence) {item.pendingPreview = null; updateImportButton();}
   }
 }
+// A browser File has no absolute path. Only resolve among this task's SCR references.
+// The server rechecks the revision, assignment and registered digest during import.
+function sameMediaName(choice,file) {
+  return choice.name.normalize() === file.name.normalize();
+}
+function matchMedia(choices,file) {
+  const named = choices.filter(choice => sameMediaName(choice,file));
+  const matches = named.filter(choice => file.size > 0 && choice.size === file.size &&
+    file.lastModified > 0 && choice.modified_ms === file.lastModified);
+  if (matches.length === 1 && matches[0].available && named.every(choice=>choice.available)) {
+    return {asset:matches[0], hint:'已匹配 NAS · 服务器直读，浏览器不上传音视频。'};
+  }
+  if (named.some(choice=>!choice.available)) return {hint:'同名共享素材暂不可读，请核对。'};
+  if (matches.length > 1) return {hint:'多个卷或音轨匹配，请指定共享素材。'};
+  if (named.length) return {hint:'同名素材的文件信息不一致，请核对版本。'};
+  return {hint:'未匹配到当前任务的共享素材。'};
+}
+function confirmUpload(files) {
+  if(!files.length)return true;
+  const names=files.map(file=>file.name).join('、');
+  return confirm('以下音视频将从本机整份上传，是否继续？\n'+names);
+}
+function waitingForImport(item) {
+  return !item.valid || (item.matching && (item.mediaFirst || item.media.files.length > 0));
+}
 function updateImportButton() {
   const pending = imports.filter(item => !item.done);
-  el('submitImport').disabled = busy || !pending.length || pending.some(item => !item.valid);
+  el('submitImport').disabled = busy || !pending.length || pending.some(waitingForImport);
 }
 function renderFiles() {
   const root = lookup(project);
@@ -290,7 +384,7 @@ function renderFiles() {
     foreignHint.className = 'destination import-hint';
     foreignHint.textContent = '沿用原台本时码，按原声核对。缺少出点时给出估算区间。';
     const analysisField = field('识别原声对白', analysis, 'checkbox');
-    grid.append(field('项目类型', scenario, 'destination'), field(mediaFirst?'配套台本（可选）':'原片视频或原声音频（可选）', media, 'destination'),
+    grid.append(field('项目类型', scenario, 'destination'), field(mediaFirst?'配套台本（可选）':'视频或音频（可选）', media, 'destination'),
       modeField, foreignHint, analysisField, overrideField, rateField, startField);
     const result = document.createElement('output');
     const previewStatus = document.createElement('output');
@@ -304,11 +398,64 @@ function renderFiles() {
     retryPreview.hidden = true;
     feedback.append(previewError, retryPreview);
     box.append(name, grid, previewStatus, feedback, result);
-    const item = {file, taskNameForFile, scenario, mediaFirst, box, target, rate, start, mode, media, analysis, previewStatus,
+    const nas=document.createElement('select');
+    const nasField=field('项目素材库 · 服务器直读 NAS',nas,'destination');
+    nasField.hidden=true;
+    media.parentElement.before(nasField);
+    const routeHint=document.createElement('p');
+    routeHint.className='destination import-hint';
+    routeHint.setAttribute('role','status');
+    if(mediaFirst)nasField.after(routeHint);
+    else media.parentElement.after(routeHint);
+    let requestNo=0, candidates=[], lookupFailed=false;
+    function batchRoute(auto) {
+      const picked=mediaFirst?file:media.files[0];
+      routeHint.hidden=!picked&&!nas.value;
+      if (item.matching) {
+        routeHint.textContent='正在匹配 NAS 素材…';
+        return;
+      }
+      const match=picked && matchMedia(candidates,picked);
+      if(auto)nas.value=match?.asset?.id || '';
+      routeHint.textContent=nas.value ? (auto?match.hint:'服务器直读 NAS，浏览器不上传音视频。')
+        : !target.value?'请先选择任务。':lookupFailed?'共享目录暂不可读，上传前请核对。'
+        : match?.asset?'已选本机上传，提交前需确认。':(match?.hint||'')+'整份上传前会请你确认。';
+    }
+    async function sharedForTarget(){
+      const id=target.value, current=++requestNo;
+      nasField.hidden=true;nas.replaceChildren(new Option('不使用共享素材',''));
+      candidates=[];
+      lookupFailed=false;
+      item.matching=!!id && id!=='new';
+      batchRoute(true);
+      updateImportButton();
+      if(!item.matching)return;
+      try{
+        const result=await web('projects/'+id+'/shared-media',{cache:'no-store'});
+        if(requestNo!==current||!box.isConnected||item.done)return;
+        for(const choice of result.choices){
+          if(mediaFirst&&!sameMediaName(choice,file))continue;
+          candidates.push(choice);
+          const entry=new Option(sharedLabel(choice)+(choice.available?'':'（不可读取）'),choice.id);
+          entry.disabled=!choice.available;
+          nas.add(entry);
+        }
+        nasField.hidden=nas.length<2;
+      }catch{
+        if(requestNo===current)lookupFailed=true;
+      }finally{
+        if(requestNo===current&&box.isConnected&&!item.done){
+          item.matching=false;
+          batchRoute(true);
+          updateImportButton();
+        }
+      }
+    }
+    const item = {file, nas, taskNameForFile, scenario, mediaFirst, box, target, rate, start, mode, media, analysis, previewStatus,
       previewError, retryPreview, result, sequence:0, valid:false, done:false, analysisTouched:false};
     retryPreview.onclick = () => previewImport(item);
     function updateMedia(resetMode = false) {
-      const selectedMedia = mediaFirst || !!media.files.length;
+      const selectedMedia = !!nas.value || mediaFirst || !!media.files.length;
       const canAlign = selectedMedia && (!mediaFirst || !!media.files.length);
       const foreign = scenario.value === 'foreign';
       const inheritedBase = !!lookup(target.value)?.time_base;
@@ -326,16 +473,24 @@ function renderFiles() {
       rateField.hidden = startField.hidden = !useSettings;
       rate.disabled = start.disabled = !useSettings;
     }
+    void sharedForTarget();
+    nas.onchange=()=>{
+      if(!mediaFirst&&nas.value)media.value='';
+      batchRoute(false);
+      updateMedia(true);previewImport(item);
+    };
     updateMedia(true);
     scenario.onchange = () => { sceneChosen = true; updateMedia(true); previewImport(item); };
     override.onchange = () => updateMedia();
     media.onchange = () => {
+      if(!mediaFirst)batchRoute(true);
       if (!sceneChosen) scenario.value = inferScenario(file.name + ' ' + (media.files[0]?.name || ''));
       updateMedia(true);
       previewImport(item);
     };
     analysis.onchange = () => { item.analysisTouched = true; };
     target.onchange = () => {
+      void sharedForTarget();
       defaults(rate, start, lookup(target.value), reelIndex);
       updateMedia();
       previewImport(item);
@@ -388,12 +543,14 @@ el('import').onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
   const pending = imports.filter(item => !item.done);
-  if (!pending.length || pending.some(item => !item.valid)) return;
+  if (!pending.length || pending.some(waitingForImport)) return;
   const targets = pending.map(item => item.target.value === 'new' ? 'new:' + item.taskNameForFile.normalize('NFKC').toLowerCase() : item.target.value);
   if (targets.includes('') || new Set(targets).size !== targets.length) {
     el('scopeStatus').textContent = '请为每份文稿指定不同的任务。';
     return;
   }
+  const uploads=pending.filter(item=>!item.nas.value).map(item=>item.mediaFirst?item.file:item.media.files[0]).filter(Boolean);
+  if(!confirmUpload(uploads))return;
   setBusy(true);
   el('scopeStatus').textContent = '正在导入台本…';
   try {
@@ -408,13 +565,15 @@ el('import').onsubmit = async event => {
         form.append('origin', item.start.disabled ? '' : item.start.value);
         form.append('mode', item.mode.value);
         form.append('scenario', item.scenario.value);
-        if (media) {
-          form.append('media',media);
+        if (media||item.nas.value) {
+          if(item.nas.value)form.append('shared_media_id',item.nas.value);
+          else form.append('media',media);
           form.append('analysis', String(item.scenario.value === 'foreign' && !!script || item.mode.value === 'untimed' || (!item.analysis.disabled && item.analysis.checked)));
         }
         if (target === 'new') {
           form.append('task_name', item.taskNameForFile);
         }
+        item.result.textContent=item.nas.value?'服务器正在读取 NAS 素材…':media?'正在上传本机素材…':'正在导入台本…';
         const result = await web('projects/' + (target === 'new' ? project : target) + '/import', {method: 'POST', body: form});
         item.done = true;
         item.result.textContent = '已导入 ';
@@ -434,32 +593,103 @@ const singleSlots = ['importScript', 'importVideo', 'importAudio'];
 let singleTask, previewSequence = 0, analysisTouched = false, semanticDefault = false;
 let previewRequest, scrSettings;
 rates.forEach(([value, label]) => el('singleRate').add(option(label + ' fps', value)));
+function appendBooks(form) {
+  for (const file of Array.from(el('importScript').files).slice(1)) form.append('extra_scripts',file);
+}
 const pickedFiles = () => singleSlots.map(id => el(id).files[0]);
-let sharedAsset, sharedRequest = 0;
+let sharedAsset, sharedRequest = 0, sharedChoices=[], loadingChoices=false, lookupFailed=false;
+function sharedLabel(choice) {
+  const type=({video:'视频',audioA:'音轨 A',audio:'音轨 B'})[choice.field] || '素材';
+  return 'R'+choice.reel+' · '+type+' · '+choice.name;
+}
+const pickedMedia = () => el('importVideo').files[0]||el('importAudio').files[0];
+function autoSelectMedia() {
+  const file=pickedMedia();
+  if(!file || loadingChoices || lookupFailed)return;
+  const {asset}=matchMedia(sharedChoices,file);
+  if(!asset)return;
+  const input=el('sharedMediaChoices').querySelectorAll('input')[sharedChoices.indexOf(asset)];
+  if(!input||input.disabled)return;
+  clearSharedSelection();
+  sharedAsset=asset;
+  input.checked=true;
+  // Reuse the same mutually exclusive form state as a manual selection.
+  el('importVideo').value=el('importAudio').value='';
+}
+function mediaRoute() {
+  const file=pickedMedia();
+  const hint=el('mediaRoute');
+  hint.textContent=sharedAsset ? '已选 NAS · R'+sharedAsset.reel+' · 服务器直读，浏览器不上传音视频。'
+    : file ? (loadingChoices?'正在匹配 NAS 素材…':lookupFailed?'共享目录暂不可读，上传前请核对。'
+      :matchMedia(sharedChoices,file).hint+'整份上传前会请你确认。')
+    : '选择音视频后自动匹配 NAS。异地仅播放可在审校页关联本机文件。';
+  hint.hidden=el('importScript').files.length>1;
+  el('sharedMediaStatus').hidden=!!sharedAsset;
+  el('importMaterialHint').hidden=!!sharedAsset || el('importScript').files.length>1;
+}
 function clearSharedSelection() {
   sharedAsset = undefined;
   for (const input of el('sharedMediaChoices').querySelectorAll('input')) input.checked = false;
 }
-async function loadSharedMedia(task, previouslySelected) {
+function showBookMedia(automatic) {
+  for (const id of ['importVideo','importAudio']) el(id).closest('.material-row').hidden=automatic;
+  el('importMaterialHint').hidden=automatic||!!sharedAsset;
+  for (const label of el('sharedMediaChoices').children) {
+    label.hidden=automatic && label.dataset.kind!=='video';
+    label.querySelector('input').hidden=automatic;
+  }
+}
+el('refreshPool').onclick = () => {
+  const task = scrSettings?.task || singleTask;
+  if(task) void loadSharedMedia(task, sharedAsset?.id, true);
+};
+async function loadSharedMedia(task, previouslySelected, refresh=false) {
+  showBookMedia(false);
   const sequence = ++sharedRequest;
+  sharedChoices=[]; loadingChoices=true; lookupFailed=false;
+  mediaRoute();
   clearSharedSelection();
-  el('sharedMediaPanel').hidden = true;
+  el('sharedMediaPanel').hidden = false;
+  el('refreshPool').disabled = true;
+  if(refresh) el('singleSubmit').disabled = true;
+  el('sharedMediaStatus').hidden=false;
   el('sharedMediaChoices').replaceChildren();
-  el('sharedMediaStatus').textContent = '';
+  const status = el('sharedMediaStatus');
+  status.textContent = '正在读取当前任务的素材…';
   try {
-    const result = await web('projects/' + task.id + '/shared-media');
+    const result = await web('projects/' + task.id + '/shared-media',{cache:'no-store'});
     if (sequence !== sharedRequest || !singleDialog.open || (scrSettings?.task || singleTask)?.id !== task.id) return;
+    sharedChoices=result.choices;
+    status.textContent = sharedChoices.length ? '勾选一份视频或原声，无需上传。'
+      : '当前任务暂无可用音视频。请在配音工作台的项目媒体中绑定素材并开放给 SCR，再刷新。';
     const choices = el('sharedMediaChoices');
+    const pictures=result.choices.filter(v=>v.kind==='video').sort((a,b)=>a.origin.localeCompare(b.origin));
+    if(!refresh && !scrSettings && !previouslySelected && pictures.length && !el('importVideo').files.length && !el('importAudio').files.length){
+      const first=pictures[0];
+      const uniform=pictures.every(v=>v.clockLabel===first.clockLabel);
+      if(!task.time_base && uniform){
+        const rate=rates.find(([,label])=>label===String(first.clockLabel).split(' ')[0]);
+        if(rate)el('singleRate').value=rate[0];
+      }
+      if(first.origin)el('singleStart').value=first.origin;
+      el('sharedMediaStatus').textContent=uniform ? '按项目视频自动匹配 · '+pictures.length+' 卷' : '视频帧率不同，请核对';
+      if(pictures.length>1)el('importMaterialHint').textContent='台本可多选，无需逐卷勾选视频。';
+      void updateSingleImport();
+    }
     for (const item of result.choices) {
       const label = document.createElement('label');
       const input = document.createElement('input');
       const name = document.createElement('span');
       input.type = 'checkbox';
       input.disabled = !item.available;
-      name.textContent = 'R' + item.reel + ' · ' +
-        ({video:'视频',audioA:'音轨 A',audio:'音轨 B'}[item.field]) + ' · ' + item.name +
+      name.textContent = sharedLabel(item) +
         (item.available ? '' : '（服务器暂无法读取）');
-      input.checked = item.available && item.id === previouslySelected;
+      if(item.share){
+        const info=document.createElement('small');
+        info.textContent=[item.share,item.origin,item.clockLabel].filter(Boolean).join(' · ');
+        name.append(info);
+      }
+      input.checked = !pickedMedia() && item.available && item.id === previouslySelected;
       if (input.checked) sharedAsset = item;
       input.onchange = () => {
         const enabled = input.checked;
@@ -468,29 +698,38 @@ async function loadSharedMedia(task, previouslySelected) {
         if (enabled) {
           sharedAsset = item;
           el('importVideo').value = el('importAudio').value = '';
-          if (scrSettings) el('importScript').value = '';
+          if (!scrSettings && item.origin) el('singleStart').value = item.origin;
         }
         if (scrSettings) updateScrSettings();
         else void updateSingleImport();
       };
+      label.dataset.kind=item.kind;
       label.append(input, name);
       choices.append(label);
     }
-    el('sharedMediaPanel').hidden = !result.choices.length;
-    if (sharedAsset) {
-      if (scrSettings) updateScrSettings();
-      else void updateSingleImport();
-    }
+    if(previouslySelected && !sharedAsset) status.textContent='原勾选素材已变化或不可用，请重新选择。';
+    if((el('importScript').files.length>1 || scrSettings?.book_count && el('importScript').files.length) && !sharedAsset && !el('importVideo').files.length && !el('importAudio').files.length)showBookMedia(true);
   } catch (error) {
-    if (sequence !== sharedRequest || !singleDialog.open || error.status === 404) return;
-    el('sharedMediaPanel').hidden = false;
-    el('sharedMediaStatus').textContent = '共享素材暂时无法读取，关闭重开可重试。';
+    if (sequence !== sharedRequest || !singleDialog.open) return;
+    lookupFailed=true;
+    status.textContent = '项目素材库读取失败，请刷新重试。';
+  }finally{
+    if(sequence===sharedRequest && singleDialog.open && (scrSettings?.task||singleTask)?.id===task.id){
+      loadingChoices=false;
+      el("refreshPool").disabled=false;
+      if(refresh||previouslySelected||pickedMedia()||sharedAsset||el('importScript').files.length){
+        autoSelectMedia();
+        if(scrSettings)updateScrSettings();
+        else void updateSingleImport();
+      }else mediaRoute();
+    }
   }
 }
 
 
 function openSingleImport(task, previous) {
   scrSettings = null;
+  el('importScript').multiple=true;
   el('reanalyzeTask').hidden=true;
   singleTask = task;
   clearSharedSelection();
@@ -500,7 +739,7 @@ function openSingleImport(task, previous) {
   el('importMaterials').hidden = false;
   el('importScriptRow').hidden = false;
   el('currentScrMedia').hidden = true;
-  el('importMaterialHint').textContent = '视频和音频任选其一，至少选择一份素材。';
+  el('importMaterialHint').textContent = '分卷台本可多选，自动对应项目视频。';
   el('timecodeHint').hidden = true;
   el('singleSubmit').textContent = '导入并打开';
   el('singleImport').reset();
@@ -511,7 +750,7 @@ function openSingleImport(task, previous) {
     previous.files.forEach((file, index) => {
       if (!file) return;
       const transfer = new DataTransfer();
-      transfer.items.add(file);
+      for(const f of index===0 && previous.books?.length ? previous.books : [file]) transfer.items.add(f);
       el(singleSlots[index]).files = transfer.files;
     });
     for (const [id, value] of Object.entries(previous.settings)) {
@@ -542,6 +781,7 @@ async function openScrSettings(previous) {
     const settings = await web(path);
     if (selected !== task.id || singleDialog.open) return;
     scrSettings = {...settings, path, task};
+    el('importScript').multiple=!!settings.allow_books;
     clearSharedSelection();
     el('singleImport').reset();
     el('taskImportTitle').textContent = '素材管理';
@@ -555,7 +795,9 @@ async function openScrSettings(previous) {
     el('reanalyzeTask').hidden=false;
     el('currentScrMedia').hidden = true;
     el('importMaterialHint').textContent = processing
-      ? '原声正在处理，完成后可更换素材。' : '每次可更换一份台本、视频或音频。重新分析会保留人工修改。';
+      ? '原声正在处理，完成后可更换素材。' : '可同时选择台本和一份视频或原声。重新分析会保留人工修改。';
+    if(!processing && settings.book_count)el('importMaterialHint').textContent='更换单卷时，请保留文件名中的卷号。';
+    if(!processing && settings.allow_books)el('importMaterialHint').textContent='可一次选入多份分卷台本。';
     el('singleSettings').hidden = el('singleRateField').hidden = el('singleStartField').hidden = false;
     for (const id of ['singleModeField','singleModeHint','singleAnalysisField','singleOverrideField','singleRetry']) el(id).hidden = true;
     el('singleRate').value = settings.rate;
@@ -564,8 +806,13 @@ async function openScrSettings(previous) {
     el('singleStart').disabled = processing;
     if (previous?.file && !processing) {
       const transfer = new DataTransfer();
-      transfer.items.add(previous.file);
+      for(const f of previous.books?.length ? previous.books : [previous.file])transfer.items.add(f);
       el(previous.slot).files = transfer.files;
+      if(previous.localMedia){
+        const media=new DataTransfer();
+        media.items.add(previous.localMedia);
+        el(previous.mediaSlot).files=media.files;
+      }
       el('singleStart').value = previous.origin;
     }
     updateScrSettings();
@@ -581,14 +828,40 @@ async function openScrSettings(previous) {
   }
 }
 
+async function previewBookChange(settings,file,sequence) {
+  const form=new FormData();
+  form.append('script',file);
+  form.append('media_project',settings.task.id);
+  form.append('book_revision',settings.revision);
+  el('singleSubmit').disabled=true;
+  el('singleFeedback').textContent='正在核对分卷…';
+  try {
+    const result=await web('import-preview',{method:'POST',body:form});
+    if(sequence!==previewSequence || scrSettings!==settings)return;
+    el('singleSubmit').textContent='更换 '+result.reel;
+    el('singleFeedback').textContent=result.reel+' · 修改 '+result.changed+' 句 · 新增 '+result.added+' 句 · 移除 '+result.removed+' 句';
+    el('singleSubmit').disabled=false;
+  } catch(error) {
+    if(sequence===previewSequence && scrSettings===settings)el('singleFeedback').textContent=error.message;
+  }
+}
 function updateScrSettings() {
+  mediaRoute();
+  const sequence=++previewSequence;
+  const books=el('importScript').files.length;
+  showBookMedia(books>1 || !!scrSettings.book_count && books===1);
   const files = pickedFiles();
   for (const [index, id] of singleSlots.entries()) {
-    const current=index===0 ? scrSettings.script_name || '' : scrSettings.media_name || '';
+    const projectScript = scrSettings.script_source ? scrSettings.script_source+' · '+scrSettings.script_rows+' 条' : '';
+    const current=index===0 ? scrSettings.script_name || projectScript : scrSettings.media_name || '';
     const slot=index===0?'importScript':/\.(mp4|mov|mkv|m4v|webm|avi)$/i.test(current)?'importVideo':'importAudio';
     const shared = index && sharedAsset?.kind === (index === 1 ? 'video' : 'audio') ? sharedAsset.name : '';
     const name=files[index]?.name || shared || (slot===id && (!index || (!files[1] && !files[2] && !sharedAsset)) ? current : '');
-    el(id + 'Name').textContent = name || '未选择';
+    const pending = !!files[index] || !!shared;
+    const label = el(id + 'Name');
+    label.dataset.pending=String(pending);
+    label.textContent = !index && books>1 ? books+' 份台本' : !name ? '未选择'
+      : (pending ? (shared ? 'NAS · ' : '待更换 · ') : (index && scrSettings.media_share ? scrSettings.media_share+' · ' : '当前 · '))+name;
     el(id + 'Name').title = name;
   }
   const replacing = files.some(Boolean) || !!sharedAsset;
@@ -606,9 +879,19 @@ function updateScrSettings() {
   el('singleSubmit').textContent = replacing ? '更换并分析' : '保存设置';
   if(files[0]){
     el('timecodeHint').textContent='原稿和人工修改会备份。新台本将作为新工作稿，不继承旧稿校对结果。';
-    el('singleSubmit').textContent=scrSettings.media_name?'更换台本并分析':'更换台本';
+    el('singleSubmit').textContent=(pickedMedia()||sharedAsset)?'更换台本和媒体并分析':scrSettings.media_name?'更换台本并分析':'更换台本';
   }
-  el('singleSubmit').disabled = processing || (!replacing && !dirty);
+  el('singleSubmit').disabled = processing || (loadingChoices && !!pickedMedia()) || (!replacing && !dirty);
+  if((books>1 || (books && scrSettings.book_count)) && (pickedMedia()||sharedAsset)){
+    showBookMedia(false);
+    el('singleSubmit').disabled=true;
+    el('singleFeedback').textContent='分卷台本使用项目播放列表，请取消单个素材选择。';
+    return;
+  }
+  if(!processing && files[0] && scrSettings.book_count){
+    el('timecodeHint').textContent='只更换对应卷，保留其他卷和原稿备份。';
+    void previewBookChange(scrSettings,files[0],sequence);
+  }
 }
 el('singleStart').oninput = () => {
   if (scrSettings && !el('closeTaskImport').disabled) updateScrSettings();
@@ -677,7 +960,14 @@ for (const button of el('importMaterials').querySelectorAll('[data-pick]')) {
 }
 for (const id of singleSlots) {
   el(id).onchange = () => {
-    if (el(id).files.length && (id !== 'importScript' || scrSettings)) clearSharedSelection();
+    const accept=el(id).accept.split(',');
+    if(Array.from(el(id).files).some(file=>!accept.some(ext=>file.name.toLowerCase().endsWith(ext)))){
+      el(id).value='';
+      if(scrSettings) updateScrSettings(); else void updateSingleImport();
+      el('singleFeedback').textContent='文件类型不符，请选择'+el(id).labels[0].textContent+'文件。';
+      return;
+    }
+    if (el(id).files.length && id !== 'importScript') clearSharedSelection();
     if(scrSettings && el(id).files.length){
       if(id==='importScript' && el('singleStart').value!==scrSettings.origin){
         el(id).value='';
@@ -685,9 +975,10 @@ for (const id of singleSlots) {
         el('singleFeedback').textContent='请先保存或还原起始时间码，再更换台本。';
         return;
       }
-      for(const other of singleSlots)if(other!==id)el(other).value='';
+
     }
     if (id !== 'importScript' && el(id).files.length) el(id === 'importVideo' ? 'importAudio' : 'importVideo').value = '';
+    if(id!=='importScript')autoSelectMedia();
     if (scrSettings) updateScrSettings();
     else void updateSingleImport();
   };
@@ -704,10 +995,18 @@ for (const id of ['importScenario','singleMode','singleOverride','singleRate','s
 el('singleRetry').onclick = () => void updateSingleImport();
 
 async function updateSingleImport() {
+  mediaRoute();
   const sequence = ++previewSequence;
   previewRequest?.abort();
   const files = pickedFiles();
   const [script, video, audio] = files;
+  const multiple=el('importScript').files.length>1;
+  showBookMedia(multiple && !video && !audio && !sharedAsset);
+  if(multiple && (video||audio||sharedAsset)){
+    el('singleFeedback').textContent='分卷台本使用项目视频，请取消单个素材选择。';
+    el('singleSubmit').disabled=true;
+    return;
+  }
   const hasMedia = !!(video || audio || sharedAsset);
   const scenario = el('importScenario').value;
   const foreign = scenario === 'foreign';
@@ -715,7 +1014,7 @@ async function updateSingleImport() {
   singleSlots.forEach((id, index) => {
     const label = el(id + 'Name');
     const shared = index && sharedAsset?.kind === (index === 1 ? 'video' : 'audio') ? sharedAsset.name : '';
-    label.textContent = files[index]?.name || shared || '未选择';
+    label.textContent = index===0 && el(id).files.length>1 ? el(id).files.length+' 份台本' : files[index]?.name || shared || '未选择';
     label.title = files[index]?.name || shared;
   });
   const align = !!script && hasMedia;
@@ -742,12 +1041,14 @@ async function updateSingleImport() {
   if (!scenario || (!script && !hasMedia)) return;
   if (!script) {
     if (!analysisTouched) el('singleAnalysis').checked = true;
-    feedback.textContent = sharedAsset ? '将使用项目里的同一份素材' : '素材可导入';
-    el('singleSubmit').disabled = false;
+    feedback.textContent = sharedAsset || loadingChoices ? '' : '素材可导入';
+    el('singleSubmit').disabled = loadingChoices && !!pickedMedia();
     return;
   }
   const form = new FormData();
   form.append('script', script);
+  appendBooks(form);
+  if(singleTask?.id)form.append('media_project',singleTask.id);
   form.append('mode', el('singleMode').value);
   form.append('rate', el('singleRate').value);
   form.append('origin', el('singleStart').value);
@@ -757,8 +1058,8 @@ async function updateSingleImport() {
     const result = await web('import-preview', {method:'POST', body:form, signal:previewRequest.signal});
     if (sequence !== previewSequence) return;
     if (!analysisTouched) el('singleAnalysis').checked = foreign || result.kind !== 'timed';
-    feedback.textContent = previewSummary(result, !el('singleStart').disabled);
-    el('singleSubmit').disabled = false;
+    feedback.textContent = (result.books?.length ? result.books.join('、')+' · ' : '') + previewSummary(result, !el('singleStart').disabled);
+    el('singleSubmit').disabled = loadingChoices && !!pickedMedia();
   } catch (error) {
     if (sequence !== previewSequence) return;
     feedback.textContent = importError(error, true);
@@ -767,6 +1068,7 @@ async function updateSingleImport() {
 }
 
 function paintImport(run, message, action, callback) {
+  if(run.pending&&!batch&&selected===run.task.id&&importRuns.get(selected)===run)reportTask(message,true);
   if (run.message.textContent !== message) run.message.textContent = message;
   if (action !== undefined) {
     run.button.hidden = !action;
@@ -775,21 +1077,27 @@ function paintImport(run, message, action, callback) {
   }
 }
 
+function importRoute(form) {
+  if(form.has('shared_media_id'))return form.has('script')?'上传台本 · 音视频由服务器直读 NAS':'服务器直读 NAS';
+  if(!form.has('media'))return '上传台本';
+  return form.has('script')?'从本机上传台本和音视频':'从本机上传音视频';
+}
 function uploadSingleImport(run, form) {
   return new Promise((resolve, reject) => {
     const xhr = run.xhr = new XMLHttpRequest();
     xhr.open('POST', './api/scr/projects/' + run.task.id + '/import');
     xhr.responseType = 'json';
+    const remote=form.has('shared_media_id');
     let last = -5;
     xhr.upload.onprogress = event => {
-      if (!event.lengthComputable || run.cancelling) return;
+      if (!event.lengthComputable || run.cancelling || remote) return;
       const percent = Math.min(99, Math.floor(100 * event.loaded / event.total));
       if (percent >= last + 5) {
         last = percent;
-        paintImport(run, '阶段 1 · 上传素材 · ' + percent + '%');
+        paintImport(run, importRoute(form)+' · ' + percent + '%');
       }
     };
-    xhr.upload.onload = () => { if (!run.cancelling) paintImport(run, '阶段 2 · 整理素材…'); };
+    xhr.upload.onload = () => { if (!run.cancelling) paintImport(run, remote?'服务器正在核验并读取 NAS 素材…':'阶段 2 · 整理素材…'); };
     xhr.onload = () => {
       if (xhr.status === 201 && xhr.response?.job) resolve(xhr.response);
       else reject(Object.assign(new Error(xhr.response?.detail || '操作未完成，请重试'), {
@@ -839,7 +1147,8 @@ async function watchImportedAnalysis(run, job) {
       if (!response.ok) break;
       const status = await response.json();
       const {scr_analysis:state, scr_analysis_message:message} = status;
-      const detail = state==='transcribing' && message ? CueTools.recognitionLabel(message) : labels[state];
+      const detail = state==='ready'&&status.segment_count===0?'未识别到对白，请核对音轨'
+        :state==='transcribing' && message ? CueTools.recognitionLabel(message) : labels[state];
       const progress = detail ? CueTools.analysisStage(status) + detail : '';
       paintImport(run, progress && run.replacement ? done + ' · ' + progress : progress || done);
       if (state === 'failed' && message) run.message.title = message;
@@ -891,8 +1200,10 @@ async function runSingleImport(run, form) {
       return;
     }
     form.append('run', ticket.run);
-    paintImport(run, '阶段 1 · 上传素材…');
-    const result = await uploadSingleImport(run, form);
+    paintImport(run, importRoute(form)+'…');
+    const heartbeat=setInterval(()=>void web(run.path+'/heartbeat',{method:'POST'}).catch(()=>{}),30000);
+    let result;
+    try{result=await uploadSingleImport(run, form)}finally{clearInterval(heartbeat)}
     finishSingleImport(run, '', result);
   } catch (error) {
     if (!run.pending) return;
@@ -926,6 +1237,8 @@ async function runSingleImport(run, form) {
 el('singleImport').onsubmit = event => {
   event.preventDefault();
   if (el('singleSubmit').disabled) return;
+  const upload=pickedMedia();
+  if(upload && (loadingChoices||sharedAsset||!confirmUpload([upload])))return;
   const files = pickedFiles();
   const [script, video, audio] = files;
   if (scrSettings) {
@@ -937,15 +1250,17 @@ el('singleImport').onsubmit = event => {
     const {task, id, revision} = scrSettings;
     const origin = el('singleStart').value;
     const form = new FormData();
-    const source = script ? {script} : sharedAsset ? {shared_media_id:sharedAsset.id} : {media};
+    const source = sharedAsset ? {shared_media_id:sharedAsset.id} : media ? {media} : {};
+    if(script) source.script=script;
     for (const [field, value] of Object.entries({...source, origin, replace_id:id, replace_revision:revision})) form.append(field,value);
+    if(script)appendBooks(form);
     startMediaImport(task, form, {replacement:true, autoOpen:false,
-      retry:{file:script||media, slot:script?'importScript':video ? 'importVideo' : 'importAudio', origin, sharedID:sharedAsset?.id}});
+      retry:{file:script||media,localMedia:script && media,mediaSlot:video?'importVideo':'importAudio',books:Array.from(el('importScript').files), slot:script?'importScript':video ? 'importVideo' : 'importAudio', origin, sharedID:sharedAsset?.id}});
     return;
   }
   if (!singleTask || importRuns.get(singleTask.id)?.pending) return;
   const form = new FormData();
-  if (script) form.append('script', script);
+  if (script) {form.append('script', script);appendBooks(form);}
   if (sharedAsset) form.append('shared_media_id', sharedAsset.id);
   if (video || audio) form.append('media', video || audio);
   form.append('scenario', el('importScenario').value);
@@ -957,7 +1272,7 @@ el('singleImport').onsubmit = event => {
   form.append('analysis', String(analysis));
   const settings = Object.fromEntries(['importScenario','singleMode','singleRate','singleStart','singleOverride','singleAnalysis']
     .map(id => [id, el(id).type === 'checkbox' ? el(id).checked : el(id).value]));
-  startMediaImport(singleTask, form, {analysis, autoOpen:true, retry:{files,settings,sharedID:sharedAsset?.id}});
+  startMediaImport(singleTask, form, {analysis, autoOpen:true, retry:{files,books:Array.from(el('importScript').files),settings,sharedID:sharedAsset?.id}});
 };
 
 function createRun(task, options) {
@@ -983,7 +1298,7 @@ function createRun(task, options) {
 function startMediaImport(task, form, options) {
   if (importRuns.get(task.id)?.pending) return;
   const run=createRun(task,options);
-  paintImport(run, '阶段 1 · 准备上传…', '取消导入', () => void cancelSingleImport(run));
+  paintImport(run, importRoute(form)+'…', '取消导入', () => void cancelSingleImport(run));
   singleDialog.close();
   draw();
   void runSingleImport(run, form);
@@ -997,6 +1312,9 @@ for (const event of ['pointerdown','keydown']) {
 async function load({keepImport = false} = {}) {
   try {
     const state = await web('projects');
+    if(el('workspace').dataset.account && el('workspace').dataset.account!==state.account){
+      importRuns.clear();el('importRuns').replaceChildren();el('importRuns').hidden=true;
+    }
     rows = state.projects;
     const fromLink = lookup(wantedTask());
     if (fromLink && isTask(fromLink)) {
@@ -1028,6 +1346,8 @@ async function load({keepImport = false} = {}) {
     }
   } catch (error) {
     if (error.status === 401) {
+      statusGeneration++;clearTimeout(statusTimer);
+      importRuns.clear();el('importRuns').replaceChildren();el('importRuns').hidden=true;
       el('status').textContent = '';
       el('login').hidden = false;
       el('workspace').hidden = true;

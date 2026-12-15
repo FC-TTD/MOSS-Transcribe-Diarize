@@ -1,4 +1,5 @@
 """Resolve task-assigned NAS files inside the read-only media mounts."""
+import scr_features
 import hashlib
 import json
 import os
@@ -11,11 +12,13 @@ VIDEO = {'.mp4','.m4v','.mov','.webm','.mkv','.avi'}
 AUDIO = {'.wav','.mp3','.m4a','.flac','.aac','.ogg'}
 
 
-def resolve(reference):
+def resolve(reference, *, stored=False):
     parts = reference.split('/')
     if len(parts) < 2 or any(part in ('', '.', '..') for part in parts):
         return None
     roots = json.loads(os.environ.get('CUE_SHARED_MEDIA_ROOTS', '{}'))
+    if scr_features.trial.get() or stored:
+        roots.update(json.loads(os.environ.get("SCR_TRIAL_MEDIA_ROOTS", "{}")))
     root = roots.get(parts[0])
     if not root:
         return None
@@ -28,7 +31,7 @@ def resolve(reference):
         return None
 
 
-def choices(plan):
+def choices(plan, *, metadata=False):
     for reel in plan.get('reels', []):
         for field, allowed, kind in (('video', VIDEO, 'video'), ('audioA', AUDIO, 'audio'), ('audio', AUDIO, 'audio')):
             reference, digest = reel.get(field), reel.get(field+'Hash')
@@ -37,9 +40,17 @@ def choices(plan):
                 continue
             if not isinstance(reference, str) or not isinstance(digest, str) or Path(reference).suffix.lower() not in allowed:
                 continue
+            path = resolve(reference)
+            attributes = {'share':reference.partition('/')[0]} if metadata else {}
+            if metadata and path:
+                try:
+                    stat = path.stat()
+                    attributes.update(size=stat.st_size, modified_ms=stat.st_mtime_ns // 1_000_000)
+                except OSError:
+                    path = None
             yield dict(id=f'{plan["revision"]}:{reel["id"]}:{field}', name=Path(reference).name,
                        kind=kind, reel=reel['number'], origin=reel['origin'], clockLabel=reel.get('clockLabel') or '', reference=reference, sha256=digest,
-                       field=field, available=resolve(reference) is not None)
+                       field=field, available=path is not None, **attributes)
 
 
 def selected_asset(plan, selected):
@@ -72,7 +83,7 @@ def draft_path(root, draft):
     item = draft.get('scr_shared_ref')
     if item is None:
         return root / draft['id'] / draft['media']
-    path = resolve(item)
+    path = resolve(item, stored=bool(draft.get('scr_trial_media')))
     if path is None:
         raise HTTPException(404, '无法访问此任务的共享素材')
     return path

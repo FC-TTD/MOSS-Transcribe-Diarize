@@ -92,6 +92,9 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                     "<title>", '<meta name="ttd-scr-workspace" content="1"><title>'
                 ),
             )
+        if path == "rec-receipt":
+            return r.fulfill(json=dict(project="mock",submitted=3,adopted=3,
+                adoption=dict(version=3,name="录音乙",at=1797312000)) if posts else dict(project="mock"))
         if path == "workspace":
             return r.fulfill(json=data)
         if path == "submissions" and r.request.method == "POST":
@@ -186,16 +189,53 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         page.wait_for_function(
             "qcAssets.video.number===2&&qcSeek===null&&!media.paused"
         )
-        page.evaluate("pause();openRecordingExport()")
+        # Exercise a real pointer seek while video is rolling, and again while stopped.
+        axis = page.locator("#docRange .rangeAxis")
+        axis.wait_for(timeout=2500)
+        page.evaluate("gotoFrame(90005);run()")
+        page.wait_for_function("qcSeek===null && !media.paused")
+        axis.click(position={"x":axis.bounding_box()["width"]*.65,"y":5})
+        page.wait_for_function("anchor!==null && !media.paused && !media.seeking",timeout=3000)
+        page.evaluate("pause()")
+        axis.click(position={"x":axis.bounding_box()["width"]*.55,"y":5})
+        assert page.evaluate("anchor===null && media.paused")
+        page.evaluate("openRecordingExport()")
         page.locator("#submitEdition").wait_for()
         page.locator("input[value=work_note]:visible").first.check()
         for w in (1300, 420):
             page.set_viewport_size(dict(width=w, height=850))
             page.screenshot(path=D / f"scr{w}.png")
         assert page.locator("#confirmRecording").count() == 0
+        page.evaluate("""()=>{
+         window.backupRequest=request;
+         request=async(path,opts)=>{
+          if(!path.endsWith('/submissions'))return backupRequest(path,opts);
+          await new Promise(resolve=>window.allowFailure=resolve);
+          throw Object.assign(Error('版本已更新'),{status:409});
+         }
+        }""")
+        page.locator("#submitEdition").click()
+        page.wait_for_function("!!window.allowFailure")
+        assert page.locator("#submitEdition").is_disabled()
+        assert "正在保存" in page.locator("#recordingExportStatus").inner_text()
+        page.evaluate("allowFailure()")
+        page.wait_for_function("recordingExportStatus.textContent.includes('提交失败')")
+        assert "版本已更新" in page.locator("#recordingExportStatus").inner_text()
+        page.evaluate("request=backupRequest")
         page.locator("#submitEdition").click()
         page.wait_for_function("d.submitted_revision===3")
         assert len(posts) == 1 and posts[0]["share_work_notes"]
+        assert "已送达 REC" in page.locator("#recordingExportStatus").inner_text()
+        for w in (1300,420):
+            page.set_viewport_size(dict(width=w,height=850))
+            assert page.locator("#recordingExportStatus").evaluate("el=>getComputedStyle(el).display===`block`&&el.scrollWidth<=el.clientWidth+1")
+            page.screenshot(path=D / f"receipt{w}.png")
+        page.wait_for_function("document.getElementById('scrDeliveryStatus').textContent.includes('录音乙')", timeout=8500)
+        assert "已采纳 v3" in page.locator("#recordingExportStatus").inner_text()
+        assert len(posts)==1
+        for width in (420,1300):
+            page.set_viewport_size(dict(width=width,height=850))
+            page.screenshot(path=D / f"adopted{width}.png")
         # An assigned list uses the same reel clock inputs and can switch without reimporting.
         def assigned(r):
             path = urlparse(r.request.url).path.split("/")[-1]
@@ -246,4 +286,32 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                 node.wait_for(state="visible")
                 assert node.evaluate("el=>getComputedStyle(el).color") == "rgb(32, 54, 46)"
             page.screenshot(path=D / f"paper-{scheme}.png")
+        # Synthetic slow writes must not disable the range or replay the same cue twice.
+        result = page.evaluate("""async()=>{
+          const original=request, writes=[];
+          const first=document.createElement('button'),second=document.createElement('button');
+          let unlock;const delayed=new Promise(resolve=>unlock=resolve);
+          d.rows[0].source=0;d.rows[1].source=1;d.rows[1].status="review";
+          request=async(path,options)=>{
+            if(options?.method!=='PATCH')return original(path,options);
+            const body=JSON.parse(options.body);
+            writes.push([body.action,body.cue_id,body.revision]);
+            await delayed;
+            return {json:async()=>({revision:body.revision+1,cue_id:body.cue_id})};
+          };
+          const prev=hasMedia;hasMedia=()=>true;
+          const initial=d.revision;
+          const job=queueTimeline(0,first,true);
+          queueTimeline(0,first,true);
+          queueTimeline(1,second,false);
+          hasMedia=prev;
+          const immediate=first.disabled&&second.disabled&&!$('docRange').inert;
+          await new Promise(resolve=>setTimeout(resolve,100));
+          const pending=writes.length;
+          unlock();await job;request=original;
+          return {immediate,pending,writes,initial};
+        }""")
+        assert result["immediate"] and result["pending"]==1, result
+        assert result["writes"]==[["foreign_review","line-1",result["initial"]],
+                                   ["accept_match","line-2",result["initial"]+1]]
         assert not errors, errors

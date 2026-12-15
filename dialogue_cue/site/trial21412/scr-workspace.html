@@ -11,14 +11,37 @@
   <script src="./cue-tools.js" defer></script>
   <script src="./scr-delivery.js" defer></script>
 <style>
+#taskProgress{margin:8px 0 12px;padding:9px 12px;border-radius:7px;background:#e9f3ef;color:#21543e;font:14px/1.55 system-ui;overflow-wrap:anywhere}
+#taskProgress[data-attention]{background:#fff3db;color:#774c08}
+@media(prefers-color-scheme:dark){
+ #taskProgress{background:#263f34;color:#caebdd}
+ #taskProgress[data-attention]{background:#403522;color:#ffe0a2}
+}
 #mediaEntry{margin-inline-start:6px}
 #taskReviewExportDialog{box-sizing:border-box;width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid #4a6053;border-radius:12px;background:#1b2520;color:#f2f7f3;color-scheme:dark}
 #taskReviewExportDialog::backdrop{background:#07100bb8}
+#localPlayback{display:inline-block;border:1px solid var(--line);color:var(--ink);text-decoration:none;padding:8px 10px;border-radius:7px;margin:3px 0}
+#localPlayback[hidden]{display:none}
+#localPlayback:hover{background:var(--selection)}
+</style>
+<style>
+.trial-mark{font-size:12px;font-weight:400;margin-left:6px}
+#sharedMediaPanel{padding:4px 0 10px;border-bottom:1px solid var(--line)}
+.pool-header{display:flex;align-items:center;gap:8px}
+#refreshPool{font-size:13px;margin-left:auto;padding:4px 10px}
+#sharedMediaChoices{max-height:min(25dvh,185px);overflow:auto}
+#sharedMediaChoices label{align-items:center;cursor:pointer;line-height:1.45;padding:7px 4px;border-radius:5px}
+#sharedMediaChoices label:has(:checked){background:color-mix(in srgb,currentColor 8%,transparent)}
+#sharedMediaChoices input{width:16px;height:16px;accent-color:#277455}
+#sharedMediaChoices small{display:block;font-size:12px;color:var(--muted)}
+#sharedMediaStatus:empty{display:none}
+#importMaterials .material-name{white-space:normal;overflow-wrap:anywhere;font-weight:400;padding:5px 0}
+#importMaterials .material-name[data-pending=true]{color:var(--ink);font-weight:600}
 </style>
 </head>
 <body>
 <header class="header">
-  <strong>台本审校</strong>
+  <strong>台本审校 <span class="trial-mark">试用 21418</span></strong>
   <div class="session"><span id="account"></span><button id="logout" hidden>退出登录</button></div>
 </header>
 <main>
@@ -55,9 +78,11 @@
           <h3 id="scriptSubtaskTitle" class="task-stage-title">台本审校</h3>
           <div class="task-stage-body">
             <p class="muted" id="permission"></p>
+            <p id="taskProgress" role="status" hidden></p>
             <p id="delivery" class="muted"></p>
             <a class="primary" id="open" hidden>开始审校</a>
             <button type="button" class="primary" id="openSharedScript" hidden>开始审校</button>
+            <a class="link" id="localPlayback" hidden>关联本机视频</a>
             <button type="button" id="editScrSettings" hidden>素材管理</button>
             <button type="button" id="mediaEntry" hidden>导入素材</button>
             <button type="button" id="taskReviewExport" hidden>导出</button>
@@ -106,26 +131,31 @@
       <fieldset class="import-materials" id="importMaterials" disabled>
         <legend>素材</legend>
         <p id="currentScrMedia" class="import-hint" hidden></p>
+        <div class="shared-media" id="sharedMediaPanel" hidden>
+          <div class="pool-header">
+            <strong id="sharedMediaCaption">项目素材库</strong>
+            <span class="import-hint">服务器直读 NAS</span>
+            <button type="button" id="refreshPool" aria-label="刷新项目素材库">刷新</button>
+          </div>
+          <div id="sharedMediaChoices" aria-labelledby="sharedMediaCaption" role="group"></div>
+          <p class="import-hint" id="sharedMediaStatus" role="status"></p>
+        </div>
         <div class="material-row" id="importScriptRow">
           <label for="importScript">台本</label><span id="importScriptName" class="material-name">未选择</span>
           <input id="importScript" type="file" aria-label="选择台本" accept=".txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md">
-          <button type="button" data-pick="importScript" aria-label="选择台本">选择文件</button>
+          <button type="button" data-pick="importScript" aria-label="选择台本">选台本</button>
         </div>
         <div class="material-row">
           <label for="importVideo">原片视频</label><span id="importVideoName" class="material-name">未选择</span>
           <input id="importVideo" type="file" aria-label="选择原片视频" accept=".mp4,.mov,.mkv,.m4v,.webm,.avi">
-          <button type="button" data-pick="importVideo" aria-label="选择原片视频">选择文件</button>
+          <button type="button" data-pick="importVideo" aria-label="选择原片视频">选视频</button>
         </div>
         <div class="material-row">
           <label for="importAudio">原声音频</label><span id="importAudioName" class="material-name">未选择</span>
           <input id="importAudio" type="file" aria-label="选择原声音频" accept=".wav,.mp3,.m4a,.flac,.aac,.ogg">
-          <button type="button" data-pick="importAudio" aria-label="选择原声音频">选择文件</button>
+          <button type="button" data-pick="importAudio" aria-label="选择原声音频">选音频</button>
         </div>
-        <div class="shared-media" id="sharedMediaPanel" hidden>
-          <p id="sharedMediaCaption">任务共享素材</p>
-          <div id="sharedMediaChoices" aria-labelledby="sharedMediaCaption" role="group"></div>
-          <p class="import-hint" id="sharedMediaStatus" role="status"></p>
-        </div>
+        <p class="import-hint" id="mediaRoute" role="status"></p>
         <p class="import-hint" id="importMaterialHint">视频和音频任选其一，至少选择一份素材。</p>
       </fieldset>
       <div class="settings-grid" id="singleSettings" hidden>
