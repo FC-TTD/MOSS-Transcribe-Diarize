@@ -90,9 +90,19 @@ def test_project_board(tmp_path):
               const strip=ctx.getImageData(580,0,1,image.height).data;
               const fills=new Set();
               for(let i=0;i<strip.length;i+=4)fills.add((strip[i]<<16)|(strip[i+1]<<8)|strip[i+2]);
+              // The colour must reach below the heading, through filename and note.
+              const edge=ctx.getImageData(58,0,1,image.height).data;
+              const fullBlocks=[0xeaf1f8,0xefedf5,0xe8f1f1].every(code=>{
+                let run=0;
+                for(let i=0;i<edge.length;i+=4){
+                  run=((edge[i]<<16)|(edge[i+1]<<8)|edge[i+2])===code?run+1:0;
+                  if(run>180)return true;
+                }
+                return false;
+              });
               const hasAppBands=[0xeaf1f8,0xefedf5,0xe8f1f1].every(code=>fills.has(code));
               const url=await new Promise(done=>{let r=new FileReader();r.onload=()=>done(r.result);r.readAsDataURL(blob)});
-              pngs.push({url,hasAppBands,hasBrandDot,width:image.width,height:image.height});
+              pngs.push({url,fullBlocks,hasAppBands,hasBrandDot,width:image.width,height:image.height});
             }
           }});
         })()""")
@@ -151,6 +161,7 @@ def test_project_board(tmp_path):
         assert not page.locator('.flow details[open]').count()
         assert snapshot(None,'batch')>single
         assert page.evaluate('pngs.at(-1).hasAppBands')
+        assert page.evaluate('pngs.at(-1).fullBlocks')
         text=page.evaluate('drawn')
         assert text.index('客户提供')<text.index('内部协作')<text.index('团队输出')
         assert text.index('INPUT / 画面')<text.index('R2_修订版.mov')<text.index('请重新核对片尾。')
@@ -349,6 +360,7 @@ def test_project_board(tmp_path):
         page.emulate_media(color_scheme='dark')
         snapshot(None,'full')
         assert page.evaluate('pngs.at(-1).hasAppBands')
+        assert page.evaluate('pngs.at(-1).fullBlocks')
         page.emulate_media(color_scheme='light')
         snapshot(-1,'output')
         assert page.locator('.flow .fileNote').count()==5

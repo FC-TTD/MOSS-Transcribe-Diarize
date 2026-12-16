@@ -2366,11 +2366,11 @@ async function handoffImage(title,files,supplement=''){
       font(16,400);
       const path=sameFolder?[]:lines(f.folder.split('/').join(' / '),264-ctx.measureText(channel.label).width,17,400);
       font(18,400);
-      const names=lines(f.name,290-ctx.measureText(version).width,21,400);
+      const names=lines(f.name,290-ctx.measureText(version).width,21,600);
       const note=f.note?lines(f.note,300,18,400):[];
-      const bar=path.length?10+path.length*24:1;
+      const bar=path.length?12+path.length*24:1;
       y+=bar+12+names.length*29+(note.length?6+note.length*27:0)+19;
-      return {channel,start,version,path,names,note,bar};
+      return {channel,start,version,path,names,note,bar,end:y};
     });
     begin(y+55);
     write('TTD 配音工作台',52,19,muted,16,400);
@@ -2379,18 +2379,23 @@ async function handoffImage(title,files,supplement=''){
     write('SCR 台本',261,19,'#74501c',15,400);
     paragraph(heading,title.startsWith('《')?6:18,58,35,ink,26,500);
     paragraph(extra,18,66+heading.length*35,28,ink,19,400);
+    // One fill covers the folder and every file under it, including wrapped notes.
+    for(let i=0;i<blocks.length;){
+      const block=blocks[i++];
+      while(i<blocks.length&&!blocks[i].path.length)i++;
+      const bg=style.getPropertyValue('--folder-'+block.channel.key+'-fill').trim();
+      box(18,block.start,320,blocks[i-1].end-block.start-8,8,bg);
+    }
     for(const {channel,start,version,path,names,note,bar} of blocks){
       if(path.length){
         const color=style.getPropertyValue('--folder-'+channel.key).trim();
-        const bg=style.getPropertyValue('--folder-'+channel.key+'-fill').trim();
-        box(18,start,320,bar,7,bg);
         icon(boardIcons[channel.icon],28,start+7,color,.84);
         paragraph(path,56,start+5,24,color,17,400);
         right(channel.label,328,start+6,color,16);
-      }else divider(start,18);
+      }else divider(start-4,28);
       const top=start+bar+12;
       right(version,328,top+3,'#737d86',18);
-      const bottom=paragraph(names,28,top,29,ink,21,400);
+      const bottom=paragraph(names,28,top,29,ink,21,600);
       paragraph(note,28,bottom+6,27,'#45525d',18,400);
     }
     divider(y);
