@@ -1,0 +1,14 @@
+# Optional. Only the pre-authorized private project subdirectory, read-only.
+# Derive SCR_SCREENERS_REL from the approved host directory relative to its
+# share root. Keep both paths out of git. Existing private subject gate applies.
+services:
+  scr:
+    environment:
+      SCR_TRIAL_MEDIA_ROOTS: '{"A项目中心":"/shared/project-center","译制片院线项目":"/shared/nas-27/theatrical","Disney":"/shared/disney"}'
+    volumes:
+      - type: bind
+        source: "${SCR_SCREENERS_DIR:?missing approved media directory}"
+        target: "/shared/disney/${SCR_SCREENERS_REL:?missing share-relative directory}"
+        read_only: true
+        bind:
+          create_host_path: false

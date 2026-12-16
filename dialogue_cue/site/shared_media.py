@@ -1,6 +1,7 @@
 """Resolve task-assigned NAS files inside the read-only media mounts."""
 import scr_features
 import hashlib
+import unicodedata
 import json
 import os
 from pathlib import Path
@@ -8,8 +9,8 @@ import re
 
 from fastapi import HTTPException
 
-VIDEO = {'.mp4','.m4v','.mov','.webm','.mkv','.avi'}
-AUDIO = {'.wav','.mp3','.m4a','.flac','.aac','.ogg'}
+VIDEO = {'.mp4','.m4v','.mov','.webm','.mxf','.mkv','.avi'}
+AUDIO = {'.wav','.aif','.aiff','.mp3','.m4a','.flac','.aac','.ogg'}
 
 
 # A single operator-approved, read-only mount. Never accept a path from a browser.
@@ -71,6 +72,21 @@ def resolve(reference, *, stored=False):
         return None
 
 
+def attribute_key(path):
+    stat=path.stat()
+    name=unicodedata.normalize('NFC',path.name)
+    value=f"{name}\0{stat.st_size}\0{stat.st_mtime_ns//1_000_000_000}"
+    return "m1-"+hashlib.sha256(value.encode()).hexdigest()[:61]
+
+
+def availability(plan, assets):
+    if not plan.get('reels'):
+        return 'unassigned'
+    if not assets:
+        return 'no_role' if not any('SCR' in roles for roles in plan.get('roles',{}).values()) else 'unsupported'
+    return 'ready' if any(item['available'] for item in assets) else 'unavailable'
+
+
 def choices(plan, *, metadata=False):
     for reel in plan.get('reels', []):
         for field, allowed, kind in (('video', VIDEO, 'video'), ('audioA', AUDIO, 'audio'), ('audio', AUDIO, 'audio')):
@@ -88,6 +104,18 @@ def choices(plan, *, metadata=False):
                     attributes.update(size=stat.st_size, modified_ms=stat.st_mtime_ns // 1_000_000)
                 except OSError:
                     path = None
+            if digest.startswith('m1-'):
+                attributes['duration']=reel.get('duration') if field=='video' else None
+                if not path:
+                    attributes['reason']='服务器无法读取，请核对共享盘接入和路径'
+                else:
+                    try:
+                        if attribute_key(path)!=digest:
+                            attributes['reason']='文件属性已变化，请在项目媒体重新确认'
+                            path=None
+                    except OSError:
+                        attributes['reason']='共享盘连接中断，请刷新'
+                        path=None
             yield dict(id=f'{plan["revision"]}:{reel["id"]}:{field}', name=Path(reference).name,
                        kind=kind, reel=reel['number'], origin=reel['origin'], clockLabel=reel.get('clockLabel') or '', reference=reference, sha256=digest,
                        field=field, available=path is not None, **attributes)
@@ -106,6 +134,14 @@ def verify(asset, checkpoint):
     path = resolve(asset['reference'])
     if path is None:
         raise HTTPException(422, '审校服务无法读取这份共享素材')
+    if asset['sha256'].startswith('m1-'):
+        checkpoint()
+        try:
+            if attribute_key(path)!=asset['sha256']:
+                raise HTTPException(409,'文件已变化，请重新确认分配')
+        except OSError as exc:
+            raise HTTPException(422,'服务器暂时无法读取素材，请检查共享盘') from exc
+        return path
     digest = hashlib.sha256()
     try:
         with path.open('rb') as handle:
@@ -128,6 +164,13 @@ def draft_path(root, draft):
     path = resolve(item, stored=bool(draft.get('scr_trial_media')))
     if path is None:
         raise HTTPException(404, '无法访问此任务的共享素材')
+    key=draft.get('media_sha256') or ''
+    if key.startswith('m1-'):
+        try:
+            if attribute_key(path)!=key:
+                raise HTTPException(409,'项目素材已变化，请核对版本')
+        except OSError as exc:
+            raise HTTPException(404,'无法读取项目素材') from exc
     return path
 
 

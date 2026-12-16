@@ -45,7 +45,8 @@
  #taskProgress[data-attention]{background:#403522;color:#ffe0a2}
 }
 #taskBoard:not([hidden]){margin-top:14px;border-top:1px solid var(--task-stage-line);padding-top:12px}
-#viewBoard{width:100%;display:flex;align-items:center;justify-content:space-between;background:var(--task-stage-heading);border:0;color:var(--ink);padding:7px 10px;font-size:15px}
+.taskAnnouncementHead{display:flex;align-items:center;gap:8px}.taskAnnouncementHead #taskNotify{flex:none;font-size:14px;padding:7px 10px}
+#viewBoard{min-width:0;flex:1;display:flex;align-items:center;justify-content:space-between;background:var(--task-stage-heading);border:0;color:var(--ink);padding:7px 10px;font-size:15px}
 #viewBoard span{font-weight:400;font-size:14px}
 #taskBoardSummary{padding:0 10px;overflow-wrap:anywhere;font-size:14px}
 #taskBoardSummary p{margin:8px 0 0}
@@ -154,6 +155,7 @@
   #projectBoard :is(.flowTitle,.imFile).mix{color:var(--folder-internal);background:var(--folder-internal-fill)}
   #projectBoard :is(.flowTitle,.imFile).scr{color:var(--folder-OUTPUT);background:var(--folder-OUTPUT-fill)}
 }
+#projectBoard .imBrand .chip.scr{background:#faeacd;color:#74501c}
 #projectBoard .imBrand time{margin-left:auto;font-weight:400;font-size:12px}
 #projectBoard .imName{font-weight:680;font-size:19px;line-height:1.4;margin:17px 0 4px}
 #projectBoard .imMeta{font-size:14px;color:var(--muted);flex-wrap:wrap}
@@ -314,6 +316,8 @@
 #pinDialog [data-warning]{color:var(--ink);font-weight:600}
 #importScriptName small{display:block;color:var(--muted);font-size:12px;font-weight:400}
 .trial-mark{font-size:12px;font-weight:400;margin-left:6px}
+#singleImport .material-name button.allocated{font-size:14px;text-align:left;border:none;background:none;color:var(--accent);padding:3px 0;white-space:normal;text-decoration:underline;text-underline-offset:3px}
+#singleImport .material-name button.allocated:disabled{color:var(--muted);text-decoration:none}
 #sharedMediaPanel{padding:4px 0 10px;border-bottom:1px solid var(--line)}
 .pool-header{display:flex;align-items:center;gap:8px}
 #refreshPool{font-size:13px;margin-left:auto;padding:4px 10px}
@@ -331,7 +335,7 @@
 </head>
 <body>
 <header class="header">
-  <strong>台本审校 <span class="trial-mark">0.10.35</span></strong>
+  <strong>台本审校 <span class="trial-mark">0.10.36</span></strong>
   <div class="session"><span id="account"></span><button id="logout" hidden>退出登录</button></div>
 </header>
 <main>
@@ -403,7 +407,7 @@
           </div>
         </section>
         <section id="taskBoard" hidden aria-labelledby="viewBoard">
-          <button type="button" id="viewBoard" aria-label="项目公告" aria-haspopup="dialog">项目公告<span>展开 ↗</span></button>
+          <div class="taskAnnouncementHead"><button type="button" id="viewBoard" aria-label="项目公告" aria-haspopup="dialog">项目公告<span>展开 ↗</span></button><button type="button" class="primary" id="taskNotify" hidden>通知协作者</button></div>
           <div id="taskBoardSummary"></div>
         </section>
       </section>
@@ -427,7 +431,7 @@
     </div>
     <div class="playback-actions">
       <a id="manageReels" hidden>播放列表与首帧时间码</a>
-      <div class="localAction"><a id="localPlayback" hidden>关联本地视频</a><button type="button" aria-label="关联本地视频说明" title="异地或远程审阅时，请关联与项目版本一致的本地视频。仅在本机播放，不会上传或替换项目视频。" popovertarget="playbackHelp">ⓘ</button><span popover id="playbackHelp" style="max-width:min(300px,80vw);padding:14px;border:1px solid #84988e;border-radius:8px;font-size:14px;line-height:1.65">异地或远程审阅时，请关联与项目版本一致的本地视频。仅在本机播放，不会上传或替换项目视频。</span></div>
+      <div class="localAction"><a id="localPlayback" hidden>关联本地视频</a><button type="button" aria-label="关联本地视频说明" title="远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。" popovertarget="playbackHelp">ⓘ</button><span popover id="playbackHelp" style="max-width:min(300px,80vw);padding:14px;border:1px solid #84988e;border-radius:8px;font-size:14px;line-height:1.65">远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。</span></div>
       <form method="dialog" id="closePlayback" hidden><button>关闭</button></form>
     </div>
     <form id="singleImport">

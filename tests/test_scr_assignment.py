@@ -49,14 +49,16 @@ def test_assigned_script(tmp_path):
     settings=dict(id=JOB,revision=1,scenario='foreign',script_clock=True,sheet_zero=pic['origin'],
                   script_name='海岛来信_中文台本_v3.docx',rate='24000/1001',origin=pic['origin'])
     writes,errors,forms,patches=[],[],[],[]
+    match_ready=False
     def route(r):
         path=urlparse(r.request.url).path
         key=path.split('/')[-1]
         pid=TASK if TASK in path else second['id']
         if r.request.method!='GET':writes.append(key)
         if key=='projects':return r.fulfill(json=dict(projects=[parent,task,second],account='test',name='示例编辑'))
+        if key=='match':return r.fulfill(json=dict(state='waiting'))
         if key=='processing':
-            if task['ready'] and pid==TASK:return r.fulfill(json=dict(ready=True,job=JOB,revision=1,media=False))
+            if task['ready'] and pid==TASK:return r.fulfill(json=dict(ready=True,job=JOB,revision=1,media=False,match_available=match_ready))
             return r.fulfill(json=dict(ready=False,state=None))
         if key=='bulletin':
             return r.fulfill(json=dict(project=pid,announcement=dict(note='片尾加长 12 帧，请重新对位。' if pid==TASK else '仅第二集'),
@@ -99,7 +101,14 @@ def test_assigned_script(tmp_path):
         assert not page.locator('#mediaEntry').is_visible()
         page.locator('#tasks button').filter(has_text='第 1 集').click()
         page.locator('#mediaEntry').click()
-        page.locator('#sharedMediaChoices input').check()
+        page.locator('#importVideoName .allocated').wait_for()
+        page.screenshot(path=tmp_path/'allocated.png')
+        page.set_viewport_size(dict(width=390,height=844))
+        assert page.locator('#singleImport').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+        page.screenshot(path=tmp_path/'allocated-mobile.png')
+        page.set_viewport_size(dict(width=1360,height=840))
+        page.locator('#importVideoName .allocated').click()
+        assert page.locator('#sharedMediaChoices input').is_checked()
         assert settings['script_name'] in page.locator('#importScriptName').inner_text()
         page.screenshot(path=tmp_path/'assign.png')
         page.locator('#closeTaskImport').click()
@@ -137,6 +146,12 @@ def test_assigned_script(tmp_path):
         page.locator('#singleSubmit').click()
         page.locator('#singleImport').wait_for(state='hidden')
         assert patches==[dict(id=JOB,revision=1,origin='01:00:00:00',sheet_zero='00:00:30:00',clock_mode='offset')]
+        match_ready=True
+        task.update(ready=True,job=JOB)
+        page.goto('http://fixture.test/?task='+TASK)
+        page.locator('#taskAction').filter(has_text='开始匹配').click()
+        page.locator('#taskProgress').filter(has_text='已加入匹配队列').wait_for()
+        assert writes.count('match')==1
         assert not errors
         browser.close()
 
@@ -200,7 +215,7 @@ def test_employee_release_is_not_movie_authorization(monkeypatch):
     from types import SimpleNamespace
     import hashlib
     req = SimpleNamespace(state=SimpleNamespace(author='iam:editor'))
-    monkeypatch.setenv('SCR_WORKSPACE_RELEASE', '0.10.35')
+    monkeypatch.setenv('SCR_WORKSPACE_RELEASE', '0.10.36')
     monkeypatch.setenv('SCR_TRIAL_SUBJECT_SHA256', hashlib.sha256(b'iam:owner').hexdigest())
     monkeypatch.setattr(service.cue_access, 'employee_gateway_tls', lambda: True)
     assert service.scr_trial(req) and not service.scr_private_subject(req)
@@ -216,3 +231,58 @@ def test_employee_release_is_not_movie_authorization(monkeypatch):
     req.state.author = 'iam:editor'
     monkeypatch.setattr(service.cue_access, 'employee_gateway_tls', lambda: False)
     assert not service.scr_trial(req)
+
+
+def test_quick_allocation_and_first_match(tmp_path,monkeypatch):
+    import json, subprocess, os
+    from starlette.requests import Request
+    request=Request(dict(type='http',headers=[]))
+    request.state.author='iam:fixture'
+    scope=dict(project=TASK,job=JOB,role='editor',has_units=False,source_available=True,match_request=2,
+               source=dict(title='第 2 集 中文配音本',revision=4,frame_rate=dict(numerator=25,denominator=1,drop_frame=False),
+                           cues=[dict(id='line',role='旁白',text='海上。',start='00:00:03:00',end=None,reel='R1')]))
+    media=tmp_path/'第2集.mov'
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=black:s=128x128:r=25:d=5',
+                    '-f','lavfi','-i','sine=duration=5','-c:v','libx264','-c:a','aac',str(media)],check=True)
+    os.utime(media,(1700000000,1700000000))
+    key=service.shared_media.attribute_key(media)
+    assert key.startswith('m1-') and len(key)==64
+    plan=dict(revision=2,reels=[dict(id='abc',number=1,video='Disney/'+media.name,videoHash=key,
+                            origin='00:00:00:00',clockLabel='25 fps',duration=5)],roles={'abc:video':['SCR']})
+    monkeypatch.setenv('CUE_SHARED_MEDIA_ROOTS',json.dumps(dict(Disney=str(tmp_path))))
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    monkeypatch.setattr(service,'ROOT',tmp_path/'jobs')
+    service.ROOT.mkdir()
+    monkeypatch.setattr(service,'scr_trial',lambda _:True)
+    monkeypatch.setattr(service.scr_workspace,'enabled',lambda:True)
+    notices=[dict(actor='fixture',project=TASK,revision=2)]
+    def iam(r,path,*args):
+        if path=='/internal/match-requests':
+            assert r.state.author=='service:scr-match'
+            if args[-1].get('ack'):notices.clear()
+            return dict(items=notices[:])
+        return plan if path.endswith('/media') else scope
+    monkeypatch.setattr(service.scr_workspace,'iam',iam)
+    calls=[]
+    monkeypatch.setattr(service.pool,'submit',lambda *args:calls.append(args))
+    queue=service.scr_batch.Dispatch(tmp_path/'queue.db',service.dispatch_episode)
+    monkeypatch.setattr(queue,'wake',lambda:None)
+    monkeypatch.setattr(service,'episode_dispatch',queue)
+    assert service.scr_processing_view(TASK,request)['match_available']
+    service.collect_assignments()
+    assert not notices and queue.status(request.state.author)[TASK]['state']=='waiting'
+    assert service.start_project_match(TASK,request)['state']=='existing'
+    assert queue.step() and not queue.step()
+    assert queue.status(request.state.author)[TASK]['state']=='sent',queue.status(request.state.author)
+    d=service.record(JOB)
+    assert d['scr_shared_ref']=='Disney/'+media.name and d['origin']=='00:00:00:00'
+    assert d['rows'][0]['source_values']['in']=='00:00:03:00'
+    assert d['scr_scenario']=='foreign' and len(calls)==1 and d['scr_analysis']=='queued'
+    assert not list(service.ROOT.rglob('*.mov'))
+    assert not service.request_match(request,TASK,automatic=True,revision=2)
+    os.utime(media,(1700000020,1700000020))
+    choice,=service.read_shared_scr_media(TASK,request)['choices']
+    assert not choice['available'] and '属性' in choice['reason']
+    with pytest.raises(HTTPException):service.shared_media.draft_path(service.ROOT,d)
+    plan['roles']['abc:video']=['REC']
+    assert service.read_shared_scr_media(TASK,request)['availability']=='no_role'

@@ -233,6 +233,7 @@ async function showTaskProgress(task) {
         const q=state.dispatch;
         const title={waiting:'后台已接收，排队中，可关闭页面',reading:'服务器正在核对台本和素材',committing:'正在保存并提交分析'}[q.state];
         guardImport(true);
+        if(task.ready && state.job===task.job && q.state==='waiting')el('open').hidden=false;
         reportTask(title+' · '+waiting(q.created*1000),true,q.state==='committing'?'':'取消本集',()=>controlDispatch(task,q.ticket,'cancel'));
         if(q.state==='waiting'){
           const first=document.createElement('button');
@@ -266,6 +267,23 @@ async function showTaskProgress(task) {
       guardImport(false);
       markEpisode(task,state);
       el('open').hidden=!task.ready;
+      if(task.role!=='reader' && task.submitted==null && !state.media && (state.match_available||state.assignment_notice)){
+        const failed=state.dispatch?.state==='failed';
+        const message=failed ? state.dispatch.message : state.assignment_notice||'台本和原片已就绪，可先审校';
+        reportTask(message,failed||!!state.assignment_notice,state.match_available?'开始匹配':'',async()=>{
+          const button=el('taskAction');
+          button.disabled=true;
+          try{
+            const result=await web('projects/'+task.id+'/match',post({}));
+            if(generation!==statusGeneration)return;
+            reportTask(result.state==='busy'?'本集已在后台处理':'已加入匹配队列，可继续工作',true);
+            clearTimeout(statusTimer);statusTimer=setTimeout(check,1200);
+          }catch(error){
+            if(generation===statusGeneration)reportTask(error.message,true);
+          }finally{button.disabled=false}
+        });
+        statusTimer=setTimeout(check,5000);return;
+      }
       const previous=state.dispatch?.state==='failed'&&!['queued','transcribing','ready'].includes(state.scr_analysis) ? state.dispatch.message : {failed:'上次导入失败',cancelled:'上次导入中断或已取消'}[state.state];
       const detail=task.ready ? taskSummary(state) : task.source_available ?
         (writable(task) ? '台本已就绪，可直接审校。需要对照画面或原声时，请先选配素材。' : '台本已分配，等待编辑者开始审校。') :
@@ -794,6 +812,27 @@ function clearSharedSelection() {
   sharedAsset = undefined;
   for (const input of el('sharedMediaChoices').querySelectorAll('input')) input.checked = false;
 }
+function showAssignedLink(id){
+  const label=el(id+'Name');
+  if(!label||label.textContent!=='未选择'||sharedAsset||pickedMedia())return;
+  const kind=id==='importVideo'?'video':'audio';
+  const candidates=sharedChoices.filter(a=>a.kind===kind);
+  if(!candidates.length)return;
+  const ready=candidates.filter(a=>a.available);
+  const choose=document.createElement('button');
+  choose.type='button';choose.className='allocated';
+  choose.textContent=!ready.length?'已分配 · 暂不可用':ready.length===1?'选用已分配的'+(kind==='video'?'原片':'原声'):'选择已分配素材（'+ready.length+'）';
+  choose.disabled=!ready.length;
+  choose.title=candidates.map(a=>a.name).join('\n');
+  choose.onclick=()=>{
+    const i=sharedChoices.indexOf(ready[0]);
+    const box=el('sharedMediaChoices').querySelectorAll('input')[i];
+    if(!box || box.disabled)return;
+    if(ready.length===1)box.click();
+    else {box.scrollIntoView({block:'nearest'});box.focus()}
+  };
+  label.replaceChildren(choose);
+}
 function showBookMedia(automatic) {
   for (const id of ['importVideo','importAudio']) el(id).closest('.material-row').hidden=automatic;
   el('importMaterialHint').hidden=automatic||!!sharedAsset;
@@ -809,6 +848,9 @@ el('refreshPool').onclick = () => {
 async function loadSharedMedia(task, previouslySelected, refresh=false) {
   showBookMedia(false);
   const sequence = ++sharedRequest;
+  for(const id of ['importVideo','importAudio']){
+    if(el(id+'Name').querySelector('.allocated'))el(id+'Name').textContent='未选择';
+  }
   sharedChoices=[]; loadingChoices=true; lookupFailed=false;
   mediaRoute();
   clearSharedSelection();
@@ -827,7 +869,9 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
       task.assignedScript=result.script_name||'';
       void updateSingleImport();
     }
-    status.textContent = sharedChoices.length ? '勾选一份视频或原声，无需上传。'
+    const empty={unassigned:'此任务尚未分配素材，请在项目媒体中勾选 SCR 并保存。',no_role:'已登记素材，尚未分配给台本审校。请勾选 SCR 后保存。',unsupported:'已分配素材，当前格式无法播放，请核对视频格式。'};
+    status.textContent = sharedChoices.length ? (sharedChoices.some(v=>v.available)?'勾选视频或原声，服务器直读，无需上传。':'已分配，服务器暂时无法使用。请核对下方文件。')
+      : empty[result.availability] ? empty[result.availability]
       : '当前任务暂无可用音视频。可在下方选文件，或在项目媒体分配给 SCR 后刷新。';
     const choices = el('sharedMediaChoices');
     const pictures=result.choices.filter(v=>v.kind==='video').sort((a,b)=>a.origin.localeCompare(b.origin));
@@ -850,7 +894,7 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
       input.type = 'checkbox';
       input.disabled = !item.available;
       name.textContent = sharedLabel(item) +
-        (item.available ? '' : '（服务器暂无法读取）');
+        (item.available ? '' : '（'+(item.reason||'服务器暂无法读取')+'）');
       if(item.share){
         const info=document.createElement('small');
         info.textContent=[item.share,item.origin,item.clockLabel].filter(Boolean).join(' · ');
@@ -888,7 +932,10 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
         autoSelectMedia();
         if(scrSettings)updateScrSettings();
         else void updateSingleImport();
-      }else mediaRoute();
+      }else {
+        mediaRoute();
+        for(const id of ['importVideo','importAudio'])showAssignedLink(id);
+      }
     }
   }
 }
@@ -1162,6 +1209,7 @@ function updateScrSettings() {
     label.dataset.pending=String(pending);
     label.textContent = !index && books>1 ? books+' 份台本' : !name ? '未选择'
       : (pending ? (shared ? 'NAS · ' : '待更换 · ') : (index && scrSettings.media_share ? scrSettings.media_share+' · ' : '当前 · '))+name;
+    if(index && !name)showAssignedLink(id);
     if(!index && name && !pending){
       label.textContent=name;
       if(scrSettings.script_source){
@@ -1614,6 +1662,7 @@ async function updateSingleImport() {
     const label = el(id + 'Name');
     const shared = index && sharedAsset?.kind === (index === 1 ? 'video' : 'audio') ? sharedAsset.name : '';
     label.textContent = index===0 && el(id).files.length>1 ? el(id).files.length+' 份台本' : files[index]?.name || shared || '未选择';
+    if(index)showAssignedLink(id);
     if(index===0 && assigned)label.textContent=singleTask.assignedScript || singleTask.name+'（任务台本）';
     label.title = label.textContent;
   });
@@ -1976,10 +2025,11 @@ async function load({keepImport = false} = {}) {
       history.replaceState(null,'',panel);
       await openScrSettings();
     }
-    if(panel.searchParams.get('panel')==='bulletin'&&fromLink&&!el('projectBoard').open){
+    const targetPanel=panel.searchParams.get('panel');
+    if(['bulletin','notify'].includes(targetPanel)&&fromLink&&!el('projectBoard').open){
       panel.searchParams.delete('panel');
       history.replaceState(null,'',panel);
-      void showBulletin();
+      void showBulletin(null,targetPanel==='notify');
     }
     const legacy=wantedDelivery();
     if(legacy){
@@ -2657,11 +2707,12 @@ function bulletinMessage(data,name,url){
     card_action:{type:1,url:url.href}};
   return {template,text,projectName:name,source:pending?source:null,pending};
 }
-function drawNotification(card,message,validate,desk=null){
+function drawNotification(card,message,validate,desk=null,fromDesk=false){
+  const title=fromDesk?"SCR 台本 · 项目公告":"项目公告";
   const {template,source,pending}=message;
   const box=boardNode('div','','imBox'),body=boardNode('div','','imBody');
   const brand=boardNode('div','','imBrand'),mark=workbenchLogo();
-  brand.append(mark,template.source.desc);
+  brand.append(mark,template.source.desc,boardNode('span','SCR 台本','chip scr'));
   if(source?.stamp)brand.append(boardNode('time',boardDate(source.stamp).slice(5)));
   const meta=boardNode('div',template.main_title.desc,'imMeta');
   if(source?.author)meta.append('· '+source.author+'提交');
@@ -2687,6 +2738,13 @@ function drawNotification(card,message,validate,desk=null){
   notice.setAttribute('role','status');
   const copy=boardNode('button','复制到剪贴板','imCopy');
   let getText=()=>message.text,hasSelection=()=>true;
+  if(!message.files){
+    const note=boardNode('textarea','','shareExtra');
+    note.rows=2;note.placeholder='补充说明（选填）';
+    note.setAttribute('aria-label','补充说明');
+    target.before(note);
+    getText=()=>[title,...message.text.split('\n').slice(1,-1),note.value.trim(),link.href].filter(Boolean).join('\n');
+  }
   copy.type='button';
   copy.onclick=async()=>{
     copy.disabled=true;
@@ -2730,7 +2788,7 @@ function drawNotification(card,message,validate,desk=null){
     getText=()=>{
       const {files,supplement}=selection();
       const entries=files.map(f=>[f.heading,f.folder,'当前 '+f.current,f.note&&'备注 '+f.note,f.status].filter(Boolean).join('\n'));
-      return ['项目公告',message.projectName,...entries,supplement,template.sub_title_text,link.href].filter(Boolean).join('\n');
+      return [title,message.projectName,...entries,supplement,template.sub_title_text,link.href].filter(Boolean).join('\n');
     };
     hasSelection=()=>items.some(item=>item.toggle.checked);
     const snapshot=snapshotButton(message.data,selection,notice);
@@ -2786,6 +2844,7 @@ function fillBoardSummary(data){
 }
 async function updateBoardSummary(task){
   el('taskBoard').hidden=!task;
+  el('taskNotify').hidden=!task||!['owner','editor'].includes(task.role);
   if(task===summaryTask)return;
   summaryTask=task;
   const serial=++summarySequence, box=el('taskBoardSummary');
@@ -2801,7 +2860,7 @@ async function updateBoardSummary(task){
     if(serial===summarySequence)box.replaceChildren(boardNode('p','公告暂时无法读取，展开重试','muted'));
   }
 }
-async function showBulletin(snapshot=null){
+async function showBulletin(snapshot=null,direct=false){
   const id=selected,task=lookup(id),epoch=++boardRequest;
   if(!task)return;
   const valid=()=>boardPanel.open&&epoch===boardRequest&&id===selected;
@@ -2839,7 +2898,8 @@ async function showBulletin(snapshot=null){
       }catch(e){if(valid()){note.textContent=e.message;check.disabled=false;}}
     };
     const notify=el('boardNotify');
-    notify.hidden=task.role==='reader';
+    notify.hidden=!['owner','editor'].includes(task.role);
+    notify.disabled=false;
     notify.onclick=async()=>{
       const card=el('boardCard');
       if(!card.hidden){togglePreview(false);return;}
@@ -2859,25 +2919,39 @@ async function showBulletin(snapshot=null){
           return false;
         };
         const name=taskName(task),files=folderMessage(data,name,url);
-        const desk=folderMode?null:bulletinMessage(data,name,url);
+        const desk=folderMode&&!direct?null:bulletinMessage(data,name,url);
+        const pages=new Map();
         function renderNotice(choosing){
-          drawNotification(card,choosing?files:desk,validate,choosing?desk:null);
+          if(pages.has(choosing)){
+            card.replaceChildren(...pages.get(choosing));
+            return;
+          }
+          drawNotification(card,choosing?files:desk,validate,choosing?desk:null,direct);
           if(desk&&files.files){
             const label=choosing?'返回版本通知':'项目公告 · 选择文件';
             const switcher=boardNode('button',label,'shareBoard');
             switcher.type='button';
-            switcher.onclick=()=>{renderNotice(!choosing);boardPanel.scrollTop=0;};
+            switcher.onclick=()=>{
+              const draft=card.querySelector('.shareExtra')?.value||'';
+              renderNotice(!choosing);
+              const note=card.querySelector('.shareExtra');
+              if(note)note.value=draft;
+              boardPanel.scrollTop=0;
+            };
             if(choosing)card.prepend(switcher);
             else card.querySelector('.imTarget').after(switcher);
+            pages.set(choosing,Array.from(card.childNodes));
           }
         }
-        renderNotice(folderMode);
+        renderNotice(folderMode&&!direct);
         togglePreview(true);
       }catch(e){if(valid())boardMessage.textContent=e.message;}
-      finally{notify.disabled=false;}
+      finally{if(valid())notify.disabled=false;}
     };
+    if(direct&&!notify.hidden)notify.click();
   }catch(e){if(valid())boardMessage.textContent=e.message;}
 }
 el('viewBoard').onclick=()=>showBulletin();
+el('taskNotify').onclick=()=>showBulletin(null,true);
 el('boardClose').onclick=()=>boardPanel.close();
 boardPanel.addEventListener('close',()=>{folderLayout.disconnect();clearTimeout(ageTimer);boardRequest++;folderMode=true;boardContent.replaceChildren();el('boardCard').replaceChildren();});

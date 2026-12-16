@@ -640,6 +640,9 @@ def analyze_existing(key:str,body:dict,request:Request):
 @app.on_event('startup')
 def resume():
     episode_dispatch.recover()
+    if os.environ.get('SCR_AUTO_ASSIGNMENT')=='1' and not scr_workspace.session_login() and cue_access.employee_gateway_tls():
+        from threading import Thread
+        Thread(target=watch_assignments,name='scr-assignments',daemon=True).start()
     for path in STATE.glob('*.scr-next'):
         candidate=scr_revision.proposal(path)
         if candidate.get('scr_analysis') in ('queued','transcribing'):
@@ -680,7 +683,7 @@ def manuscript_script():
 
 
 def scr_trial(request):
-    if os.environ.get('SCR_WORKSPACE_RELEASE') != '0.10.35':
+    if os.environ.get('SCR_WORKSPACE_RELEASE') not in ('0.10.35','0.10.36'):
         return scr_private_subject(request)
     subject = getattr(request.state, 'author', '') or ''
     return bool(cue_access.employee_gateway_tls() and subject.startswith('iam:') and subject[4:].strip())
@@ -2742,7 +2745,7 @@ def read_shared_scr_media(project: str, request: Request):
     fields = ('id','name','kind','reel','field','available')
     trial = scr_trial(request)
     if trial:
-        fields += ('origin', 'clockLabel', 'size', 'modified_ms', 'share')
+        fields += ('origin', 'clockLabel', 'size', 'modified_ms', 'share', 'reason')
     assets = list(shared_media.choices(plan, metadata=trial))
     if scr_private_subject(request) and not plan.get('reels'):
         movie = shared_media.approved_movie(project, scope)
@@ -2759,6 +2762,8 @@ def read_shared_scr_media(project: str, request: Request):
                     movie['example'] = f'首条时码 {first} → {tc}。'
                 assets.append(movie)
     result = {'choices': [{key:item[key] for key in fields if key in item} for item in assets]}
+    if trial and not assets:
+        result['availability']=shared_media.availability(plan,assets)
     if trial and scope.get('source_available') and scope.get('role') != 'reader' and scope.get('source_file'):
         result['script_name'] = scope['source_file']['name']
     return result
@@ -2802,6 +2807,10 @@ def read_scr_asset(request, path, selected, checkpoint, rate, origin, analysis):
     try:
         embedded = asset.get('relative')
         timing = probe(source, rate, '' if embedded else origin or asset['origin'], require_audio=analysis, checkpoint=checkpoint)
+        if asset['sha256'].startswith('m1-'):
+            if asset.get('duration') and abs(timing[2]-asset['duration'])>max(.12,2/float(Fraction(timing[0]))):
+                raise ValueError('原片时长与分配记录不符，请核对版本')
+            shared_media.verify(asset,checkpoint)
         if embedded and timing[:2] != (asset['rate'],asset['origin']):
             raise ValueError('片源帧率或首帧已变化，请重新核对')
     except (ValueError, OSError, subprocess.SubprocessError, ZeroDivisionError) as error:
@@ -2965,6 +2974,9 @@ def dispatch_episode(author,item,checkpoint):
             return scope
         scope=authorize()
         key=scope.get('job')
+        assigned=None
+        if item['asset']:
+            assigned=shared_media.selected_asset(scr_workspace.iam(request,path+'/media'),item['asset'])
         if item['job'] and item['job']!=key:
             raise HTTPException(409,'已切换任务，请重新核对')
         checkpoint()
@@ -2985,8 +2997,13 @@ def dispatch_episode(author,item,checkpoint):
             def guarded(commit=False):
                 if commit and authorize().get('job')!=key:
                     raise HTTPException(409,'台本已变化')
+                if commit:
+                    current=shared_media.selected_asset(scr_workspace.iam(request,path+'/media'),item['asset'])
+                    if current['sha256']!=assigned['sha256']:
+                        raise HTTPException(409,'原片已更新，请重新核对')
                 checkpoint(commit)
-            replace_scr_media(request,path,None,key,draft['revision'],draft['origin'],guarded,
+            first=assigned['origin'] if assigned['sha256'].startswith('m1-') and draft['revision']==1 and not draft.get('scr_clock_mode') else draft['origin']
+            replace_scr_media(request,path,None,key,draft['revision'],first,guarded,
                               shared_media_id=item['asset'])
         else:
             if authorize().get('job')!=key:
@@ -3000,6 +3017,102 @@ def dispatch_episode(author,item,checkpoint):
 
 import scr_batch
 episode_dispatch=scr_batch.Dispatch(STATE/'scr-dispatch.sqlite3',dispatch_episode)
+
+
+def match_candidate(request, pid, scope, draft, *, automatic):
+    """A role assignment is not permission to overwrite an existing review."""
+    if scope.get('role') not in ('owner','editor') or scope.get('has_units') or scope.get('submitted') is not None:
+        return None
+    if not draft and not scope.get('source_available'):
+        return None
+    if scr_processing(pid, request.state.author) in ('uploading','preparing','committing'):
+        return None
+    if draft and (draft.get('status')!='待校对' or draft.get('scr_confirmed') or draft.get('scr_books')
+                  or draft.get('scr_analysis') in ('queued','transcribing','ready')
+                  or proposal_path(draft['id']).exists()):
+        return None
+    if automatic and draft and (draft['revision']!=1 or draft.get('media') or draft.get('scr_analysis')=='failed'):
+        return None
+    row=dict(project=pid, job=draft['id'] if draft else None, revision=draft['revision'] if draft else None,asset='')
+    if draft and draft.get('media'):
+        return row
+    plan=scr_workspace.iam(request,scr_import_scope(pid)+'/media')
+    if automatic and plan['revision']!=scope.get('match_request'):
+        return None
+    movies=[v for v in shared_media.choices(plan) if v['kind']=='video']
+    if len(movies)!=1 or not movies[0]['available']:
+        return None
+    return dict(row,asset=movies[0]['id'])
+
+
+def request_match(request, pid, *, automatic=False, revision=None):
+    scope=scr_workspace.iam(request,scr_import_scope(pid))
+    if automatic and scope.get('match_request')!=revision:
+        return None
+    key=scope.get('job')
+    draft=record(key) if key and (STATE/key).is_file() else None
+    row=match_candidate(request,pid,scope,draft,automatic=automatic)
+    if not row:
+        return None
+    result=episode_dispatch.enqueue(request.state.author,[row])[0]
+    # A manual start may win the race with the watcher. Consume the same
+    # notice so cancelling that job does not immediately start another.
+    pending=scope.get('match_request')
+    if (pending and row['asset'].startswith(str(pending)+':') and
+            result['state'] in ('waiting','existing') and not scr_workspace.session_login()):
+        try:
+            assignment_notices(dict(ack=pid,revision=pending))
+        except HTTPException:
+            logging.getLogger('uvicorn.error').warning('SCR assignment acknowledgement unavailable')
+    return result
+
+
+@app.post('/api/scr/projects/{project}/match')
+def start_project_match(project:str,request:Request):
+    if not scr_trial(request):
+        raise HTTPException(404)
+    receipt=request_match(request,project)
+    if not receipt:
+        raise HTTPException(409,'请在素材管理中确认台本和原片，或查看本集已有的匹配进度')
+    return receipt
+
+
+def assignment_notices(data):
+    from types import SimpleNamespace
+    request=SimpleNamespace(state=SimpleNamespace(author='service:scr-match'))
+    return scr_workspace.iam(request,'/internal/match-requests','POST',data)
+
+
+def collect_assignments():
+    # The worker reads only new assignment notices. Every project operation
+    # still requires an active employee session and a current SCR write grant.
+    from types import SimpleNamespace
+    def context(author):
+        return SimpleNamespace(state=SimpleNamespace(author=author))
+    for event in assignment_notices({})['items']:
+        request=context('iam:'+event['actor'])
+        if not scr_trial(request):
+            continue
+        private=scr_features.private_media.set(scr_private_subject(request))
+        token=scr_features.trial.set(True)
+        try:
+            request_match(request,event['project'],automatic=True,revision=event['revision'])
+        except HTTPException:
+            # No live grant, edited script or unavailable server. Keep the
+            # assignment visible and retry only via the bounded IAM lease.
+            continue
+        finally:
+            scr_features.private_media.reset(private)
+            scr_features.trial.reset(token)
+
+
+def watch_assignments():
+    while True:
+        try:
+            collect_assignments()
+        except Exception:
+            logging.getLogger('uvicorn.error').warning('SCR assignment check unavailable')
+        time.sleep(10)
 
 
 @app.post('/api/scr/episodes')
@@ -3096,11 +3209,20 @@ def scr_processing_view(project: str, request: Request):
     state = scr_processing(project, request.state.author)
     dispatch=episode_dispatch.status(request.state.author,project).get(project)
     job = scope.get('job')
-    if not job or not (STATE/job).is_file():
-        return dict(state=state,ready=False,**({'dispatch':dispatch} if dispatch else {}))
-    draft = record(job)
+    draft=record(job) if job and (STATE/job).is_file() else None
+    extra={}
+    if (scope.get('match_request') or scope.get('assigned_picture')) and not (draft and draft.get('media')):
+        try:
+            if match_candidate(request,project,scope,draft,automatic=False):
+                extra['match_available']=True
+            else:
+                extra['assignment_notice']='请在素材管理中核对原片、分配岗位和共享盘连接'
+        except HTTPException:
+            extra['assignment_notice']='项目素材库暂不可用，请刷新重试'
+    if not draft:
+        return dict(state=state,ready=False,**extra,**({'dispatch':dispatch} if dispatch else {}))
     candidate=scr_revision.proposal(proposal_path(job))
-    return dict(candidate=scr_revision.summary(candidate) if candidate else None,dispatch=dispatch,state=state, ready=True, job=job, media=bool(draft.get('media')),
+    return dict(**extra,candidate=scr_revision.summary(candidate) if candidate else None,dispatch=dispatch,state=state, ready=True, job=job, media=bool(draft.get('media')),
                 **scr_import.match_counts(draft),
                 cues=len(draft.get('rows', [])), segments=len(draft.get('segments', [])),
                 **{k:draft.get(k) for k in ('scr_analysis','scr_analysis_message','scr_analysis_phase',

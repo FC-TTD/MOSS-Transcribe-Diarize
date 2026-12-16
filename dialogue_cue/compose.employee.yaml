@@ -23,7 +23,8 @@ services:
       - --no-access-log
     environment:
       SCR_TRIAL_SUBJECT_SHA256: "${SCR_TRIAL_SUBJECT_SHA256:-}"
-      SCR_WORKSPACE_RELEASE: "0.10.35"
+      SCR_WORKSPACE_RELEASE: "0.10.36"
+      SCR_AUTO_ASSIGNMENT: "1"
       CUE_ACCESS_MODE: employee-workspace
       CUE_INGRESS_CLIENT_TLS: "1"
       CUE_SCR_IAM_ORIGIN: https://prompter-accounts.ttd

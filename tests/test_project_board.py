@@ -116,6 +116,18 @@ def test_project_board(tmp_path):
             page.locator('#boardNotify').click()
             return png['height']
         page.route('**/*',route)
+        page.goto('http://fixture.test/?task='+project+'&panel=notify')
+        page.locator('#boardCard .shareExtra').fill('请确认本次改动')
+        page.locator('#boardCard .imCopy').click()
+        page.wait_for_function("window.copied?.includes('请确认本次改动')")
+        assert 'SCR 台本' in page.evaluate('window.copied')
+        page.locator('#boardCard .shareBoard').click()
+        assert page.locator('#boardCard .shareExtra').input_value()=='请确认本次改动'
+        page.locator('#boardClose').click()
+        page.locator('#taskNotify').click()
+        page.locator('#boardCard .imCopy').wait_for()
+        page.locator('#projectBoard').screenshot(path=tmp_path/'task-notice.png')
+        page.locator('#boardClose').click()
         page.goto('http://fixture.test/?task='+project+'&panel=bulletin')
         assert page.locator('.modes [aria-pressed=true]').inner_text()=='文件夹'
         assert [t.split()[0] for t in page.locator('.flowTitle').all_inner_texts()]==['INPUT','内部协作','OUTPUT']

@@ -278,6 +278,40 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                   && [3, box.width/2, box.width-2].every(x=>document.elementFromPoint(box.x+x,box.y+box.height/2)===pick)
             }""")
             page.screenshot(path=D / f"playlist-{scheme}.png")
+        assert page.locator('#scrNotify').is_visible()
+        assert page.locator('#scrNotify').get_attribute('href')=='./?task=mock&panel=notify'
+        # A watermarked local encode uses the project clock even if its own
+        # name, length and embedded first frame differ. No server write.
+        data.update(media="server-master.mov",duration=200)
+        watermark=D/"导演水印版-仅审阅.mp4"
+        shutil.copyfile(D/"clocks/R2.mp4",watermark)
+        writes=[]
+        page.on("request",lambda req:writes.append(req.url) if req.method!="GET" else None)
+        page.goto("http://fixture.test/document?panel=local#"+"a"*32)
+        page.locator("#qcImportDialog").wait_for(state="visible")
+        page.locator("#qcVideoFile").set_input_files(str(watermark))
+        page.wait_for_function("qcAssets.video?.items?.length===1 && qcKind==='video'")
+        assert page.locator("#qcReelStarts input").input_value()=="01:00:00:00"
+        assert "时长" in page.locator("#qcVideoError").inner_text()
+        assert page.evaluate("d.media==='server-master.mov' && media.src.startsWith('blob:')")
+        assert not writes
+        for w in [1360,390]:
+            page.set_viewport_size(dict(width=w,height=870))
+            page.locator('#qcImportDialog').screenshot(path=D/f'local-{w}.png')
+        page.evaluate('media.play()')
+        page.wait_for_function("media.currentTime>0 && !media.paused")
+        local_length=page.evaluate('()=>{media.pause();return media.duration}')
+        page.locator('#resetVideo').click()
+        assert page.evaluate("!qcAssets.video && d.media==='server-master.mov'")
+        data['duration']=local_length
+        page.reload()
+        page.locator('#qcImportDialog').wait_for(state='visible')
+        page.locator('#qcVideoFile').set_input_files(str(watermark))
+        page.locator('#qcVideoError').filter(has_text='项目原片不变').wait_for()
+        assert page.locator('#qcReelStarts input').input_value()=='01:00:00:00'
+        assert not writes
+        page.locator('#qcImportDialog').screenshot(path=D/'local-equal.png')
+        del data['media'],data['duration']
         # Without video SCR uses its own paper and inline annotations instead of the iframe.
         page.unroute("**/*", assigned)
         page.goto("about:blank")

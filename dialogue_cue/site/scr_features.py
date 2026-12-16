@@ -17,4 +17,4 @@ def private_enabled():
     value = private_media.get()
     if value is not None:
         return value
-    return trial.get() and os.environ.get('SCR_WORKSPACE_RELEASE') != '0.10.35'
+    return trial.get() and os.environ.get('SCR_WORKSPACE_RELEASE') not in ('0.10.35','0.10.36')

@@ -1,7 +1,9 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="scr-build" content="0.10.35"><title>字幕编辑 · 台词校对</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="scr-build" content="0.10.36"><title>字幕编辑 · 台词校对</title>
 <link rel="stylesheet" href="./scr-source-table.css">
 <link rel="stylesheet" href="./scr-cast-panel.css">
 <style>
+#scrNotify:not([hidden]){display:inline-flex;align-items:center;white-space:nowrap;background:#116755;color:white;border-radius:6px;padding:5px 10px;font-size:14px;text-decoration:none}
+
 *{box-sizing:border-box}body{margin:0;background:#eff3ef;color:#20362e;font:15px/1.5 system-ui,sans-serif}main{height:100dvh;display:flex;flex-direction:column;padding:12px;gap:10px}header,.bar,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:19px;overflow-wrap:anywhere}h2{font-size:15px}button,select,input,textarea,a{font:inherit}button,select,input,textarea,.link{border:1px solid #aabcb0;background:white;color:#274638;border-radius:5px;padding:5px 8px;font-size:14px}button,.link,select{cursor:pointer}.link{text-decoration:none}.primary{background:#235a46;color:white;border-color:#235a46}button:disabled{opacity:.47;cursor:default}main>header .actions{flex:1 1 auto}#download{margin-left:auto}small,summary{font-size:13px}kbd,time,output{font:13px ui-monospace,monospace}#workspace{min-height:0;flex:1;display:grid;grid-template-columns:minmax(280px,.8fr) minmax(360px,1.2fr);gap:12px}aside,.panel{min-width:0;min-height:0}aside{display:flex;flex-direction:column;gap:8px;overflow:auto}.panel,.settings,.screen{border:1px solid #bac9bf;border-radius:8px;background:white;overflow:hidden}.settings{padding:10px;flex:none}.settings .bar{margin:4px 0}.settings input{width:6em}.panel{display:flex;flex-direction:column}.panel header{padding:8px 10px;border-bottom:1px solid #d4dfd8}.panel small{margin-left:auto}.screen{background:#192823;flex:none;color:white}.screen #stage{display:flex;width:100%;border:0;color:inherit;cursor:pointer;min-height:190px;aspect-ratio:16/9;max-height:38dvh;align-items:center;justify-content:center;flex-direction:column;gap:8px;padding:18px;background:transparent}.screen #subtitle{font-size:clamp(18px,2.3vw,28px);font-weight:600;line-height:1.45;white-space:pre-wrap}.screen #hint{color:#c0d1c7;font-size:13px}.screen .bar{padding:5px 8px;background:#263b32;flex-wrap:nowrap}.screen .bar input{flex:1;min-width:30px;padding:0;accent-color:#9dcdb0}.screen .bar button{font-size:13px}.screen .bar output{font-size:12px}#list{overflow:auto;min-height:0;flex:1}.cue{display:grid;width:100%;grid-template-columns:11.8em minmax(3em,.4fr) minmax(6em,1fr) auto;align-items:center;gap:8px;padding:7px 9px;border-bottom:1px solid #e0e7e1;cursor:pointer;font-size:14px}.cue time{font-size:12px;color:#416350}.cue span{overflow-wrap:anywhere;white-space:pre-wrap}.cue[aria-current=true]{background:#deeee4;box-shadow:inset 3px 0 #34704f}.cue button{font-size:12px;padding:2px 5px}.cue:focus-visible{outline:2px solid #277956;outline-offset:-2px}#message{color:#714723;font-size:13px}dialog{color:inherit;border:1px solid #a6b9ac;border-radius:8px;width:min(500px,95vw)}dialog label{display:grid;margin:6px 0;gap:3px}dialog textarea{min-height:90px;width:100%}dialog .bar input{width:11em}[hidden]{display:none!important}
 @media(max-width:760px){main{padding:6px;gap:6px}#workspace{display:flex;flex-direction:column;gap:6px}aside{flex:none;max-height:52dvh}.screen #stage{min-height:78px;max-height:17dvh;aspect-ratio:auto}.panel{flex:1}.cue{grid-template-columns:7.3em minmax(2em,.35fr) 1fr auto;padding:5px;gap:3px}.cue time{white-space:normal}.settings{padding:5px 8px}header .actions{gap:3px}.link,header button,header select{padding:3px;font-size:12px}h1{font-size:16px}}
 .panel header{gap:8px}.tools,.filters{display:flex;align-items:center;gap:6px}.tools{margin-left:auto}.panel #progress{margin:0;font-size:12px;color:#52675b}.filters{padding:7px 10px;flex-wrap:wrap;border-bottom:1px solid #d4dfd8}.filters strong{font-size:13px;margin-right:3px}.filters button,.tools button{padding:3px 8px;font-size:13px}.filters button[aria-pressed=true]{border-color:#42705a;background:#e3f0e7;color:#194e38;font-weight:600}.filters button[aria-pressed=false]{color:#52675b}.filters button:focus-visible,.cue:focus-visible{outline:2px solid #26744f}.cue{grid-template-columns:minmax(12em,auto) minmax(0,1fr) auto;gap:10px}.cue .body{display:flex;align-items:baseline;gap:8px}.cue .role{color:#546b5e;font-size:12px}.cue .role:empty{display:none}.cue .length{display:block;color:#61736a;font:12px system-ui,sans-serif}.cue.selected{box-shadow:inset 3px 0 #34704f;background:#f0f7f2}.cue[aria-current=true] time{color:#176143;font-weight:650}.cue .body span{min-width:0}.screen #hint:empty{display:none}.settings #pace{width:5em}.split-preview{border-top:1px solid #cedbd2;padding-top:8px;margin:8px 0}.split-preview div{display:flex;gap:12px;padding:4px 0}.split-preview b{min-width:3em;color:#546b5e;font-size:13px}.split-preview span{white-space:pre-wrap;overflow-wrap:anywhere}dialog::backdrop{background:#10261e66}#boundaryHint{color:#53695d;font-size:13px}#structureUndo{white-space:nowrap}.cue .body{flex-wrap:wrap}.legacy{margin:6px 10px}.tools button,.filters button{min-height:30px}
@@ -534,7 +536,7 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
  #workspace[data-review-preview] #scheduleDelivery[data-layout=script] td:first-child .paperCell{white-space:inherit}
 }
 </style>
-<main><header><h1 id="name">文稿排时</h1><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
+<main><header><h1 id="name">文稿排时</h1><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
 <div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div><label id="reelLine" hidden><span id="reelText" aria-hidden="true"></span><select id="reelPlaylist" hidden aria-label="切换卷本"></select></label></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="speechOverlay"></span><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
 <div id="lowerPane"><div class="settings timelinePanel">
 <button id="exitCandidate" type="button" hidden title="退出待定位预览（Esc）">退出定位</button><p id="locationError" role="alert"></p><p id="locationResult" role="status"></p>
@@ -572,7 +574,7 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
   <div id="qcVideoRow" class="qcVideoRow qcMediaLine">
     <div class="qcVideoLine reviewFileRow">
       <span><label class="qcSourceLabel"><input id="qcVideoSource" type="radio" name="qcSource" value="video" form="qcSourceChoice" disabled>本机视频</label><output id="qcVideoName">未选择文件</output></span>
-      <div style="display:flex;gap:4px;align-items:center"><button id="pickVideo" type="button" title="可多选 R1 至 R12，按首帧时码自动切换">关联本地视频</button><button type="button" aria-label="关联本地视频说明" title="异地或远程审阅时，请关联与项目版本一致的本地视频。仅在本机播放，不会上传或替换项目视频。" popovertarget="videoHelp">ⓘ</button><span popover id="videoHelp" style="max-width:min(300px,80vw);padding:14px;border:1px solid #84988e;border-radius:8px;font-size:14px;line-height:1.65">异地或远程审阅时，请关联与项目版本一致的本地视频。仅在本机播放，不会上传或替换项目视频。</span></div>
+      <div style="display:flex;gap:4px;align-items:center"><button id="pickVideo" type="button" title="可多选 R1 至 R12，按首帧时码自动切换">关联本地视频</button><button type="button" aria-label="关联本地视频说明" title="远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。" popovertarget="videoHelp">ⓘ</button><span popover id="videoHelp" style="max-width:min(300px,80vw);padding:14px;border:1px solid #84988e;border-radius:8px;font-size:14px;line-height:1.65">远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。</span></div>
     </div>
     <div class="qcMediaActions" id="qcVideoActions" hidden>
       <label>播放声道 <select id="qcVideoChannel"><option value="stereo">立体声</option><option value="left">左声道</option><option value="right">右声道</option></select></label>
@@ -1391,7 +1393,13 @@ function showSCRDelivery(){
  }
  const receipt=d.scr_delivery||{};
  showReviewFiles();
- if(receipt.project)$('backProjects').href='./?task='+encodeURIComponent(receipt.project);
+ const notify=$('scrNotify');
+ notify.hidden=!receipt.project||d.scr_role==='reader';
+ if(receipt.project){
+  const route='./?task='+encodeURIComponent(receipt.project);
+  $('backProjects').href=route;
+  notify.href=route+'&panel=notify';
+ }else notify.removeAttribute('href');
  renderAdoption(receipt);
 }
 function syncSubmission(){
@@ -3639,7 +3647,7 @@ function configureReels(list,report){
   field.value=item.embedded;field.defaultValue=field.value;field.placeholder='时:分:秒:帧';field.maxLength=11;
   field.setAttribute('aria-label','R'+item.number+' 首帧时码');
   const hint=document.createElement('small');
-  const initialHint=item.bound?'首帧时码 · 本机播放，可修改':'首帧时码 · 文件内嵌，可修改';
+  const initialHint=item.manualPicture?'项目首帧 · 仅本机可调':item.bound?'首帧时码 · 本机播放，可修改':'首帧时码 · 文件内嵌，可修改';
   hint.textContent=item.embedded?initialHint:'按画面填写首帧时码';
   field.oninput=()=>{
    field.defaultValue=field.value;
@@ -3674,7 +3682,11 @@ function configureReels(list,report){
   if(edited&&list[0].bound){
    try{localStorage.setItem(list[0].settingsKey,JSON.stringify(starts.map(stamp)));saved=true}catch{}
   }
-  report.textContent='共 '+list.length+' 本 · 按首帧时码切换'+(saved?' · 首帧已保存到本机':list[0].bound?' · 调整仅用于本机播放':' · 仅在本页播放');
+  if(list.length===1 && list[0].manualPicture){
+   const shifted=d.duration>0 && Math.abs(list[0].duration-d.duration)>Math.max(0.12,2/rate);
+   report.textContent='已关联本地视频 · '+(shifted?'时长与原片不同，请核对首帧和同步位置':'仅本页播放，项目原片不变');
+   report.toggleAttribute('data-ready',!shifted);
+  }else report.textContent='共 '+list.length+' 本 · 按首帧时码切换'+(saved?' · 首帧已保存到本机':list[0].bound?' · 调整仅用于本机播放':' · 仅在本页播放');
  }
  applyStarts();
 }
@@ -3718,7 +3730,10 @@ async function loadReelList(files,generation,report,local=null){
      probe.preload='metadata';probe.src=item.url;
     });
     item.duration=probe.duration;
-    item.embedded=item.bound?item.expectedStart:item.expectedStart||await embeddedReelCode(item.file)||(local&&item.number===1?d.origin:'');
+    // A director's watermarked encode may have no timecode or a reset timebase.
+    // Keep the project clock for a single local picture, and allow a local override.
+    item.manualPicture=!item.bound && list.length===1 && !!d.media;
+    item.embedded=item.manualPicture ? d.origin : item.bound?item.expectedStart:item.expectedStart||await embeddedReelCode(item.file)||(local&&item.number===1?d.origin:'');
     if(!probe.videoWidth||!Number.isFinite(item.duration)||item.duration<=0)throw Error(item.file.name+' 不是可播放的视频');
    }finally{probe.removeAttribute('src');probe.load()}
   }
@@ -4472,7 +4487,7 @@ reload().then(async()=>{
  const locationUrl=new URL(location.href);
  if(localOnly){
    openReviewTools();
-   $('message').textContent='本机视频仅在本页播放，不上传。请核对卷号和首帧时码。';
+   $('message').textContent='可选同一剪辑的水印版，仅本页播放，不上传。';
    return;
  }
  const startReview=locationUrl.searchParams.get('track')==='review';
