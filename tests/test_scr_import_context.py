@@ -272,6 +272,11 @@ def test_import_browser(tmp_path):
         page.locator('#editScrSettings').click()
         action.click()
         page.locator('#qcImportDialog').wait_for()
+        assert page.locator('#pickVideo').inner_text()=='关联本地视频'
+        page.locator('#qcImportDialog [popovertarget="videoHelp"]').click()
+        assert '不会上传' in page.locator('#videoHelp').inner_text()
+        page.keyboard.press('Escape')
+        assert page.locator('#qcImportDialog').is_visible()
         movie=tmp_path/'R1.mp4'
         subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=teal:size=240x130:rate=25','-t','10','-timecode','00:00:00:00','-c:v','libx264','-preset','ultrafast',str(movie)],check=True)
         page.locator('#qcVideoFile').set_input_files(movie)

@@ -267,9 +267,10 @@ async function showTaskProgress(task) {
       markEpisode(task,state);
       el('open').hidden=!task.ready;
       const previous=state.dispatch?.state==='failed'&&!['queued','transcribing','ready'].includes(state.scr_analysis) ? state.dispatch.message : {failed:'上次导入失败',cancelled:'上次导入中断或已取消'}[state.state];
-      const detail=task.ready ? taskSummary(state) : task.source_available ? '已有中央台本，尚未创建审校稿' :
+      const detail=task.ready ? taskSummary(state) : task.source_available ?
+        (writable(task) ? '台本已就绪，可直接审校。需要对照画面或原声时，请先选配素材。' : '台本已分配，等待编辑者开始审校。') :
         task.submitted!=null ? '已有交接记录，请恢复审校稿' : '尚未导入素材，暂无分析任务';
-      reportTask(previous ? previous+' · '+detail : detail,!!previous||!task.ready||['queued','transcribing','failed'].includes(state.scr_analysis)||noMatches(state)||(state.media&&!state.segments));
+      reportTask(previous ? previous+' · '+detail : detail,!!previous||(!task.ready&&!task.source_available)||['queued','transcribing','failed'].includes(state.scr_analysis)||noMatches(state)||(state.media&&!state.segments));
       if(['queued','transcribing'].includes(state.scr_analysis))statusTimer=setTimeout(check,5000);
     }catch{
       if(generation!==statusGeneration)return;
@@ -334,7 +335,8 @@ function draw() {
     el('open').href = editorLink(task.job);
     el('open').textContent = task.role === 'reader' ? '查看台本' : '开始审校';
   }
-  el('viewBoard').hidden=batch||!isTask(task);
+  updateBoardSummary(!batch && isTask(task) ? task : null);
+  el('mediaEntry').textContent=task?.source_available&&!task.ready?'选配素材':'导入素材';
   el('mediaEntry').hidden=batch||!isTask(task)||!writable(task);
   el('mediaEntry').disabled = importRuns.get(task?.id)?.pending || false;
   el('import').hidden = !batch;
@@ -675,7 +677,7 @@ function setBusy(value) {
   updateImportButton();
 }
 
-el('openSharedScript').onclick = async () => {
+async function openTaskScript() {
   const task = lookup(selected);
   if (busy || !task?.source_available || !writable(task) || importRuns.get(task.id)?.pending) return;
   const keepImports = [...importRuns.values()].some(run => run.pending);
@@ -783,7 +785,7 @@ function mediaRoute() {
   hint.textContent=sharedAsset ? '已选 NAS · R'+sharedAsset.reel+' · 服务器直读，浏览器不上传音视频。'
     : file ? (loadingChoices?'正在匹配 NAS 素材…':lookupFailed?'共享目录暂不可读，上传前请核对。'
       :matchMedia(sharedChoices,file).hint+'整份上传前会请你确认。')
-    : '选择音视频后自动匹配 NAS。异地仅播放可在审校页关联本机文件。';
+    : '选文件后自动匹配 NAS，上传前会请你确认。';
   hint.hidden=el('importScript').files.length>1;
   el('sharedMediaStatus').hidden=!!sharedAsset;
   el('importMaterialHint').hidden=!!sharedAsset || el('importScript').files.length>1;
@@ -812,7 +814,7 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
   clearSharedSelection();
   el('sharedMediaPanel').hidden = false;
   el('refreshPool').disabled = true;
-  if(refresh) el('singleSubmit').disabled = true;
+  if(refresh || (!scrSettings&&task.source_available)) el('singleSubmit').disabled = true;
   el('sharedMediaStatus').hidden=false;
   el('sharedMediaChoices').replaceChildren();
   const status = el('sharedMediaStatus');
@@ -821,8 +823,12 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
     const result = await web('projects/' + task.id + '/shared-media',{cache:'no-store'});
     if (sequence !== sharedRequest || !singleDialog.open || (scrSettings?.task || singleTask)?.id !== task.id) return;
     sharedChoices=result.choices;
+    if(!scrSettings && task.source_available){
+      task.assignedScript=result.script_name||'';
+      void updateSingleImport();
+    }
     status.textContent = sharedChoices.length ? '勾选一份视频或原声，无需上传。'
-      : '当前任务暂无可用音视频。请在配音工作台的项目媒体中绑定素材并开放给 SCR，再刷新。';
+      : '当前任务暂无可用音视频。可在下方选文件，或在项目媒体分配给 SCR 后刷新。';
     const choices = el('sharedMediaChoices');
     const pictures=result.choices.filter(v=>v.kind==='video').sort((a,b)=>a.origin.localeCompare(b.origin));
     if(!refresh && !scrSettings && !previouslySelected && pictures.length && !el('importVideo').files.length && !el('importAudio').files.length){
@@ -878,7 +884,7 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
     if(sequence===sharedRequest && singleDialog.open && (scrSettings?.task||singleTask)?.id===task.id){
       loadingChoices=false;
       el("refreshPool").disabled=false;
-      if(refresh||previouslySelected||pickedMedia()||sharedAsset||el('importScript').files.length){
+      if(refresh||previouslySelected||pickedMedia()||sharedAsset||el('importScript').files.length||(!scrSettings&&task.source_available)){
         autoSelectMedia();
         if(scrSettings)updateScrSettings();
         else void updateSingleImport();
@@ -1004,11 +1010,12 @@ function openSingleImport(task, previous) {
   scrSettings = null;
   el('importScript').multiple=true;
   el('sheetField').hidden=true;
+  el('sheetZero').disabled=el('clockMode').disabled=true;
   el('reanalyzeTask').hidden=true;
   singleTask = task;
   clearSharedSelection();
   setPlaybackActions(null);
-  el('taskImportTitle').textContent = '导入审校素材';
+  el('taskImportTitle').textContent = '素材管理';
   el('importScenarioField').hidden = el('importScenario').disabled = false;
   el('importMaterials').hidden = false;
   el('importScriptRow').hidden = false;
@@ -1039,6 +1046,7 @@ function openSingleImport(task, previous) {
   singleDialog.showModal();
   void loadSharedMedia(task, previous?.sharedID);
 }
+el('openSharedScript').onclick=openTaskScript;
 el('mediaEntry').onclick = () => {
   const task = lookup(selected);
   if (writable(task) && isTask(task)) openSingleImport(task, importRuns.get(task.id)?.retry);
@@ -1070,6 +1078,8 @@ async function openScrSettings(previous) {
     setPlaybackActions(task);
     const processing = ['queued','transcribing'].includes(settings.analysis);
     el('importScenarioField').hidden=false;
+    el('importScenario').options[0].textContent='请选择项目类型';
+    el('importScenario').required=true;
     el('importScenario').disabled=processing;
     el('importScenario').value=previous?.scenario||settings.scenario||'original';
     scrSettings.scenarioChosen=!!previous?.scenario;
@@ -1087,7 +1097,11 @@ async function openScrSettings(previous) {
     el('singleRate').value = settings.rate;
     el('singleRate').disabled = true;
     delete el('singleStart').dataset.beforeMovie;
-    el('sheetZero').value=settings.sheet_zero||'';
+    const zero=settings.sheet_zero;
+    el('clockMode').value=settings.clock_mode||(!zero||zero===settings.origin?'picture':/^00:00:00[:;]00$/.test(zero)?'playback':'offset');
+    scrSettings.savedMode=el('clockMode').value;
+    el('sheetZero').value=zero||settings.origin;
+    el('sheetZero').dataset.manual=scrSettings.savedMode==='offset'?zero:'';
     el('singleStart').value = settings.origin;
     el('singleStart').disabled = processing;
     if (previous?.file && !processing) {
@@ -1170,8 +1184,13 @@ function updateScrSettings() {
     delete startField.dataset.beforeMovie;
   }
   el('sheetField').hidden=!scrSettings.script_clock||!scrSettings.sheet_zero||replacing;
-  el('sheetZero').disabled=processing||el('sheetField').hidden;
-  const dirty=startField.value!==scrSettings.origin||(!el('sheetField').hidden&&el('sheetZero').value!==scrSettings.sheet_zero);
+  const clockMode=el('clockMode').value;
+  const custom=clockMode==='offset';
+  el('offsetField').hidden=!custom;
+  el('clockMode').disabled=processing||el('sheetField').hidden;
+  el('sheetZero').disabled=el('clockMode').disabled||!custom;
+  if(!custom)el('sheetZero').value=clockMode==='picture'?startField.value:startField.value.includes(';')?'00:00:00;00':'00:00:00:00';
+  const dirty=startField.value!==scrSettings.origin||(!el('sheetField').hidden&&(el('sheetZero').value!==scrSettings.sheet_zero||clockMode!==scrSettings.savedMode));
   const changeMode=el('importScenario').value!==scrSettings.scenario;
   el('importScenarioField').hidden=!replacing&&!scrSettings.media_name;
   el('importScenario').disabled=processing||el('importScenarioField').hidden;
@@ -1183,7 +1202,11 @@ function updateScrSettings() {
   el('timecodeHint').hidden = false;
   el('timecodeHint').textContent = replacing
     ? '更换后会按新素材重新识别和对本。系统保留旧素材和旧审校稿作为备份。'
-    : scrSettings.script_clock?'起始时间码用于工程定位。首帧对应原文决定同步位置，原文时间码不变。'
+    : !el('sheetField').hidden ? ({
+      picture:'台本按画面上的时间码定位。首帧填画面起始读数，原文不变。',
+      playback:'台本从视频第 0 秒起算，画面首帧用于工程定位。原文不变。',
+      offset:'例如首帧对应台本 00:00:30:00，台本 00:00:35:00 就在视频第 5 秒。原文不变。'
+    })[clockMode]
     : '仅修改首帧时，台词在画面中的位置保持一致。';
   el('singleFeedback').textContent = '';
   el('singleSubmit').textContent = replacing ? '更换并分析' : '保存设置';
@@ -1194,6 +1217,9 @@ function updateScrSettings() {
   el('singleSubmit').disabled = processing || (loadingChoices && !!pickedMedia()) || (!replacing && !dirty);
   if(!replacing&&changeMode&&scrSettings.media_name){
     el('timecodeHint').textContent=dirty?'请先保存首帧，再重新分析。':'点击「重新分析任务」按所选类型匹配，保留人工修改。';
+  }
+  if(replacing && !files[0] && scrSettings.media_name && scrSettings.savedMode!=='picture'){
+    el('timecodeHint').textContent='旧稿保留原对点。新片源默认按画面时间码定位，请在采用前核对。';
   }
   if(native){
     el('timecodeHint').textContent='按片源 '+sharedAsset.clockLabel+' 审校，台本时间从首帧起算。'+(sharedAsset.example||'')+'录音工程帧率需另行核对。';
@@ -1213,7 +1239,12 @@ function updateScrSettings() {
     void previewBookChange(scrSettings,files[0],sequence);
   }
 }
-el('sheetZero').oninput=el('singleStart').oninput = () => {
+el('clockMode').onchange=()=>{
+  if(el('clockMode').value==='offset' && el('sheetZero').dataset.manual)el('sheetZero').value=el('sheetZero').dataset.manual;
+  updateScrSettings();
+};
+el('sheetZero').oninput=el('singleStart').oninput = event => {
+  if(event.target===el('sheetZero'))el('sheetZero').dataset.manual=event.target.value;
   if (scrSettings && !el('closeTaskImport').disabled) updateScrSettings();
 };
 singleDialog.addEventListener('cancel', event => {
@@ -1497,8 +1528,8 @@ async function submitTimecode() {
   const cancel = el('closeTaskImport');
   save.disabled = cancel.disabled = input.disabled = true;
   try {
-    const result = await web(path, {...post({id, revision, origin,...(el('sheetField').hidden?{}:{sheet_zero:el('sheetZero').value})}), method:'PATCH'});
-    el('scopeStatus').textContent = '起始时间码已保存 · ' + result.origin;
+    const result = await web(path, {...post({id, revision, origin,...(el('sheetField').hidden?{}:{sheet_zero:el('sheetZero').value,clock_mode:el('clockMode').value})}), method:'PATCH'});
+    el('scopeStatus').textContent = '对时设置已保存 · 画面首帧 ' + result.origin;
     singleDialog.close();
   } catch (error) {
     el('singleFeedback').textContent = error.message;
@@ -1573,12 +1604,18 @@ async function updateSingleImport() {
   const hasMedia = !!(video || audio || sharedAsset);
   const scenario = el('importScenario').value;
   const foreign = scenario === 'foreign';
-  el('importMaterials').disabled = !scenario;
+  const assigned=!!singleTask?.source_available && !script;
+  el('importMaterials').disabled=false;
+  el('importScenario').required=!assigned;
+  el('importScenario').options[0].textContent=assigned?'自动识别（沿用台本设置）':'请选择项目类型';
+  el('importScenarioField').hidden=assigned&&!hasMedia;
+  el('singleSubmit').textContent=assigned?(hasMedia?'确认分配并分析':'确认并打开台本'):'导入并打开';
   singleSlots.forEach((id, index) => {
     const label = el(id + 'Name');
     const shared = index && sharedAsset?.kind === (index === 1 ? 'video' : 'audio') ? sharedAsset.name : '';
     label.textContent = index===0 && el(id).files.length>1 ? el(id).files.length+' 份台本' : files[index]?.name || shared || '未选择';
-    label.title = files[index]?.name || shared;
+    if(index===0 && assigned)label.textContent=singleTask.assignedScript || singleTask.name+'（任务台本）';
+    label.title = label.textContent;
   });
   const align = !!script && hasMedia;
   if (!align || foreign || semanticDefault !== (align && foreign)) el('singleMode').value = 'auto';
@@ -1601,6 +1638,13 @@ async function updateSingleImport() {
   el('singleSubmit').disabled = true;
   const feedback = el('singleFeedback');
   feedback.textContent = '';
+  if(assigned){
+    el('importMaterialHint').hidden=true;
+    el('singleSettings').hidden=true;
+    el('singleSubmit').disabled=loadingChoices;
+    feedback.textContent=hasMedia?'为当前任务分配素材，保留已分配的台本。':'可直接打开台本，或选择视频、原声进行对本。';
+    return;
+  }
   if (!scenario || (!script && !hasMedia)) return;
   if (!script) {
     if (!analysisTouched) el('singleAnalysis').checked = true;
@@ -1796,6 +1840,49 @@ async function runSingleImport(run, form) {
   }
 }
 
+// The shared script becomes an editable draft only on confirmation. Never
+// create a media-only job over it, even when the user picks a local file.
+async function assignToScript(task,media,video){
+  if(!media&&!sharedAsset){
+    singleDialog.close();
+    await openTaskScript();
+    return;
+  }
+  const confirm=el('singleSubmit'),cancel=el('closeTaskImport');
+  const asset=sharedAsset, scenario=el('importScenario').value;
+  const fields=[cancel,confirm,el('importMaterials'),el('importScenario')];
+  fields.forEach(control=>control.disabled=true);
+  el('singleFeedback').textContent='正在核对任务台本…';
+  const path='projects/'+task.id;
+  let opened=false;
+  try{
+    const {job}=await web(path+'/open',post({}));
+    opened=true;
+    const [settings,state]=await Promise.all(['timecode','processing'].map(route=>web(path+'/'+route,{cache:'no-store'})));
+    if(task!==lookup(selected)||!singleDialog.open || settings.id!==job || settings.revision!==1 ||
+       state.revision!==settings.revision || state.job!==job || settings.media_name || state.media ||
+       checkEpisode({...task,ready:true,job},state))throw Error('任务有变化，请重新核对素材。');
+    Object.assign(task,{ready:true,job});
+    const origin=asset?.origin||settings.origin;
+    const form=new FormData();
+    if(asset)form.append('shared_media_id',asset.id);
+    else form.append('media',media);
+    if(scenario)form.append('replacement_scenario',scenario);
+    form.append('origin',origin);
+    form.append('replace_id',job);
+    form.append('replace_revision',settings.revision);
+    startMediaImport(task,form,{replacement:true,autoOpen:false,
+      retry:{scenario,file:media,slot:video?'importVideo':'importAudio',origin,sharedID:asset?.id}});
+  }catch(error){
+    if(opened){
+      singleDialog.close();
+      await load({keepImport:true});
+      el('scopeStatus').textContent='台本已打开，素材未分配。'+error.message;
+    }else el('singleFeedback').textContent=error.message;
+  }finally{
+    fields.forEach(control=>control.disabled=false);
+  }
+}
 el('singleImport').onsubmit = event => {
   event.preventDefault();
   if (el('singleSubmit').disabled) return;
@@ -1823,6 +1910,10 @@ el('singleImport').onsubmit = event => {
     return;
   }
   if (!singleTask || importRuns.get(singleTask.id)?.pending) return;
+  if(singleTask.source_available&&!script){
+    void assignToScript(singleTask,video||audio,video);
+    return;
+  }
   const form = new FormData();
   if (script) {form.append('script', script);appendBooks(form);}
   if (sharedAsset) form.append('shared_media_id', sharedAsset.id);
@@ -2369,6 +2460,7 @@ const folderLayout=new ResizeObserver(entries=>{
   }
 });
 function renderBoard(data){
+  if(data.project===summaryTask?.id){++summarySequence;fillBoardSummary(data);}
   folderLayout.disconnect();
   boardContent.replaceChildren();
   const switcher=boardNode('div','','modes');
@@ -2673,6 +2765,42 @@ function togglePreview(enabled){
   boardPanel.scrollTop=0;
 }
 
+let summaryTask=null, summarySequence=0;
+function fillBoardSummary(data){
+  const box=el('taskBoardSummary');
+  box.replaceChildren();
+  if(data.announcement?.note)box.append(boardNode('p',data.announcement.note));
+  const lines=[];
+  for(const section of data.sections||[]){
+    const item=section.history?.find(h=>h.version===section.current);
+    const pending=section.key==='script' && section.submitted!=null && section.submitted!==section.current;
+    if(!item&&!pending)continue;
+    const line=boardNode('p','','fileSummary');
+    line.append(boardNode('span',section.label),
+      boardNode('span',[item && 'v'+item.version,item?.name,item?.note,pending && '待采纳 v'+section.submitted].filter(Boolean).join(' · ')));
+    lines.push(line);
+  }
+  box.append(...lines.slice(0,3));
+  if(lines.length>3)box.append(boardNode('p','另有 '+(lines.length-3)+' 项，展开查看','muted'));
+  if(!box.childElementCount)box.append(boardNode('p','暂无公告内容','muted'));
+}
+async function updateBoardSummary(task){
+  el('taskBoard').hidden=!task;
+  if(task===summaryTask)return;
+  summaryTask=task;
+  const serial=++summarySequence, box=el('taskBoardSummary');
+  box.replaceChildren();
+  if(!task)return;
+  box.append(boardNode('p','正在读取公告…','muted'));
+  try{
+    const data=await web('projects/'+task.id+'/bulletin',{cache:'no-store'});
+    if(serial!==summarySequence)return;
+    if(data.project!==task.id)throw Error();
+    fillBoardSummary(data);
+  }catch{
+    if(serial===summarySequence)box.replaceChildren(boardNode('p','公告暂时无法读取，展开重试','muted'));
+  }
+}
 async function showBulletin(snapshot=null){
   const id=selected,task=lookup(id),epoch=++boardRequest;
   if(!task)return;

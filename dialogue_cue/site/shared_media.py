@@ -43,7 +43,7 @@ def approved_movie(project, scope):
 
 def resolve(reference, *, stored=False):
     if reference.startswith('@movie/'):
-        asset = trial_movie() if stored or scr_features.trial.get() else None
+        asset = trial_movie() if stored or scr_features.private_enabled() else None
         if asset and reference == asset['reference']:
             try:
                 stat = TRIAL_MOVIE.stat()
@@ -57,7 +57,7 @@ def resolve(reference, *, stored=False):
     if len(parts) < 2 or any(part in ('', '.', '..') for part in parts):
         return None
     roots = json.loads(os.environ.get('CUE_SHARED_MEDIA_ROOTS', '{}'))
-    if scr_features.trial.get() or stored:
+    if scr_features.private_enabled() or stored:
         roots.update(json.loads(os.environ.get("SCR_TRIAL_MEDIA_ROOTS", "{}")))
     root = roots.get(parts[0])
     if not root:

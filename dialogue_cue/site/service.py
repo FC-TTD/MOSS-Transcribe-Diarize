@@ -78,9 +78,11 @@ async def protect_browser_requests(request: Request, call_next):
         if browser_origin.netloc != host or browser_origin.scheme != scheme:
             return JSONResponse({'detail':'请求来源与台本入口不匹配，请从工作台重新打开页面'}, status_code=403)
     token = scr_features.trial.set(scr_trial(request))
+    private_token = scr_features.private_media.set(scr_private_subject(request))
     try:
         response = await call_next(request)
     finally:
+        scr_features.private_media.reset(private_token)
         scr_features.trial.reset(token)
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -143,7 +145,7 @@ def record(key):
                 row.update(human_confirmed=True,status='ready' if row.get('role') else 'review',reason='人工确认')
         # Older single-film drafts added the new first-frame address to each source IN.
         # Normalize the trial view in memory without saving or advancing the revision.
-        if scr_features.trial.get() and data.get('scr_relative_source') and data.get('scr_trial_media'):
+        if scr_features.private_enabled() and data.get('scr_relative_source') and data.get('scr_trial_media'):
             asset = shared_media.trial_movie()
             if (asset and asset['job']==key and asset['reference']==data.get('scr_shared_ref')
                     and data['origin'] != asset['origin']):
@@ -678,6 +680,13 @@ def manuscript_script():
 
 
 def scr_trial(request):
+    if os.environ.get('SCR_WORKSPACE_RELEASE') != '0.10.35':
+        return scr_private_subject(request)
+    subject = getattr(request.state, 'author', '') or ''
+    return bool(cue_access.employee_gateway_tls() and subject.startswith('iam:') and subject[4:].strip())
+
+
+def scr_private_subject(request):
     """Only accept the verified employee identity set by the existing mTLS middleware."""
     subject = getattr(request.state, 'author', '')
     digest = os.environ.get('SCR_TRIAL_SUBJECT_SHA256', '')
@@ -2735,7 +2744,7 @@ def read_shared_scr_media(project: str, request: Request):
     if trial:
         fields += ('origin', 'clockLabel', 'size', 'modified_ms', 'share')
     assets = list(shared_media.choices(plan, metadata=trial))
-    if trial and not plan.get('reels'):
+    if scr_private_subject(request) and not plan.get('reels'):
         movie = shared_media.approved_movie(project, scope)
         if movie:
             draft = record(scope['job'])
@@ -2749,7 +2758,10 @@ def read_shared_scr_media(project: str, request: Request):
                     tc = clock(frame(movie['origin'],rate,False)+offset,rate,False)
                     movie['example'] = f'首条时码 {first} → {tc}。'
                 assets.append(movie)
-    return {'choices': [{key:item[key] for key in fields if key in item} for item in assets]}
+    result = {'choices': [{key:item[key] for key in fields if key in item} for item in assets]}
+    if trial and scope.get('source_available') and scope.get('role') != 'reader' and scope.get('source_file'):
+        result['script_name'] = scope['source_file']['name']
+    return result
 
 
 def publish_scr_media(request, path, draft):
@@ -2779,7 +2791,7 @@ def read_scr_asset(request, path, selected, checkpoint, rate, origin, analysis):
     plan = scr_workspace.iam(request, path+'/media')
     if selected.startswith('movie:'):
         asset = None
-        if scr_trial(request) and not plan.get('reels'):
+        if scr_private_subject(request) and not plan.get('reels'):
             asset = shared_media.approved_movie(path.rsplit('/',1)[-1],scr_workspace.iam(request,path))
         if not asset or asset['id'] != selected:
             raise HTTPException(409, '试用视频不可用，请刷新素材库')
@@ -2807,7 +2819,15 @@ def read_scr_timecode(project: str, request: Request):
         view['script_clock'] = draft.get('scr_source_mode')!='untimed' and any(
             (r.get('source_values') or {}).get('in') for r in draft.get('rows',[]))
         rate,drop,origin=dt.base(draft)
-        view['sheet_zero']=clock(scr_import.sheet_origin(draft,origin),rate,drop)
+        zero = scr_import.sheet_origin(draft,origin)
+        view['sheet_zero']=clock(zero,rate,drop)
+        mode = draft.get('scr_clock_mode')
+        if mode=='offset' or zero not in (origin,0):
+            view['clock_mode']='offset'
+        elif zero==0 and (origin or draft.get('scr_relative_source') or mode=='playback'):
+            view['clock_mode']='playback'
+        else:
+            view['clock_mode']='picture'
         view['can_rematch']=bool(draft.get('segments'))
         view['allow_books'] = bool(draft.get('scr_media_only') and not draft.get('rows'))
         if not (draft.get('scr_document_asset') or {}).get('name') and not draft.get('scr_media_only'):
@@ -2882,9 +2902,20 @@ def save_scr_timecode(project: str, request: Request, body: dict):
                 zero=frame(body['sheet_zero'],rate,drop)
             except (TypeError,ValueError,AttributeError):
                 raise HTTPException(422,'请核对首帧对应的原文时间码')
-            if zero==scr_import.sheet_origin(draft,previous) and origin==draft['origin']:
+            mode=body.get('clock_mode')
+            if mode is not None:
+                if mode not in ('picture','playback','offset') or (mode=='playback' and zero) or (
+                        mode=='picture' and origin!=body['sheet_zero']):
+                    raise HTTPException(422,'请核对台本时间依据与画面首帧')
+            if (zero==scr_import.sheet_origin(draft,previous) and origin==draft['origin']
+                    and (mode is None or mode==draft.get('scr_clock_mode'))):
                 return scr_timecode_view(draft)
-            draft['scr_sheet_zero']=zero
+            if mode: draft['scr_clock_mode']=mode
+            if mode=='picture':
+                draft.pop('scr_sheet_zero',None)
+                draft.pop('scr_relative_source',None)
+            else:
+                draft['scr_sheet_zero']=zero
         elif origin == draft['origin']:
             return scr_timecode_view(draft)
         if draft.get('status') != '待校对' or draft.get('scr_analysis') in ('queued', 'transcribing'):
@@ -2923,6 +2954,7 @@ def dispatch_episode(author,item,checkpoint):
     if not scr_trial(request):
         raise HTTPException(403,'试用授权已变化')
     token=scr_features.trial.set(True)
+    private_token = scr_features.private_media.set(scr_private_subject(request))
     try:
         pid=item['project']
         path=scr_import_scope(pid)
@@ -2962,6 +2994,7 @@ def dispatch_episode(author,item,checkpoint):
             checkpoint(True)
             analyze_existing(key,dict(revision=draft['revision'],scenario=scr_import.project_scenario(draft)),request)
     finally:
+        scr_features.private_media.reset(private_token)
         scr_features.trial.reset(token)
 
 
@@ -3365,6 +3398,11 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
             if scr_trial(request):
                 draft.pop('scr_fixed_script', None)
                 draft.pop('scr_relative_source', None)
+                # The old draft retains its calibration. A different picture must
+                # not inherit the old manual offset, even during initial placement.
+                if previous.get('media') and previous.get('media_sha256')!=digest:
+                    draft.pop('scr_sheet_zero',None)
+                    draft.pop('scr_clock_mode',None)
             if asset:
                 if relative:
                     draft.update(rate=str(rate),origin=origin,scr_relative_source=True)
@@ -3409,7 +3447,7 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                         for key_to_clear in ('segments','scr_reuse','scr_changed'):
                             draft.pop(key_to_clear,None)
                         draft['segments']=[]
-                    for field in ('scr_relative_source','scr_sheet_zero','scr_fixed_script','scr_media_name',
+                    for field in ('scr_relative_source','scr_sheet_zero','scr_clock_mode','scr_fixed_script','scr_media_name',
                                   'scr_shared_ref','scr_media_generation','scr_trial_media','scr_reference_corrections'):
                         draft.pop(field,None)
                     draft.update(scr_media_name=asset['name'] if asset else Path(media.filename or filename).name,
@@ -3417,7 +3455,6 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                     if asset:draft.update(scr_shared_ref=asset['reference'],scr_trial_media=True)
                 else:
                     draft.pop('scr_reference_corrections',None)
-                    draft.pop('scr_sheet_zero',None)
                 apply_scenario(draft)
                 if previous.get('media_sha256')!=digest:
                     if previous.get('scr_reference_corrections') or previous.get('speech_decisions'):
@@ -5007,7 +5044,7 @@ def wave_peaks(path, chunk):
 @app.get('/api/jobs/{key}/waveform/{chunk}')
 def waveform(key: str, chunk: int):
     job = record(key)
-    if str(job.get('scr_shared_ref','')).startswith('@movie/') and not scr_features.trial.get():
+    if str(job.get('scr_shared_ref','')).startswith('@movie/') and not scr_features.private_enabled():
         raise HTTPException(404)
     if 'media' not in job or chunk < 0 or chunk * WAVE_SECONDS >= job['duration']:
         raise HTTPException(404, '这个区段没有音轨')
@@ -5039,7 +5076,7 @@ def scr_reel_video(key: str, asset: str, request: Request):
 @app.get('/api/jobs/{key}/media')
 def media_file(key:str, preview:bool=False):
     d=record(key)
-    if str(d.get('scr_shared_ref','')).startswith('@movie/') and not scr_features.trial.get():
+    if str(d.get('scr_shared_ref','')).startswith('@movie/') and not scr_features.private_enabled():
         raise HTTPException(404)
     if 'media' not in d:raise HTTPException(404,'纯文档没有媒体轨')
     source=shared_media.draft_path(ROOT, d)

@@ -44,7 +44,19 @@
  #taskProgress{background:#263f34;color:#caebdd}
  #taskProgress[data-attention]{background:#403522;color:#ffe0a2}
 }
-#mediaEntry{margin-inline-start:6px}
+#taskBoard:not([hidden]){margin-top:14px;border-top:1px solid var(--task-stage-line);padding-top:12px}
+#viewBoard{width:100%;display:flex;align-items:center;justify-content:space-between;background:var(--task-stage-heading);border:0;color:var(--ink);padding:7px 10px;font-size:15px}
+#viewBoard span{font-weight:400;font-size:14px}
+#taskBoardSummary{padding:0 10px;overflow-wrap:anywhere;font-size:14px}
+#taskBoardSummary p{margin:8px 0 0}
+#taskBoardSummary .fileSummary{display:flex;gap:10px;align-items:baseline}
+#taskBoardSummary .fileSummary span:first-child{flex:none;color:var(--muted)}
+.localAction:has(a[hidden]){display:none}
+.localAction{display:flex;gap:4px;align-items:center}
+.localAction button{padding:3px 6px;font-size:18px;border:none}
+#sheetField:not([hidden]){display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+#sheetField select{width:100%}
+#sheetField [hidden]{display:none}
 #taskReviewExportDialog{box-sizing:border-box;width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid #4a6053;border-radius:12px;background:#1b2520;color:#f2f7f3;color-scheme:dark}
 #taskReviewExportDialog::backdrop{background:#07100bb8}
 #projectBoard{--paper:#fff;--sub:#f5f8f7;--rule:#e0e8e5;--ink:#1d3531;--muted:#566c68;--green:#166558;--mint:#e3f3ec;--amber:#905511;--sand:#fff4db;--blue:#315f87;--ice:#e5effa;--violet:#6e538b;--lilac:#f1eaf9;
@@ -319,7 +331,7 @@
 </head>
 <body>
 <header class="header">
-  <strong>台本审校 <span class="trial-mark">试用 21419</span></strong>
+  <strong>台本审校 <span class="trial-mark">0.10.35</span></strong>
   <div class="session"><span id="account"></span><button id="logout" hidden>退出登录</button></div>
 </header>
 <main>
@@ -364,7 +376,6 @@
             <p id="delivery" class="muted"></p>
             <a class="primary" id="open" hidden>开始审校</a>
             <button type="button" class="primary" id="openSharedScript" hidden>开始审校</button>
-            <button type="button" id="viewBoard" hidden>项目公告</button>
             <button type="button" id="editScrSettings" hidden>素材管理</button>
             <button type="button" id="mediaEntry" hidden>导入素材</button>
             <button type="button" id="taskReviewExport" hidden>导出</button>
@@ -391,7 +402,10 @@
             </dialog>
           </div>
         </section>
-
+        <section id="taskBoard" hidden aria-labelledby="viewBoard">
+          <button type="button" id="viewBoard" aria-label="项目公告" aria-haspopup="dialog">项目公告<span>展开 ↗</span></button>
+          <div id="taskBoardSummary"></div>
+        </section>
       </section>
     </div>
   </section>
@@ -413,7 +427,7 @@
     </div>
     <div class="playback-actions">
       <a id="manageReels" hidden>播放列表与首帧时间码</a>
-      <a id="localPlayback" hidden>关联本机视频</a>
+      <div class="localAction"><a id="localPlayback" hidden>关联本地视频</a><button type="button" aria-label="关联本地视频说明" title="异地或远程审阅时，请关联与项目版本一致的本地视频。仅在本机播放，不会上传或替换项目视频。" popovertarget="playbackHelp">ⓘ</button><span popover id="playbackHelp" style="max-width:min(300px,80vw);padding:14px;border:1px solid #84988e;border-radius:8px;font-size:14px;line-height:1.65">异地或远程审阅时，请关联与项目版本一致的本地视频。仅在本机播放，不会上传或替换项目视频。</span></div>
       <form method="dialog" id="closePlayback" hidden><button>关闭</button></form>
     </div>
     <form id="singleImport">
@@ -465,8 +479,17 @@
         <label class="checkbox" id="singleAnalysisField"><input type="checkbox" id="singleAnalysis">识别原声对白</label>
         <label class="checkbox" id="singleOverrideField"><input type="checkbox" id="singleOverride">手动指定帧率和起点</label>
         <label id="singleRateField">帧率<select id="singleRate"></select></label>
-        <label id="sheetField" hidden>首帧对应原文<input id="sheetZero" maxlength="11" placeholder="00:00:00:00"></label>
-        <label id="singleStartField">起始时间码<input id="singleStart" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}"></label>
+        <label id="singleStartField">画面首帧时间码<input id="singleStart" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}"></label>
+        <div id="sheetField" class="destination" hidden>
+          <label>台本时间依据
+            <select id="clockMode">
+              <option value="picture">画面烧录时间码（绝对）</option>
+              <option value="playback">视频播放时间（相对）</option>
+              <option value="offset">手动对点（时间码偏移）</option>
+            </select>
+          </label>
+          <label id="offsetField" hidden>视频第 0 秒对应的台本时间码<input id="sheetZero" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}" placeholder="00:00:00:00"></label>
+        </div>
       </div>
       <p class="import-hint" id="timecodeHint" hidden></p>
       <div class="import-dialog-footer">
