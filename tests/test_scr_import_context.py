@@ -227,6 +227,13 @@ def test_import_browser(tmp_path):
         page.locator('#scrOriginalPage .sourceSheetHeader').wait_for()
         assert '解说' in page.locator('#scrOriginalPage').inner_text()
         page.screenshot(path=tmp_path/'word.png')
+        badge=page.locator('#scrOriginalPage').locator('.sourceSheetCell .bookRole[role=button]').first
+        badge.click()
+        dialog=page.get_by_role('dialog',name='编辑角色')
+        dialog.wait_for()
+        dialog.get_by_text('取消',exact=True).click()
+        dialog.wait_for(state='hidden')
+
         page.locator('#scrOriginalPage .roleFilter').select_option('解说')
         assert page.locator('#scrOriginalPage mark:visible').count()==1
         page.locator('#scrOriginalPage .roleFilter').select_option('')
@@ -243,6 +250,19 @@ def test_import_browser(tmp_path):
         assert '00:00:01:00' in page.locator('#scrOriginalPage').inner_text()
         assert page.locator('#scrOriginalPage [data-line="0"]').text_content()=='这是一座岛。'
         page.screenshot(path=tmp_path/'central.png')
+        badge=page.locator('#scrOriginalPage').locator('.sourceSheetCell .bookRole[role=button]').first
+        badge.press('Enter')
+        dialog=page.get_by_role('dialog',name='编辑角色')
+        dialog.wait_for()
+        dialog.get_by_text('取消',exact=True).click()
+        dialog.wait_for(state='hidden')
+
+        job['rows'][0]['role']=''
+        job['rows'][0]['source_values']['role']=''
+        assign()
+        page.reload()
+        page.locator('#scrOriginalPage .bookRole').filter(has_text='未注明角色').click()
+        page.get_by_role('dialog',name='编辑角色').get_by_text('取消',exact=True).click()
         job=draft(True)
         service.scr_attach_media(job,Path('synthetic.mp4'),'e'*64,10,False)
         assign()
@@ -287,6 +307,13 @@ def test_import_browser(tmp_path):
         for value in ['00:00:01','解说','An island.','这是一座岛。','备注']:
             assert value in sheet.inner_text()
         page.screenshot(path=tmp_path/'foreign.png')
+        badge=sheet.locator('.sourceSheetCell .bookRole[role=button]').first
+        badge.press('Space')
+        dialog=page.frame_locator('iframe[src*="source-review"]').get_by_role('dialog',name='编辑角色')
+        dialog.wait_for()
+        dialog.get_by_text('取消',exact=True).click()
+        dialog.wait_for(state='hidden')
+
         assert not any(n in ('media','reel-video') or m!='GET' for m,n in requests)
         assert '未启动对白分析' in page.locator('#scrAnalysisProgress').inner_text()
         page.evaluate('''()=>{d.scr_scenario='original';d.recommended_scenario='foreign';
@@ -324,6 +351,13 @@ def test_import_browser(tmp_path):
         page.wait_for_function("Math.abs(media.currentTime-5.005)<.01 && !media.seeking && stamp(now())==='00:00:35:00'")
         assert '00:00:35:00' in sheet.inner_text()
         page.screenshot(path=tmp_path/'aligned.png')
+        badge=sheet.locator('.sourceSheetCell .bookRole[role=button]').first
+        badge.click()
+        dialog=page.frame_locator('iframe[src*="source-review"]').get_by_role('dialog',name='编辑角色')
+        dialog.wait_for()
+        dialog.get_by_text('取消',exact=True).click()
+        dialog.wait_for(state='hidden')
+
         sheet.locator('[data-sheet-row="1"] .sourceTimecode').click()
         assert '早于视频首帧' in page.locator('#message').text_content()
         sheet.locator('[data-sheet-row="2"] [data-cue]').first.click()
@@ -332,6 +366,31 @@ def test_import_browser(tmp_path):
         sheet.locator('[data-sheet-row="4"] [data-cue]').first.click()
         page.wait_for_function("Math.abs(media.currentTime-5.005)<.01 && !media.seeking")
         page.screenshot(path=tmp_path/'aligned-narrow.png')
+        page.evaluate("""()=>{
+          d.segments=[{start:4,end:8,text:'Original speech'}];
+          const stage=$('stage'),box=stage.getBoundingClientRect();
+          const long=Array.from({length:16},(_,i)=>i+'长句分页显示，保留原文。').join('');
+          const shown=Array.from(new Set(Array.from({length:400},(_,i)=>captionPage(long,i,0,400)))).join('');
+          if(shown!==long)throw Error('Missing page');
+          syncMedia(125);
+          $('subtitle').textContent=captionPage(long,1,0,400);
+          for(const id of ['speechOverlay','subtitle']){
+            const rect=$(id).getBoundingClientRect();
+            if(rect.top<box.top+box.height*.6||rect.bottom>box.bottom||rect.height===0)throw Error(id);
+          }
+          if($('speechOverlay').textContent!=='Original speech')throw Error('No speech');
+        }""")
+        page.screenshot(path=tmp_path/'captions.png')
+        page.evaluate("""()=>{
+          pictureStatus({type:'waiting'});
+          if(!$('pictureNotice').textContent.includes('缓冲'))throw Error('No progress');
+          Object.defineProperty(media,'error',{value:{code:3},configurable:true});
+          pictureStatus({type:'error'});
+          if(!$('pictureNotice').textContent.includes('关联本地'))throw Error('Missing fallback');
+          delete media.error;pictureStatus({type:'playing'});
+          if(!$('pictureNotice').hidden)throw Error('Notice persists');
+          d.segments=[];tick();
+        }""")
         page.evaluate('media.play()')
         page.wait_for_function("media.currentTime>5.2")
         page.evaluate('media.pause()')
@@ -729,3 +788,25 @@ def test_approved_movie_isolated_native_timeline(tmp_path,monkeypatch):
     finally:
         service.scr_features.trial.reset(token)
     with pytest.raises(HTTPException):service.media_file(JOB)
+
+
+def test_review_inline_addresses_preserve_sources():
+    importer = service.scr_import
+    token = importer.scr_features.trial.set(True)
+    try:
+        text = '前一句。（32:53）落败的一方（33：02）静静等候。(33:08)问题来了。'
+        cue = dict(text=text, role='解说', start='00:32:48:00', end='00:33:16:00', id='a'*32, reel='R1')
+        source = dict(title='测试', revision=1, frame_rate=dict(numerator=24000,denominator=1001,drop_frame=False),
+                      cues=[cue])
+        doc = importer.import_project(source)
+        assert doc['lines'] == [text]
+        assert [row['in'] for row in doc['rows']] == ['00:32:48:00','00:32:53:00','00:33:02:00','00:33:08:00']
+        assert len({row['cue_id'] for row in doc['rows']}) == 4
+        for row in doc['rows']:
+            assert text[row['a']:row['b']] == row['corrected_text']
+            assert row['role'] == '解说'
+        for bad in ('句子（轻声）继续','前（32:40）倒序','前（33:03）后（33:01）逆序','前（33:02）','前（33:16）越界','前（32:65）无效'):
+            cue['text'] = bad
+            assert len(importer.import_project(source)['rows']) == 1
+    finally:
+        importer.scr_features.trial.reset(token)

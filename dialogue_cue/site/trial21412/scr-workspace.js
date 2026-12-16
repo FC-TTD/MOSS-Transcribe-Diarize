@@ -2645,6 +2645,19 @@ function drawFileComparison(files){
   }
   return list;
 }
+function mediaGroups(data){
+  const groups=new Map(['台本','视频','音频','其他'].map(label=>[label,[]]));
+  for(const section of data.sections||[]){
+    const active=section.history?.find(v=>v.version===section.current)||section.history?.[0];
+    const type=section.key+' '+section.label;
+    const file=active?.name||'';
+    const key=/script|subtitle|台本|字幕/i.test(type)||/\.(docx?|txt|srt|xlsx?|ass|vtt)$/i.test(file)?'台本':
+      /audio|音轨|音频|原声|对白轨/i.test(type)||/\.(wav|m4a|aiff?|flac|mp3)$/i.test(file)?'音频':
+      /video|画面|视频|原片/i.test(type)||/\.(mov|mp4|mxf|mkv|webm)$/i.test(file)?'视频':'其他';
+    groups.get(key).push(section);
+  }
+  return groups;
+}
 function drawVersions(data){
   const script=data.sections.find(item=>item.key==='script');
   const pending=script?.submitted!=null&&script.submitted!==script.current;
@@ -2658,7 +2671,11 @@ function drawVersions(data){
   const header=boardNode('div','','head');
   for(const title of ['分项','当前使用','协作岗位','版本记录'])header.append(boardNode('span',title));
   boardContent.append(header);
-  for(const section of data.sections){
+  for(const [groupName,sections] of mediaGroups(data)){
+    if(!sections.length&&groupName==='其他')continue;
+    boardContent.append(boardNode('h3',groupName+(sections.length?'':' · 未分配'),'mediaGroup'));
+    for(const section of sections){
+
     const {key,label,history}=section;
     const current=history.find(item=>item.version===section.current);
     const kind=key==='script'?'script':key==='qc'?'qc':key==='edition'?'archive':/音轨/.test(label)?'audio':'picture';
@@ -2689,7 +2706,9 @@ function drawVersions(data){
       trail.append(row);
     }
     if(!history.length)trail.append(boardNode('p','暂无版本记录'));
+    if(current?.folder)trail.prepend(noteCell(data,section,current));
     details.append(summary,trail);boardContent.append(details);
+    }
   }
 }
 // Render a read-only IM preview from the same version snapshot. No recipients, NAS paths or script text.
@@ -2832,20 +2851,28 @@ let summaryTask=null, summarySequence=0;
 function fillBoardSummary(data){
   const box=el('taskBoardSummary');
   box.replaceChildren();
-  if(data.announcement?.note)box.append(boardNode('p',data.announcement.note));
-  const lines=[];
-  for(const section of data.sections||[]){
-    const item=section.history?.find(h=>h.version===section.current);
-    const pending=section.key==='script' && section.submitted!=null && section.submitted!==section.current;
-    if(!item&&!pending)continue;
-    const line=boardNode('p','','fileSummary');
-    line.append(boardNode('span',section.label),
-      boardNode('span',[item && 'v'+item.version,item?.name,item?.note,pending && '待采纳 v'+section.submitted].filter(Boolean).join(' · ')));
-    lines.push(line);
+  if(!data.announcement?.note&&!data.sections?.length){
+    box.append(boardNode('p','暂无公告内容','muted'));return;
   }
-  box.append(...lines.slice(0,3));
-  if(lines.length>3)box.append(boardNode('p','另有 '+(lines.length-3)+' 项，展开查看','muted'));
-  if(!box.childElementCount)box.append(boardNode('p','暂无公告内容','muted'));
+  if(data.announcement?.note)box.append(boardNode('p',data.announcement.note));
+  for(const [label,sections] of mediaGroups(data)){
+    const files=[];
+    for(const section of sections){
+      const item=section.history?.find(h=>h.version===section.current);
+      const pending=section.key==='script' && section.submitted!=null && section.submitted!==section.current;
+      if(!item&&!pending)continue;
+      files.push([section.pinned&&'锁定',item&&'v'+item.version,item?.name||section.label,item?.note,pending&&'待采纳 v'+section.submitted].filter(Boolean).join(' · '));
+    }
+    if(!files.length&&label==='其他')continue;
+    const line=boardNode('p','','fileSummary');
+    line.append(boardNode('span',label),boardNode('span',files[0]||'未分配'));
+    if(files.length>1){
+      const more=boardNode('button','另有 '+(files.length-1)+' 项');
+      more.type='button';more.onclick=()=>{folderMode=false;showBulletin()};
+      line.append(more);
+    }
+    box.append(line);
+  }
 }
 async function updateBoardSummary(task){
   el('taskBoard').hidden=!task;
@@ -2956,7 +2983,7 @@ async function showBulletin(snapshot=null,direct=false){
     if(direct&&!notify.hidden)notify.click();
   }catch(e){if(valid())boardMessage.textContent=e.message;}
 }
-el('viewBoard').onclick=()=>showBulletin();
+el('viewBoard').onclick=()=>{folderMode=false;showBulletin()};
 el('taskNotify').onclick=()=>showBulletin(null,true);
 el('boardClose').onclick=()=>boardPanel.close();
 boardPanel.addEventListener('close',()=>{folderLayout.disconnect();clearTimeout(ageTimer);boardRequest++;folderMode=true;boardContent.replaceChildren();el('boardCard').replaceChildren();});

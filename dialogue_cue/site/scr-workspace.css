@@ -114,6 +114,19 @@ textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var
   background:var(--task-stage-heading);
   font-size:15px;
 }
+#taskDetail .task-stage-title > svg{
+  width:18px;
+  height:18px;
+  margin-right:7px;
+  vertical-align:-3px;
+  color:#696e72;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.55;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+#taskDetail .task-stage-title circle{fill:currentColor;stroke:none}
 #taskDetail:has(#reviewSubtask:not([hidden])) .task-stage-body{padding:7px 10px 0}
 #reviewSubtask{
   margin-top:12px;
@@ -122,6 +135,7 @@ textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var
 }
 #reviewSubtask p{margin:5px 0 9px}
 @media(prefers-color-scheme:dark){
+  #taskDetail .task-stage-title > svg{color:#c5c9cb}
   #taskDetail{
     --task-stage-heading:#344d41;
     --task-stage-line:#506b5a;

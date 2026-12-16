@@ -20,7 +20,7 @@
     const rows=new Map();
     for(const row of [...job.rows,...(job.other_rows||[])]){
       const source=row.source_values;
-      if(row.added||!source||rows.has(row.line)||source.text!==job.lines[row.line])continue;
+      if(row.added||!source||rows.has(row.line)||(source.text!==job.lines[row.line]&&!row.inline_time))continue;
       rows.set(row.line,source);
     }
     const header='时间码\t角色\t台词';
@@ -30,7 +30,7 @@
     container.style.setProperty('--source-cols','minmax(7.4rem,1fr) minmax(6rem,1fr) minmax(9rem,4fr)');
     return {table:true,header,dialogueColumn:2};
   }
-  function centralCells(root,header,rows){
+  function centralCells(root,header,rows,bind){
     const labels=document.createElement('div');
     labels.className='sourceSheetRow sourceSheetHeader';
     for(const value of header.split('\t')){
@@ -51,7 +51,7 @@
         const part=document.createElement('span');part.style.display='block';part.textContent=time;at.append(part);
       }
       if(!at.childNodes.length)at.textContent='—';
-      role.className='sourceSheetCell';role.textContent=source.role||'—';
+      role.className='sourceSheetCell';role.textContent=source.role||'未注明角色';
       line.before(wrapper);
       if(index===first)wrapper.before(labels);
       line.classList.remove('sourceSheetRow');
@@ -59,6 +59,8 @@
       line.firstElementChild?.classList.remove('sourceSheetCell','sourceFullRow');
       wrapper.append(at,role,line);
       const mark=line.querySelector('[data-cue]');
+      const target=mark||line.querySelector('[data-cue-index]');
+      if(target&&bind)bind(role,Number(target.dataset.cue??target.dataset.cueIndex),wrapper);
       const start=mark&&source.in&&window.parent!==window?parent.scriptFrame?.(source.in):null;
       if(Number.isFinite(start)){
         const seek=()=>parent.seekScriptTime(start,Number(mark.dataset.cue));
@@ -177,9 +179,12 @@
     const index=header?.split('\t').findIndex(label=>/^((?:中文)?角色名?|人物|说话人|role|speaker|character)$/i.test(label.trim()));
     return index>=0?lineNode.children[index]:null;
   }
+  // A projected role is always an interactive source badge, including blank roles.
+  // Keep the original spelling in the sheet. The dialog edits the assigned role.
   function roleLabel(cell){
     const badge=document.createElement('span');badge.className='bookRole';
     badge.append(...Array.from(cell.childNodes).filter(part=>!part.classList?.contains('sourceSheetDelimiter')));
+    if(!badge.textContent.trim())badge.textContent='未注明角色';
     cell.prepend(badge);return badge;
   }
   const filters=new WeakMap();
@@ -201,8 +206,20 @@
     select.onchange=apply;select.dispatchEvent(new Event('change'));
     return select;
   }
-  function filterSource(root,header){
-    if(projections.has(root))centralCells(root,header,projections.get(root));
+  function filterSource(root,header,bind){
+    if(projections.has(root))centralCells(root,header,projections.get(root),bind);
+    // A soft break keeps the text offsets used for selection and comments.
+    for(const cell of root.querySelectorAll('.sourceDialogueCell,[data-cue],[data-cue-index]')){
+      const walk=document.createTreeWalker(cell,NodeFilter.SHOW_TEXT),parts=[];
+      while(walk.nextNode())parts.push(walk.currentNode);
+      for(const part of parts){
+        for(const match of [...part.data.matchAll(/[（(]\s*(?:\d{1,2}[:：])?\d{1,2}[:：][0-5]\d\s*[）)]/g)].reverse()){
+          if(!match.index||!part.data.slice(0,match.index).trim())continue;
+          const br=document.createElement('br');br.className='inlineTimeBreak';
+          part.splitText(match.index).before(br);
+        }
+      }
+    }
     if(!header)return;
     const nodes=[...root.querySelectorAll('.sourceSheetRow')],head=nodes.find(n=>n.classList.contains('sourceSheetHeader'));
     if(head)return filterRoles(root,roleCell(head,header),nodes.filter(n=>n!==head&&roleCell(n,header)).map(n=>[n,n.dataset.filterRole||roleCell(n,header).textContent.trim()]));

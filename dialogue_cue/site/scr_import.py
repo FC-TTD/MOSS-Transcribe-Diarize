@@ -3,6 +3,7 @@ from bisect import bisect_left, bisect_right
 import scr_features
 import math
 import re
+from uuid import uuid5, NAMESPACE_URL
 from fractions import Fraction
 
 import document_timing as timing
@@ -115,6 +116,63 @@ def review_lines(lines):
     return [line for line in lines[stamp+1:] if not re.match(r'^(?:编制|Prepared by)\s*_',line)]
 
 
+_INLINE_TC = re.compile(r'[（(]\s*(?:(\d{1,2})[:：])?([0-5]?\d)[:：]([0-5]\d)\s*[）)]')
+
+
+def _assign_import(draft, intervals):
+    """Expand reliable in-line time addresses on new drafts only. Keep the source intact."""
+    if not scr_features.trial.get() or draft.get('scr_source_mode') == 'untimed':
+        return timing.assign(draft, intervals)
+    rate, drop, origin = timing.base(draft)
+    expanded, pairs = [], []
+    rows = draft['rows']
+    for i, (row, pair) in enumerate(zip(rows, intervals, strict=True)):
+        source = row['source_values']
+        text = source['text']
+        start = source_frame(source.get('in'), rate, drop, 0)
+        end = source_frame(source.get('out'), rate, drop, 0)
+        limit = end
+        if i+1 < len(rows) and rows[i+1].get('source_reel') == row.get('source_reel'):
+            next_start = source_frame(rows[i+1]['source_values'].get('in'), rate, drop, 0)
+            if next_start is not None and (limit is None or next_start < limit):
+                limit = next_start
+        cuts = []
+        if (not drop and start is not None and draft['lines'][row['line']][row['a']:row['b']] == text
+                and not re.search('[,.]', source['in'])):
+            for marker in _INLINE_TC.finditer(text):
+                hour, minute, second = marker.groups()
+                address = f"{int(hour or source['in'].split(':')[0]):02}:{int(minute):02}:{second}:00"
+                at = source_frame(address, rate, drop, 0)
+                left = cuts[-1][1] if cuts else 0
+                if (at is None or at <= (cuts[-1][2] if cuts else start)
+                        or limit is not None and at >= limit or not text[left:marker.start()].strip()
+                        or not text[marker.end():].strip()):
+                    cuts = []
+                    break
+                cuts.append((marker.start(), marker.end(), at, address))
+        if not cuts:
+            expanded.append(row)
+            pairs.append(pair)
+            continue
+        stop = source.get('out','')
+        points = [(0, 0, start, source['in']), *cuts, (len(text), len(text), end, stop)]
+        for n, (_, a, at, address) in enumerate(points[:-1]):
+            b, _, until, stop = points[n+1]
+            a += len(text[a:b])-len(text[a:b].lstrip())
+            value = text[a:b].rstrip()
+            part = dict(row, a=row['a']+a, b=row['a']+a+len(value), corrected_text=value, ids=[],
+                        inline_time=True, source_values={**source, 'text':value, 'in':address, 'out':stop})
+            if n and row.get('cue_id'):
+                part['cue_id'] = uuid5(NAMESPACE_URL, f"{row['cue_id']}:{address}").hex
+            expanded.append(part)
+            pairs.append([at-origin, until-origin] if until is not None and origin <= at < until else None)
+    if len(expanded) != len(rows):
+        for order, row in enumerate(expanded):
+            row['order'] = order
+        draft['rows'] = expanded
+    timing.assign(draft, pairs)
+
+
 def import_document(name, data, draft, mode='auto', *, review=False):
     lines = read_document(name,data,preserve_table=True)
     if review:lines=review_lines(lines)
@@ -206,7 +264,7 @@ def import_document(name, data, draft, mode='auto', *, review=False):
     detected = 'timed' if len(consumed)==len(rows) else 'mixed' if consumed else 'untimed'
     draft.update(rows=rows,other_rows=extras,groups=[g for g in timing.DEFAULT_GROUPS if any(r['group']==g for r in rows)],
                  split_version=2,timing='tap',scr_source_mode=mode,scr_source_type=detected)
-    timing.assign(draft,intervals)
+    _assign_import(draft, intervals)
     return draft
 
 
@@ -309,7 +367,7 @@ def import_project(source):
             draft.update(scr_scenario=declared, scr_scenario_explicit=True)
         else:
             draft['scr_scenario'] = project_scenario(draft)
-    timing.assign(draft, intervals)
+    _assign_import(draft, intervals)
     return draft
 
 

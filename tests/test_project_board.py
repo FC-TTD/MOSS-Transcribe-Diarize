@@ -134,6 +134,12 @@ def test_project_board(tmp_path):
         page.locator('#boardCard .shareBoard').click()
         assert page.locator('#boardCard .shareExtra').input_value()=='请确认本次改动'
         page.locator('#boardClose').click()
+        assert page.locator('#taskBoardSummary .fileSummary span:first-child').all_inner_texts()[:3]==['台本','视频','音频']
+        page.locator('#viewBoard').click()
+        page.locator('#boardRows .mediaGroup').first.wait_for()
+        assert page.locator('#boardRows .mediaGroup').all_inner_texts()[:3]==['台本','视频','音频']
+        page.locator('#projectBoard').screenshot(path=tmp_path/'media-board.png')
+        page.locator('#boardClose').click()
         page.locator('#taskNotify').click()
         page.locator('#boardCard .imCopy').wait_for()
         page.locator('#projectBoard').screenshot(path=tmp_path/'task-notice.png')
