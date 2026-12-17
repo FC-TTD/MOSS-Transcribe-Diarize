@@ -2308,7 +2308,7 @@ function noteCell(data,section,active){
         if(epoch===boardRequest&&selected===data.project&&boardPanel.open){
           const open=[...boardContent.querySelectorAll('details[open]')].map(node=>node.dataset.section);
           const scroll=boardPanel.scrollTop;
-          await showBulletin(updated);
+          await showBulletin({...updated,working_assets:updated.working_assets??data.working_assets});
           for(const node of boardContent.querySelectorAll('details'))node.open=open.includes(node.dataset.section);
           boardPanel.scrollTop=scroll;
         }
@@ -2564,7 +2564,23 @@ function renderBoard(data){
   if(folderMode)bar.append(boardNode('span','已登记 '+count+' 项 · 文件只读'));
   boardContent.append(bar);
   if(data.announcement?.note)boardContent.append(boardNode('p',data.announcement.note,'announcementText'));
-  if(!folderMode){drawVersions(data);return;}
+  const view=boardMediaView(data);
+  if(!folderMode){drawVersions(data,view);return;}
+  const bySlot=new Map(view.flatMap(({rows})=>rows.map(row=>[row.section.key,row])));
+  const folderSlots=new Set(Object.values(groups).flat().map(({section})=>section.key));
+  const standalone=view.flatMap(({label,rows})=>label==='其他'?[]:rows
+    .filter(row=>!folderSlots.has(row.section.key)&&(row.visible||row.pending))
+    .map(row=>({label:row.section.label,row})));
+  if(standalone.length){
+    const list=boardNode('div','','workingAssets');
+    for(const {label,row} of standalone){
+      const line=boardNode('div','','latest');
+      line.append(boardNode('strong',label));
+      appendBoardVersion(line,row);
+      list.append(line);
+    }
+    boardContent.append(list);
+  }
   if(!count){
     boardContent.append(boardNode('p','暂无带文件夹信息的素材，已有记录可在「按类型」查看。','emptyFolders'));
     return;
@@ -2585,8 +2601,9 @@ function renderBoard(data){
       const details=document.createElement('details'),summary=document.createElement('summary');
       const item=boardNode('span','','item');
       item.textContent=folder;
-      const version=boardNode('span','','latest');
-      version.append(boardNode('b',(section.pinned?'锁定 ':'')+'v'+active.version),boardNode('span',active.name));
+      const version=boardNode('span','','latest boardVersion');
+      const display=bySlot.get(section.key);
+      appendBoardVersion(version,display.visible?display:{...display,visible:active,status:'已登记'});
       details.dataset.section=section.key;
       const note=noteCell(data,section,active);
       const records=boardNode('span',section.history.length+' 条','history');
@@ -2680,6 +2697,8 @@ function mediaGroups(data){
     const active=section.history?.find(v=>v.version===section.current)||section.history?.[0];
     const type=section.key+' '+section.label;
     const file=active?.name||'';
+    const local=section.key==='scr'&&data.working_assets?.find(asset=>asset.name===file&&!asset.assigned);
+    if(local){groups.get(local.kind==='audio'?'音频':'视频').push(section);continue;}
     const key=/script|subtitle|台本|字幕/i.test(type)||/\.(docx?|txt|srt|xlsx?|ass|vtt)$/i.test(file)?'台本':
       /audio|音轨|音频|原声|对白轨/i.test(type)||/\.(wav|m4a|aiff?|flac|mp3)$/i.test(file)?'音频':
       /video|画面|视频|原片/i.test(type)||/\.(mov|mp4|mxf|mkv|webm)$/i.test(file)?'视频':'其他';
@@ -2687,7 +2706,64 @@ function mediaGroups(data){
   }
   return groups;
 }
-function drawVersions(data){
+function boardMediaView(data){
+  const groups=mediaGroups(data);
+  const assets=(data.working_assets||[]).filter(asset=>asset.name);
+  const kinds={台本:'script',视频:'video',音频:'audio'};
+  const result=[];
+  const used=new Set();
+  const knownFingerprint=(a,b)=>a?.fingerprint&&b?.fingerprint;
+  const sameFile=(a,b)=>a?.name===b?.name&&(!knownFingerprint(a,b)||a.fingerprint===b.fingerprint);
+  for(const [label,sections] of groups){
+    const kind=kinds[label],working=assets.filter(asset=>asset.kind===kind&&!asset.assigned);
+    const rows=sections.map(section=>{
+      const current=section.history?.find(item=>item.version===section.current);
+      const pending=section.key==='script'&&section.submitted!=null&&section.submitted!==section.current;
+      const published=section.key==='script'&&assets.find(asset=>asset.kind==='script'&&asset.assigned);
+      const mediaSlot=section.key.includes(':')&&Array.isArray(current?.roles);
+      const assigned=Boolean(published||mediaSlot&&current.roles.length&&current.name!=='已移除');
+      const official=published||current;
+      let workingCopy;
+      if(assigned){
+        const reel=section.label.match(/^R\d+\b/i)?.[0];
+        const compatible=working.filter(asset=>!used.has(asset)&&(!reel||!asset.reel||reel===asset.reel));
+        workingCopy=compatible.find(asset=>sameFile(asset,official));
+        if(!workingCopy&&(section.key==='script'||kind==='video'&&!section.key.endsWith(':qcVideo')||kind==='audio')&&
+            compatible.length===1&&sections.filter(row=>row.history?.some(item=>item.version===row.current&&
+              Array.isArray(item.roles)&&item.roles.length&&!row.key.endsWith(':qcVideo'))).length<=1){
+          workingCopy=compatible[0];
+        }
+      }else if(section.key==='script'||section.key==='scr'){
+        workingCopy=working.find(asset=>!used.has(asset));
+      }
+      if(workingCopy)used.add(workingCopy);
+      const legacy=current?.name==='已移除'?null:current;
+      const fallback=section.key==='scr'&&legacy&&(!data.working_assets||!working.length)?legacy:null;
+      const visible=assigned?official:workingCopy||(!mediaSlot?(section.key==='scr'?fallback:legacy):null);
+      return {section,current,pending,visible,
+        status:assigned?'分配':workingCopy||fallback&&data.working_assets||section.key==='script'&&visible?'使用中':'',
+        previous:assigned&&workingCopy&&!sameFile(workingCopy,official)?workingCopy:null};
+    });
+    for(const item of working.filter(asset=>!used.has(asset))){
+      rows.push({section:{key:'working-'+kind+'-'+rows.length,label:item.reel?item.reel+' · '+label:label,history:[]},
+        visible:item,status:'使用中'});
+    }
+    result.push({label,rows});
+  }
+  return result;
+}
+function appendBoardVersion(node,row,withNote=false){
+  const {visible,status,previous,section,pending}=row;
+  if(status)node.append(boardNode('span',status,'chip '+(status==='分配'?'scr':'')));
+  if(visible){
+    if(visible.version!=null)node.append(boardNode('b',(section.pinned?'锁定 ':'')+'v'+visible.version));
+    node.append(boardNode('span',visible.name,'boardVersionName'));
+    if(withNote&&visible.note)node.append(boardNode('span',visible.note));
+  }else if(!pending)node.append(boardNode('span','暂无素材'));
+  if(previous)node.append(boardNode('span','当前使用 · '+previous.name,'workingVersion'));
+  if(pending)node.append(boardNode('span','待采纳 v'+section.submitted,'chip qc'));
+}
+function drawVersions(data,view){
   const script=data.sections.find(item=>item.key==='script');
   const pending=script?.submitted!=null&&script.submitted!==script.current;
   const stale=data.sections.some(item=>item.stale);
@@ -2700,23 +2776,19 @@ function drawVersions(data){
   const header=boardNode('div','','head');
   for(const title of ['分项','当前使用','协作岗位','版本记录'])header.append(boardNode('span',title));
   boardContent.append(header);
-  for(const [groupName,sections] of mediaGroups(data)){
-    if(!sections.length&&groupName==='其他')continue;
-    boardContent.append(boardNode('h3',groupName+(sections.length?'':' · 未分配'),'mediaGroup'));
-    for(const section of sections){
-
+  for(const {label:groupName,rows} of view){
+    if(!rows.length&&groupName==='其他')continue;
+    boardContent.append(boardNode('h3',groupName+(rows.length?'':' · 暂无素材'),'mediaGroup'));
+    for(const row of rows){
+    const {section,current}=row;
     const {key,label,history}=section;
-    const current=history.find(item=>item.version===section.current);
     const kind=key==='script'?'script':key==='qc'?'qc':key==='edition'?'archive':/音轨/.test(label)?'audio':'picture';
     const tone={script:'scr',audio:'mix',picture:'rec',archive:'neutral',qc:'qc'}[kind];
     const details=document.createElement('details'),summary=document.createElement('summary');
     const badge=boardNode('span','','badge '+tone),title=boardNode('span','','item');
     badge.append(boardIcon(kind));title.append(badge,boardNode('span',label));
     const active=boardNode('span','','latest');
-    if(current){
-      active.append(boardNode('b',(section.pinned?'锁定 ':'')+'v'+current.version),boardNode('span',current.name));
-    }else active.append(boardNode('span','暂无采用版'));
-    if(key==='script'&&pending)active.append(boardNode('span','待采纳 v'+section.submitted,'chip qc'));
+    appendBoardVersion(active,row);
     if(section.stale)active.append(boardNode('span','待复核','chip qc'));
     const roles=boardNode('span','','latest');
     const desks=key==='script'?['SCR','REC']:key==='qc'?['QC']:current?.roles||[];
@@ -2880,21 +2952,18 @@ let summaryTask=null, summarySequence=0;
 function fillBoardSummary(data){
   const box=el('taskBoardSummary');
   box.replaceChildren();
-  if(!data.announcement?.note&&!data.sections?.length){
+  if(!data.working_assets&&!data.announcement?.note&&!data.sections?.length){
     box.append(boardNode('p','暂无公告内容','muted'));return;
   }
   if(data.announcement?.note)box.append(boardNode('p',data.announcement.note));
-  for(const [label,sections] of mediaGroups(data)){
-    const files=[];
-    for(const section of sections){
-      const item=section.history?.find(h=>h.version===section.current);
-      const pending=section.key==='script' && section.submitted!=null && section.submitted!==section.current;
-      if(!item&&!pending)continue;
-      files.push([section.pinned&&'锁定',item&&'v'+item.version,item?.name||section.label,item?.note,pending&&'待采纳 v'+section.submitted].filter(Boolean).join(' · '));
-    }
+  for(const {label,rows} of boardMediaView(data)){
+    const files=rows.filter(row=>row.visible||row.pending);
     if(!files.length&&label==='其他')continue;
     const line=boardNode('p','','fileSummary');
-    line.append(boardNode('span',label),boardNode('span',files[0]||'未分配'));
+    const content=boardNode('span','','summaryVersion');
+    line.append(boardNode('span',label),content);
+    if(files.length)appendBoardVersion(content,files[0],true);
+    else content.textContent='暂无素材';
     if(files.length>1){
       const more=boardNode('button','另有 '+(files.length-1)+' 项');
       more.type='button';more.onclick=()=>{folderMode=false;showBulletin()};
@@ -2939,7 +3008,7 @@ async function showBulletin(snapshot=null,direct=false){
 
     if(data.project!==id)throw Error('项目已切换，请重新打开公告');
     renderBoard(data);
-    const signatureFor=value=>JSON.stringify([value.sections,value.announcement]);
+    const signatureFor=value=>JSON.stringify([value.sections,value.announcement,value.working_assets]);
     const signature=signatureFor(data);
     function showCheck(){
       const done=checkedBoards.get(context)===signature;

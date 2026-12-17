@@ -134,7 +134,7 @@ def test_project_board(tmp_path):
         page.locator('#boardCard .shareBoard').click()
         assert page.locator('#boardCard .shareExtra').input_value()=='请确认本次改动'
         page.locator('#boardClose').click()
-        assert page.locator('#taskBoardSummary .fileSummary span:first-child').all_inner_texts()[:3]==['台本','视频','音频']
+        assert page.locator('#taskBoardSummary .fileSummary>span:first-child').all_inner_texts()[:3]==['台本','视频','音频']
         page.locator('#viewBoard').click()
         page.locator('#boardRows .mediaGroup').first.wait_for()
         assert page.locator('#boardRows .mediaGroup').all_inner_texts()[:3]==['台本','视频','音频']
@@ -560,3 +560,89 @@ def test_project_board(tmp_path):
         assert len(writes)==5 and not page.locator('.editAnnouncement').count()
         assert not errors
         b.close()
+
+
+def test_bulletin_working_and_assigned_versions(tmp_path):
+    play = pytest.importorskip("playwright.sync_api").sync_playwright
+    site = Path(__file__).resolve().parents[1] / 'dialogue_cue' / 'site'
+    trial = site / 'trial21412'
+    task = dict(id='00000000-0000-0000-0000-000000000003', role='owner', name='虚构任务', has_units=False, ready=True)
+    other = dict(task, id=task['id'][:-1]+'4', name='虚构第 2 集')
+    script = dict(key='script', label='台本', current=None, history=[])
+    board = dict(project=task['id'], canEdit=True, sections=[script], working_assets=[
+        dict(kind='script', name='在用台本.docx'), dict(kind='video', name='在用画面.mov', fingerprint='x')])
+    other_board = dict(project=other['id'], sections=[script], working_assets=[])
+    writes = []
+    def route(r):
+        path = urlparse(r.request.url).path
+        name = path.split('/')[-1]
+        if r.request.method != 'GET':
+            writes.append(path)
+        if name == 'projects':
+            return r.fulfill(json=dict(projects=[task, other], name='示例管理员', account='fiction'))
+        if name == 'bulletin':
+            return r.fulfill(json=board if task['id'] in path else other_board)
+        if name == 'processing':
+            return r.fulfill(json=dict(state=None, ready=False))
+        if '/delivery/' in path:
+            return r.fulfill(json=dict(scope=dict(task, director=True, rate='25', origin='00:00:00:00')))
+        if not name:
+            return r.fulfill(path=trial/'scr-workspace.html')
+        for root in (trial, site):
+            if name and (root/name).is_file():
+                return r.fulfill(path=root/name)
+        return r.fulfill(json=dict(items=[], versions=[], rows=[]))
+
+    with play() as p:
+        browser = p.chromium.launch(channel='chrome', headless=True)
+        page = browser.new_page(viewport=dict(width=1240, height=850), color_scheme='dark')
+        page.set_default_timeout(5000)
+        page.route('**/*', route)
+        base = 'http://fixture.test/?task='
+        page.goto(base+task['id'])
+        summary = page.locator('#taskBoardSummary')
+        summary.get_by_text('在用台本.docx').wait_for()
+        assert summary.get_by_text('使用中', exact=True).count() == 2
+        assert summary.get_by_text('暂无素材').count() == 1
+        page.locator('#viewBoard').click()
+        panel = page.locator('#boardRows')
+        panel.get_by_text('在用台本.docx').wait_for()
+        panel.get_by_role('button', name='按类型').click()
+        assert panel.get_by_text('在用台本.docx').is_visible()
+        active = dict(version=2, name='管理员分配.mov', roles=['SCR','QC'], folder='INPUT/画面', fingerprint='y', note='请核对片尾。')
+        board['sections'].append(dict(key='reel:video', label='R1 · 画面', current=2, history=[active]))
+        board['working_assets'].append(dict(kind='script', name='新版台本.docx', assigned=True))
+        page.locator('#boardRefresh').click()
+        panel.get_by_text('新版台本.docx', exact=True).wait_for()
+        for label in ('新版台本.docx', '管理员分配.mov', '当前使用 · 在用台本.docx', '当前使用 · 在用画面.mov'):
+            assert panel.get_by_text(label, exact=True).is_visible(), label
+        assert panel.get_by_text('分配', exact=True).count() == 2
+        panel.get_by_role('button', name='文件夹').click()
+        assert panel.get_by_text('分配', exact=True).count() == 2
+        assert panel.get_by_text('当前使用 · 在用画面.mov', exact=True).is_visible()
+        assert panel.get_by_text('请核对片尾。').is_visible()
+        page.screenshot(path=tmp_path/'expanded.png')
+        page.keyboard.press('Escape')
+        assert summary.get_by_text('分配', exact=True).count() == 2
+        for label in ('新版台本.docx', '管理员分配.mov', '当前使用 · 在用台本.docx', '当前使用 · 在用画面.mov'):
+            assert summary.get_by_text(label, exact=True).is_visible(), label
+        page.screenshot(path=tmp_path/'summary.png')
+        page.set_viewport_size(dict(width=800, height=850))
+        assert summary.get_by_text('新版台本.docx').is_visible()
+        page.screenshot(path=tmp_path/'compact.png')
+        # After adoption the secondary line disappears. With assignment removed,
+        # the current work remains visible.
+        board['working_assets'] = [dict(kind='script', name='新版台本.docx', assigned=True),
+            dict(kind='script', name='新版台本.docx'), dict(kind='video', name='在用画面.mov')]
+        board['sections'][-1]['history'] = [dict(version=3, name='已移除'), active]
+        board['sections'][-1]['current'] = 3
+        page.reload()
+        summary.get_by_text('新版台本.docx').wait_for()
+        assert summary.get_by_text('使用中', exact=True).count() == 1
+        assert summary.get_by_text('当前使用', exact=False).count() == 0
+        assert summary.get_by_text('管理员分配.mov').count() == 0
+        page.goto(base+other['id'])
+        summary.get_by_text('暂无素材').first.wait_for()
+        assert summary.get_by_text('暂无素材').count() == 3
+        assert summary.get_by_text('新版台本.docx').count() == 0
+        assert not writes

@@ -198,3 +198,51 @@ def test_bulletin_note_trial_only(monkeypatch):
     monkeypatch.setattr(service.scr_workspace,'iam',lambda *args:args)
     assert service.save_project_bulletin_note(project,request,payload)==(
         request,'/v1/scr-workspace/projects/'+project+'/bulletin/note','POST',payload)
+
+
+def test_bulletin_uses_task_draft_without_writing(monkeypatch, tmp_path):
+    import json
+    project = '00000000-0000-0000-0000-000000000003'
+    job = 'a' * 32
+    request = Request({'type': 'http', 'headers': []})
+    monkeypatch.setattr(service, 'scr_trial', lambda req: True)
+    monkeypatch.setattr(service.scr_workspace, 'enabled', lambda: True)
+    monkeypatch.setattr(service, 'STATE', tmp_path)
+    draft = dict(id=job, revision=9, kind='document', title='虚构任务',
+                 rows=[dict(corrected_text='人工改词', in_point='01:00:04:00')],
+                 scr_project_source_revision=2, scr_source_filename='旧台本.docx',
+                 scr_reel_sources=[
+                     dict(label='R1', scr_shared_ref='NAS/画面/R1_旧片.mov', media_sha256='a' * 64),
+                     dict(label='R2', scr_shared_ref='NAS/画面/R2_旧片.mov')],
+                 source_path='/shared/private/source.docx')
+    path = tmp_path / job
+    path.write_text(json.dumps(draft, ensure_ascii=False))
+    saved = path.read_bytes()
+    board = dict(project=project, sections=[dict(key='script', history=[])], announcement=dict(note='人工备注'))
+    scope = dict(project=project, job=job, source_file=dict(name='新版台本.docx', revision=4, changed=4))
+    calls = []
+    def iam(req, path):
+        calls.append(path)
+        return board if path.endswith('/bulletin') else scope
+    monkeypatch.setattr(service.scr_workspace, 'iam', iam)
+    result = service.project_bulletin(project, request)
+    assert calls == ['/v1/scr-workspace/projects/' + project + suffix for suffix in ('/bulletin', '')]
+    assert result['working_assets'] == [
+        dict(kind='script', name='旧台本.docx'), dict(kind='script', name='新版台本.docx', assigned=True),
+        dict(kind='video', name='R1_旧片.mov', reel='R1', fingerprint='a' * 12),
+        dict(kind='video', name='R2_旧片.mov', reel='R2')]
+    assert board == {k: v for k, v in result.items() if k != 'working_assets'}
+    assert path.read_bytes() == saved
+    assert '人工改词' not in str(result) and 'NAS/' not in str(result)
+    scope.update(job='b' * 32)
+    assert service.project_bulletin(project, request)['working_assets'] == []
+    scope.update(job=job, has_units=True)
+    assert service.project_bulletin(project, request)['working_assets'] == []
+    scope.update(project='00000000-0000-0000-0000-000000000004')
+    with pytest.raises(HTTPException) as exc:
+        service.project_bulletin(project, request)
+    assert exc.value.status_code == 409
+    assert service.bulletin_working_assets({
+        'scr_media_only': True, 'rows': [dict(corrected_text='转写')],
+        'media': 'picture.wav', 'scr_media_name': '原声.wav'}, {}) == [
+        dict(kind='audio', name='原声.wav')]

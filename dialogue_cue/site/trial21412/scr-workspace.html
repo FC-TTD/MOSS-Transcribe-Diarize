@@ -51,9 +51,15 @@
 #taskBoardSummary{padding:0 10px;overflow-wrap:anywhere;font-size:14px}
 #taskBoardSummary p{margin:8px 0 0}
 #boardRows .mediaGroup{font-size:14px;padding:7px 10px;margin:8px 0 0;background:color-mix(in srgb,currentColor 7%,transparent);border-radius:5px}
+#taskBoardSummary .summaryVersion,#boardRows .workingAssets .latest{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px;min-width:0}
+#boardRows .workingAssets{display:grid;gap:6px;margin:8px 0;padding:8px 10px;border:1px solid var(--rule);border-radius:8px}
+.boardVersionName,.workingVersion{overflow-wrap:anywhere;min-width:0}
+.workingVersion{display:block;flex-basis:100%;font-size:12px;color:var(--muted)}
+#taskBoardSummary .summaryVersion .chip{font-size:12px;white-space:nowrap}
+#taskBoardSummary .summaryVersion .chip.scr{background:var(--panel-strong,#dcebe3);color:var(--text,#25362e);padding:1px 5px;border-radius:4px}
 #taskBoardSummary .fileSummary button{flex:none;font-size:12px}
 #taskBoardSummary .fileSummary{overflow-wrap:anywhere;display:flex;gap:10px;align-items:baseline}
-#taskBoardSummary .fileSummary span:first-child{flex:none;color:var(--muted)}
+#taskBoardSummary .fileSummary>span:first-child{flex:none;color:var(--muted)}
 .localAction:has(a[hidden]){display:none}
 .localAction{display:flex;gap:4px;align-items:center}
 .localAction button{padding:3px 6px;font-size:18px;border:none}
@@ -196,6 +202,7 @@
 #projectBoard .flow .head span:nth-child(4){text-align:right}
 #projectBoard .flow summary{padding:10px 9px}
 #projectBoard .flow .latest{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;align-items:baseline}
+#projectBoard .flow .latest.boardVersion{display:flex;flex-wrap:wrap;gap:3px 6px}
 #projectBoard button.snapshot{background:transparent;color:var(--green);gap:5px}
 #projectBoard button.snapshot svg{width:18px;height:18px;stroke-width:1.5;color:var(--folder-OUTPUT)}
 @media(prefers-color-scheme:dark){#projectBoard button.snapshot svg{color:#75cfd4}}

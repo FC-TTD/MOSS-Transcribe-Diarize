@@ -2764,11 +2764,60 @@ def scr_timecode_view(draft):
             'analysis': draft.get('scr_analysis')}
 
 
+def bulletin_working_assets(draft, scope):
+    """Read display names from the working draft, without exporting its content."""
+    def name(value):
+        return value.strip().replace('\\', '/').rsplit('/', 1)[-1] if isinstance(value, str) else ''
+
+    source = scope.get('source_file') or {}
+    source_revision = draft.get('scr_project_source_revision')
+    filename = (draft.get('scr_document_asset') or {}).get('name') or draft.get('scr_source_filename')
+    changed = source.get('changed')
+    if not filename and type(source_revision) is int and type(changed) is int:
+        if changed <= source_revision <= source.get('revision', -1):
+            filename = source.get('name')
+    if not filename and not draft.get('scr_media_only') and draft.get('rows'):
+        filename = draft.get('title')
+    assets = []
+    if name(filename):
+        assets.append(dict(kind='script', name=name(filename)))
+    # A later version of the central source takes precedence in the bulletin
+    # without rebasing an earlier working draft.
+    if (type(source_revision) is int and type(changed) is int
+            and changed > source_revision and name(source.get('name'))):
+        assets.append(dict(kind='script', name=name(source['name']), assigned=True))
+    for part in draft.get('scr_reel_sources') or [draft]:
+        filename = name(part.get('scr_media_name') or part.get('scr_shared_ref') or part.get('media'))
+        suffix = Path(filename).suffix.lower()
+        kind = 'video' if suffix in shared_media.VIDEO else 'audio' if suffix in shared_media.AUDIO else None
+        if kind:
+            asset = dict(kind=kind, name=filename)
+            if part.get('label') and part is not draft:
+                asset['reel'] = part['label']
+            digest = part.get('media_sha256')
+            if isinstance(digest, str) and digest:
+                asset['fingerprint'] = digest[:12]
+            assets.append(asset)
+    return assets
+
+
 @app.get('/api/scr/projects/{project}/bulletin')
 def project_bulletin(project: str, request: Request):
     if not scr_trial(request):
         raise HTTPException(404)
-    return scr_workspace.iam(request, scr_import_scope(project)+'/bulletin')
+    path = scr_import_scope(project)
+    board = scr_workspace.iam(request, path+'/bulletin')
+    scope = scr_workspace.iam(request, path)
+    if board.get('project') != project or scope.get('project') != project:
+        raise HTTPException(409, '公告与当前任务不一致，请刷新')
+    job = scope.get('job')
+    try:
+        draft = record(job) if isinstance(job, str) and not scope.get('has_units') else {}
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        draft = {}
+    return {**board, 'working_assets': bulletin_working_assets(draft, scope)}
 
 
 @app.post('/api/scr/projects/{project}/bulletin/note')
