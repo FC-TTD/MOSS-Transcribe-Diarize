@@ -447,6 +447,82 @@ def test_import_browser(tmp_path):
              dialogue.getBoundingClientRect().top > innerHeight*.6;
         }''')
         popup.screenshot(path=tmp_path/'overlay-popout.png')
+        # The same long cue must reflow in either window without touching the script clock.
+        page.evaluate("""()=>{
+          const i=timed.find(i=>intervals[i][0]<=now()&&intervals[i][1]>now());
+          if(i==null)throw Error('missing active cue');
+          window.testCaption={i,row:{...d.rows[i]},clock:media.currentTime,segments:d.segments};
+          d.rows[i].status='ready';d.rows[i].screen_hint=false;
+          d.rows[i].corrected_text='天色暗了下来。（00:36）小象走向母象。（00:37）母象轻轻转身。(00:38) 一只小鸟飞过河面。（00：39）远处传来低沉的鸣声，象群渐渐消失在树林深处。';
+          d.segments=[{start:4,end:13,text:'Only a few families live here.',zh:'只有几户人家住在这里。'}];
+          tick();syncSeparatePicture();
+        }""")
+        def check_overlay(window,detached=False):
+            check=window.evaluate("""pop=>{
+              const el=id=>document.getElementById(id);
+              const top=el(pop?'speech':'speechOverlay'),bottom=el(pop?'dialogue':'subtitle');
+              const box=pop?el('captionStack'):document.querySelector('.videoCaptions');
+              const bounds=(pop?document.querySelector('main'):el('stage')).getBoundingClientRect();
+              const row=node=>[node.clientWidth,node.scrollWidth,node.clientHeight,node.scrollHeight];
+              const lines=top.textContent.split('\\n');
+              const result={speech:lines,text:bottom.textContent,stage:[bounds.width,bounds.height],sizes:[row(box),row(top),row(bottom)]};
+              if(getComputedStyle(top).color!=='rgb(255, 230, 174)')throw Error('Speech color');
+              if(lines.length!==2||!lines[0].match(/[a-z]/i)||!lines[1].match(/[一-龥]/)||top.innerText.includes(' · '))throw Error(JSON.stringify(result));
+              if(top.getBoundingClientRect().height<parseFloat(getComputedStyle(top).lineHeight)*2-1||
+                 top.getBoundingClientRect().bottom>=bottom.getBoundingClientRect().top||
+                 result.sizes.some(([w,sw,h,sh])=>!h||sh>h+1||sw>w+1))throw Error(JSON.stringify(result));
+              return result;
+            }""",detached)
+            assert check['text'].strip() and '天色' in check['text']
+            assert page.evaluate('media.paused && media.currentTime===testCaption.clock')
+        page.set_viewport_size(dict(width=1720,height=1030))
+        larger.click()
+        page.wait_for_function("document.getElementById('subtitle').textContent.includes('\\n（00:36）')")
+        check_overlay(page)
+        page.locator('.screen').screenshot(path=tmp_path/'clock-lines-110.png')
+        page.evaluate('''()=>{
+          const text='The river runs along the valley and flows to the sea.';
+          const zh='河流穿过这片广阔的山谷，在山脚下汇入蔚蓝的大海。';
+          const node=$('speechOverlay'),size=getComputedStyle(node).fontSize;
+          activeSpeech=[{start:4,end:13,text,zh}];renderSpeech();
+          if(node.textContent!==text+'\\n'+zh||getComputedStyle(node).fontSize!==size||
+            node.clientHeight>parseFloat(getComputedStyle(node).lineHeight)*2+4)throw Error('Unnecessary speech wrapping');
+          syncMedia(now());
+        }''')
+        for _ in range(9):larger.click()
+        page.set_viewport_size(dict(width=965,height=720))
+        page.wait_for_timeout(100)
+        check_overlay(page)
+        page.locator('.screen').screenshot(path=tmp_path/'clock-lines-200.png')
+        page.evaluate("""()=>{
+          const full=words(testCaption.i);
+          const pages=new Set();
+          for(let t=120;t<400;t++)pages.add(captionPage(full,t,120,400,null,'解说'));
+          if([...pages].join('').replaceAll('\\n','')!==full)throw Error('Text lost '+JSON.stringify([...pages]));
+          for(const value of ['（00:36）','(00:38)','（00：39）']){
+            if(![...pages].some(p=>p.startsWith(value)||p.includes('\\n'+value)))throw Error(value);
+          }
+          if(captionPage('我们（轻声）出发。',120,120,400).includes('\\n'))throw Error('Stage direction');
+          syncMedia(125);
+        }""")
+        popup.set_viewport_size(dict(width=510,height=315))
+        popup.wait_for_timeout(120)
+        check_overlay(popup,True)
+        popup.screenshot(path=tmp_path/'clock-lines-popout.png')
+        page.locator('#actorFull').click()
+        page.wait_for_function("document.fullscreenElement||actorScreen.classList.contains('actorExpanded')")
+        page.wait_for_timeout(150)
+        check_overlay(page)
+        page.screenshot(path=tmp_path/'clock-lines-full.png')
+        page.locator('#actorFull').click()
+        page.wait_for_function("!document.fullscreenElement&&!actorScreen.classList.contains('actorExpanded')")
+        for _ in range(12):smaller.click()
+        check_overlay(page)
+        for _ in range(2):larger.click()
+        page.evaluate("""()=>{
+          const saved=testCaption;
+          d.rows[saved.i]=saved.row;d.segments=saved.segments;tick();
+        }""")
         popup.close()
 
         page.evaluate("""()=>{
