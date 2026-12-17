@@ -628,6 +628,8 @@ function activate(n,action){
 let estimate=null;
 // Resolve every suggested original cue against its neighbours in manuscript order.
 function sourcePlacement(i,excerpt){
+ const suggested=embedded&&i!=null&&parent.candidateSlotForSource?.(i);
+ if(suggested)return {at:suggested[0],end:suggested[1]};
  const rate=base().rate,limit=Math.max(1,Math.ceil(job.duration*rate)),origin=frames(job.origin);
  const current=embedded?parent.now():Math.floor(player.currentTime*rate);
  const first=job.rows[i]??excerpt?.ranges?.[0]??excerpt;
@@ -691,7 +693,7 @@ function openSourceCue(i,locate=false){
  if(saving||savingFields)return;
  const placement=sourcePlacement(i);
  if(!parent.canLocateCandidate?.())return;
- if(candidate.reference_interval===null){parent.exitCandidate?.();showRow(i,true);return}
+ if(candidate.reference_interval===null&&!parent.candidateSlotForSource?.(i)){parent.exitCandidate?.();showRow(i,true);return}
  auditionEnd=null;showRow(i,true);
  parent.locateCandidate(i,placement.at,placement.end-placement.at);
 }

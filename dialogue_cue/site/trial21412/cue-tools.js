@@ -778,7 +778,8 @@ customElements.define('cue-range',class extends HTMLElement{
     this.dispatchEvent(new Event('rangepicks'));return;
    }
    if(this.config.reviewWorkspace&&this.config.readOnly){e.preventDefault();this.config.select(row);return}
-   const sentenceAt=Number(e.target.closest('.rangeSentence')?.dataset.at);
+   const sentence=e.target.closest('.rangeSentence');
+   const sentenceAt=Number(sentence?.dataset.at),sentenceEnd=Number(sentence?.dataset.end);
    const hintGesture=target.matches('.linkedHint')||target.closest('.hintLane')&&target.dataset.part==='both';
    if(!this.activate(target))return;
    this.selectedHintId=hintGesture?this.items.find(item=>item.row===row)?.cueId:null;this.paint();
@@ -840,6 +841,7 @@ customElements.define('cue-range',class extends HTMLElement{
     }else{
      if(original[0]!=null)config.locate?.(sentenceAt>=original[0]&&sentenceAt<original[1]?sentenceAt:original[0]);
      if(part==='both'){config.edit?.(config.row);config.highlightSource?.(config.row)}
+     if(sentence&&sentenceAt<sentenceEnd&&this.ioRow===row)this.writeTimes([sentenceAt,sentenceEnd]);
     }
     if(dragged||!hintGesture)this.lastHintClick=null;
    };
@@ -1103,16 +1105,17 @@ customElements.define('cue-range',class extends HTMLElement{
  renderSentences(label,item){
   const parts=item.sentences;
   label.classList.toggle('sentenceStrip',Boolean(parts?.length));
+  label.parentElement.classList.toggle('speechAligned',Boolean(parts?.[0]?.speech));
   if(!parts?.length)return;
   const nodes=Array.from(label.childNodes);
   const strip=document.createDocumentFragment();
   let offset=0,idx=0;
   for(const part of parts){
    const span=document.createElement('span');
-   span.className='rangeSentence';span.dataset.at=part.at;
+   span.className='rangeSentence';span.dataset.at=part.at;span.dataset.end=part.end;
    span.style.left=(100*(part.at-item.a)/(item.b-item.a))+'%';
    span.style.width=(100*(part.end-part.at)/(item.b-item.a))+'%';
-   span.title=part.text;
+   span.title=this.config.stamp(part.at)+' – '+this.config.stamp(part.end)+' · '+part.text;
    const end=part.offset+part.text.length;
    while(idx<nodes.length&&offset<end){
     const node=nodes[idx],next=offset+node.textContent.length;
@@ -1497,6 +1500,9 @@ customElements.define('cue-range',class extends HTMLElement{
  .rangeSentence:first-child{padding-left:10px;box-shadow:none}
  .rangeBand.onAir .rangeSentence:not(.currentSentence){background:#ffffff24}
  .rangeBand.onAir .currentSentence{font-weight:700;text-decoration:underline;text-underline-offset:3px}
+ .rangeLane[data-review-state=approved] .rangeBand.speechAligned{background:transparent;box-shadow:none;pointer-events:none}
+ .rangeBand.speechAligned .rangeSentence{pointer-events:auto;background:var(--cue-fill);color:#233e32;border-radius:3px;box-shadow:inset 0 0 0 1px var(--cue-edge)}
+ .rangeBand.speechAligned .rangeSentence.currentSentence{background:#37765a;color:white}
  .rangeBand.hasWorkNote{padding-inline-end:14px}
  .rangeLanes[data-drag-part],.rangeLanes[data-drag-part] *{cursor:ew-resize!important}
  .rangeLanes[data-drag-part=both],.rangeLanes[data-drag-part=both] *{cursor:grabbing!important}

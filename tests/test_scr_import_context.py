@@ -562,6 +562,91 @@ def test_import_browser(tmp_path):
         for _ in range(12):smaller.click()
         check_overlay(page)
         for _ in range(2):larger.click()
+        # A legacy row has one continuous saved interval, but its speech has gaps.
+        page.evaluate("""()=>{
+          const i=testCaption.i;
+          window.speechCase={row:{...d.rows[i]},segments:d.segments,interval:intervals[i].slice()};
+          Object.assign(d.rows[i],{ids:[0,1,2],corrected_text:'第一句。（00:36）第二句。(00:38) 第三句。'});
+          d.segments=[{text:'First',start:5.12,end:5.72},{text:'Second',start:6.23,end:7.07},{text:'Third',start:8.25,end:10.4}];
+          setRangeEditor(i);gotoFrame(152);
+        }""")
+        page.wait_for_function("!media.seeking && $('subtitle').textContent.includes('第二句')")
+        def verify_edges():
+            page.evaluate("""()=>{
+              const strip=document.querySelector('#docRange .speechAligned');
+              const bars=strip.querySelectorAll('.rangeSentence');
+              if(bars.length!==3||getComputedStyle(strip).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('Missing silence');
+              bars.forEach((e,n)=>{
+                const speech=document.querySelector('#docRange [data-segment="'+n+'"]');
+                const a=e.getBoundingClientRect(),b=speech.getBoundingClientRect();
+                if(Math.abs(a.left-b.left)>1||Math.abs(a.right-b.right)>1)throw Error('Edges '+JSON.stringify([n,a.left,b.left,a.right,b.right]));
+              });
+            }""")
+        verify_edges()
+        page.screenshot(path=tmp_path/'speech-edges.png')
+        original.locator('.inlineSentence').last.click()
+        page.wait_for_function("!media.seeking && now()===197 && $('subtitle').textContent.includes('第三句')")
+        page.evaluate("gotoFrame(175)")
+        page.wait_for_function("!media.seeking && !$('subtitle').textContent")
+        assert page.locator('.rangeSentence.currentSentence').count()==0
+        page.screenshot(path=tmp_path/'speech-pause.png')
+        page.evaluate("""()=>{
+          const i=testCaption.i,r=d.rows[i],speech=d.segments;
+          if(JSON.stringify(intervals[i])!==JSON.stringify(speechCase.interval))throw Error('Changed saved interval');
+          r.ids=[0,1];
+          if(alignedSentences(i).some(p=>p.speech))throw Error('Incomplete link');
+          r.ids=[];
+          if(!alignedSentences(i).every(p=>p.speech))throw Error('Unique speech');
+          d.segments=[...speech,{text:'ambiguous',start:6.2,end:7}];
+          if(alignedSentences(i).some(p=>p.speech))throw Error('Ambiguous speech');
+          d.rows[i]=speechCase.row;d.segments=speechCase.segments;
+          setRangeEditor(i);gotoFrame(120);
+        }""")
+        page.wait_for_function("!media.seeking")
+        # An unplaced yellow source excerpt previews the same gap from any playhead.
+        page.evaluate("""()=>{
+          const i=d.rows.findIndex(r=>r.source===2),prev=d.rows.findIndex(r=>r.source===1);
+          window.yellow={i,prev,rows:d.rows.slice(),times:intervals.slice(),revision:d.revision};
+          d.rows[prev]={...d.rows[prev],status:'ready',reason:'',ids:[]};
+          d.rows[i]={...d.rows[i],status:'review',human_confirmed:false,timing_edit:null,reason:'待确认',reference_interval:null,ids:[]};
+          intervals[prev]=[0,48];intervals[i]=null;
+          candidatePreview=null;showState();setRangeEditor(testCaption.i);gotoFrame(80);
+          yellow.pair=trackInterval(i);
+          const [a,b]=yellow.pair;
+          if(a<48||b>120||b<=a||Math.abs(a+b-168)>1)throw Error('Candidate gap '+[a,b]);
+        }""")
+        page.evaluate('''()=>{
+          const lane=document.querySelector('#docRange .rangeLane[data-row="'+yellow.i+'"]');
+          if(lane?.dataset.reviewState!=='candidate'||parseFloat(lane.style.top)<30)throw Error('Missing before click');
+        }''')
+        yellow_link=sheet.locator('[data-sheet-row="3"] [data-cue]').first
+        yellow_link.evaluate('el=>{window.testRef=job.rows[2].reference_interval;job.rows[2].reference_interval=null}')
+        for start in [10,155]:
+            page.evaluate("start=>{exitCandidate();gotoFrame(start)}",start)
+            page.wait_for_function("!media.seeking")
+            yellow_link.click()
+            page.wait_for_function("candidatePreview?.index===yellow.i && now()===yellow.pair[0]&&!media.seeking")
+            page.evaluate("""()=>{
+              const lane=document.querySelector('#docRange .rangeLane[data-row="'+yellow.i+'"]');
+              if(lane?.dataset.reviewState!=='candidate'||parseFloat(lane.style.top)<30)throw Error('No auxiliary candidate');
+              if(intervals[yellow.i]||d.revision!==yellow.revision||!CueTools.pendingCandidate(d.rows[yellow.i]))throw Error('Preview saved');
+            }""")
+        yellow_link.evaluate('el=>{job.rows[2].reference_interval=testRef}')
+        page.locator('#docRange').scroll_into_view_if_needed()
+        page.locator('#docRange').screenshot(path=tmp_path/'yellow-track.png')
+        page.screenshot(path=tmp_path/'yellow.png')
+        page.evaluate("""()=>{
+          exitCandidate();
+          d.rows[yellow.prev]={...d.rows[yellow.i],source:1,line:yellow.rows[yellow.prev].line};
+          intervals[yellow.prev]=null;
+          const first=d.rows.findIndex(r=>r.source===0);
+          d.rows[first]={...d.rows[first],status:'ready',human_confirmed:true};
+          intervals[first]=[0,10];showState();
+          const [a,b]=trackInterval(yellow.prev),[c,e]=trackInterval(yellow.i);
+          if(!(10<=a&&a<b&&b<=c&&c<e&&e<=120))throw Error('Candidate order');
+          d.rows=yellow.rows;intervals=yellow.times;showState();setRangeEditor(testCaption.i);gotoFrame(120);
+        }""")
+        page.wait_for_function("!media.seeking")
         page.evaluate("""()=>{
           const saved=testCaption;
           d.rows[saved.i]=saved.row;d.segments=saved.segments;tick();
@@ -1129,3 +1214,22 @@ def test_scr_picture_probe_uses_authorized_source(tmp_path,monkeypatch):
     path.unlink()
     with pytest.raises(HTTPException) as unavailable:service.scr_picture_info(JOB,request)
     assert unavailable.value.status_code==404
+
+
+def test_web_split_speech_edges():
+    row={'in':'01:00:05:00','out':'01:00:12:00','ids':[0,1],'status':'ready'}
+    data=dict(origin='01:00:00:00',rate='24000/1001',rows=[row],segments=[
+        dict(text='First',start=5.12,end=6.31),dict(text='Second',start=8.22,end=11.09)])
+    token=service.scr_features.trial.set(True)
+    try:
+        assert service.split_speech_edges(data,row)==[[122,152],[197,266]]
+        row['timing_edit']=7
+        assert service.split_speech_edges(data,row)==[[120,152],[197,288]]
+        data['rows'].append(dict(row,ids=[1]))
+        assert service.split_speech_edges(data,row) is None
+        data['rows'].pop()
+        data['segments'][1]['start']=6.21
+        assert service.split_speech_edges(data,row) is None
+        assert row['out']=='01:00:12:00'
+    finally:
+        service.scr_features.trial.reset(token)

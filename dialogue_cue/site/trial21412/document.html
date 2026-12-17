@@ -771,7 +771,9 @@ function parallelPreview(active){
  for(const j of active.slice(1)){
   const line=document.createElement('div'),role=document.createElement('span');role.className='parallelRole actorRoleLabel';role.textContent=d.rows[j].role;CueTools.colorBadge(role,d.rows[j].role,d);
   if(d.rows[j].screen_hint)continue;
-  const text=document.createElement('span');text.className='actorParallelText';text.textContent=words(j);
+  const text=document.createElement('span');text.className='actorParallelText';
+  const t=now();
+  text.textContent=alignedSentences(j).find(p=>p.at<=t&&t<p.end)?.text??words(j);
   line.append(role,text);
   extra.append(line);
  }
@@ -785,7 +787,12 @@ function tick(){
  const reviewTimeline=usesReviewTimeline();
  $('exitCandidate').hidden=!candidatePreview;
  const active=punch?(punch.open!==null?[punch.row]:[]):timed.filter(j=>{
-  const pair=range.config?.row===j?range.pair:intervals[j];return pair[0]<=t&&t<pair[1];
+  const pair=range.config?.row===j?range.pair:intervals[j];
+  if(!reviewTimeline&&sentenceLayouts.has(d.rows[j])){
+   const {parts}=sentenceLayouts.get(d.rows[j]);
+   if(parts[0]?.speech&&!range.pointerEditing)return parts.some(p=>p.at<=t&&t<p.end);
+  }
+  return pair[0]<=t&&t<pair[1];
  });
  if(!punch&&opened!==null&&t>=opened)active.push(nextIndex);
  const i=active[0]??-1;
@@ -831,7 +838,7 @@ function tick(){
  const speaker=captions[0]??-1;
  $('hint').textContent=opened!==null?'请完成当前出点':'';
  $('sectionTag').textContent=i>=0?(d.rows[i].section||''):'';
- const signature=[picture,captions.join(','),active.join(',')].join('/');
+ const signature=[picture,captions.join(','),active.join(','),captions.slice(1).map(j=>alignedSentences(j).find(p=>p.at<=t&&t<p.end)?.at)].join('/');
  if(signature!==captionSignature||lastActive===-2){
   captionSignature=signature;actorPreview(speaker,captions,active);parallelPreview(captions);
  }
@@ -848,6 +855,8 @@ function tick(){
 }
 function showState(){
  timed=intervals.flatMap((p,i)=>p?[i]:[]);
+ if(hasMedia())for(const i of timed)alignedSentences(i);
+ arrangeCandidates();
  nextIndex=intervals.findIndex(x=>x===null);if(nextIndex<0)nextIndex=intervals.length;
  const mediaProject=hasMedia();
  document.querySelector('[data-mode=auto]').hidden=mediaProject;
@@ -1158,7 +1167,14 @@ async function drainTimeline(){
  }
  return !error;
 }
-function approveTrackCandidate(i,button){return queueTimeline(i,button)}
+function approveTrackCandidate(i,button){
+ if(candidateSlots.has(i)&&candidatePreview?.index!==i){
+  if(locked()||!window.canLocateCandidate()||$('docRange').dirty)return;
+  const [a,b]=candidateSlots.get(i);
+  window.locateCandidate(d.rows[i].source,a,b-a);
+ }
+ return queueTimeline(i,button);
+}
 function episodeRoleCounts(current=''){
  const counts=new Map(Object.keys(d.role_library||{}).map(name=>[name,0]));
  if(current&&!counts.has(current))counts.set(current,0);
@@ -1230,17 +1246,69 @@ function mediaTracks(){
   else seekWorkspace(Math.floor(d.segments[k].start*rate+1e-8));
  }};
 }
+// Candidate slots are a view, never input to automatic playback, editing
+// history or storage. Allocate a run once in script order, not at the playhead.
+let candidateSlots=new Map();
+function arrangeCandidates(){
+ candidateSlots=new Map();
+ if(!hasMedia()||!d.rows.length||!Number.isFinite(d.duration)||d.duration<=0)return;
+ const last=Math.ceil(d.duration*rate);
+ let left=null,run=[];
+ function flush(right){
+  if(!run.length||left==null&&right==null){run=[];return}
+  const durations=run.map(i=>CueTools.candidateLength(words(i),rate));
+  const total=durations.reduce((a,b)=>a+b,0);
+  let from=left??Math.max(0,right-total),to=right??Math.min(last,left+total);
+  if(to-from<run.length){
+   // Neighbours touch or overlap. Keep a visible auxiliary suggestion only.
+   const middle=Math.round((from+to)/2);
+   from=Math.max(0,middle-Math.floor(total/2));to=Math.min(last,from+total);
+   from=Math.max(0,to-total);
+  }
+  const unit=(to-from)/run.length;
+  run.forEach((i,n)=>{
+   // At an open end keep an existing source anchor if there is one.
+   if((left==null||right==null)&&(d.rows[i].reference_interval||intervals[i]))return;
+   const lo=Math.round(from+n*unit),hi=Math.round(from+(n+1)*unit);
+   const length=Math.min(hi-lo,durations[n]);
+   if(length<1)return;
+   const at=lo+Math.floor((hi-lo-length)/2);
+   candidateSlots.set(i,[at,at+length]);
+  });
+  run=[];
+ }
+ const order=d.rows.map((_,i)=>i).filter(i=>Number.isInteger(d.rows[i].source)&&!d.rows[i].screen_hint)
+  .sort((i,j)=>d.rows[i].line-d.rows[j].line||d.rows[i].a-d.rows[j].a||i-j);
+ for(const i of order){
+  const row=d.rows[i];
+  if(CueTools.pendingCandidate(row)&&!row.timing_edit&&!(row.reason==='台词待定位确认'&&intervals[i])){
+   const start=row.source_values?.in&&window.scriptFrame(row.source_values.in);
+   if(Number.isFinite(start)&&(start<0||start>=last))continue;
+   run.push(i);continue;
+  }
+  if(row.status!=='ready'&&!row.human_confirmed&&row.reason!=='人工确认')continue;
+  const pair=projectedPair(i);
+  if(!pair)continue;
+  flush(pair[0]);left=pair[1];
+ }
+ flush(null);
+}
+window.candidateSlotForSource=source=>{
+ const i=d.rows.findIndex(r=>r.source===source);
+ return candidateSlots.get(i)??(candidatePreview?.index===i?candidatePreview.pair:undefined);
+};
 function trackInterval(j){
  if(candidatePreview?.index===j)return candidatePreview.pair;
+ if(candidateSlots.has(j))return candidateSlots.get(j);
  const row=d.rows[j];
  if(hasMedia()&&CueTools.pendingCandidate(row)&&!row.timing_edit&&row.reason!=='台词待定位确认'&&row.reference_interval)return row.reference_interval;
- return intervals[j];
+ return projectedPair(j);
 }
 function trackItem(j){
  const pair=trackInterval(j),row=d.rows[j];
  const pendingMatch=CueTools.pendingCandidate(row),timing=row.foreign_align;
  return {row:j,a:pair?.[0]??null,b:pair?.[1]??null,...trackLabel(j),pendingMatch,added:row.added,
-  sentences:pair&&!pendingMatch&&!row.screen_hint?sentenceParts(words(j),...pair):[],
+  sentences:pair&&!pendingMatch&&!row.screen_hint?alignedSentences(j):[],
   alignToOriginal:reviewOpen&&d.scr_role!=='reader'&&pair&&!pendingMatch&&timing&&(row.in!==timing.in||row.out!==timing.out)};
 }
 function alignOriginalTiming(item,button){
@@ -2051,11 +2119,78 @@ function sentenceParts(text,a,b){
  if(cuts.length===1)return [];
  return cuts.map((cut,i)=>({...cut,end:cuts[i+1]?.at??b,text:text.slice(cut.offset,cuts[i+1]?.offset)}));
 }
+// Only project unambiguous speech onto the confirmed track. Saved cue data
+// remains the edit/undo source, including manually positioned outer edges.
+const sentenceLayouts=new WeakMap();
+let speechOwners;
+function alignedSentences(index){
+ const row=d.rows[index],pair=intervals[index];
+ if(!row||!pair||row.screen_hint||CueTools.pendingCandidate(row))return [];
+ const text=words(index);
+ if(!row.inline_time&&!/[（(]/.test(text))return [];
+ const segments=d.segments;
+ const key=JSON.stringify([text,...pair,row.ids,rate,origin,drop,d.scr_sheet_zero,d.scr_relative_source,
+   d.scr_fixed_script,row.inline_time,row.timing_edit,row.human_confirmed,row.foreign_review_kept_time,d.revision]);
+ const previous=sentenceLayouts.get(row);
+ if(previous?.key===key&&previous.segments===segments)return previous.parts;
+ let parts=sentenceParts(text,...pair);
+ if(!parts.length&&row.inline_time)parts=[{offset:0,at:pair[0],end:pair[1],clock:'',text}];
+ if(parts.length&&segments?.length)parts=fitSentenceSpeech(row,parts,segments);
+ sentenceLayouts.set(row,{key,segments,parts});
+ return parts;
+}
+function fitSentenceSpeech(row,parts,segments){
+ if(speechOwners?.rows!==d.rows||speechOwners.revision!==d.revision||speechOwners.segments!==segments){
+  const owners=new Map();
+  for(const other of d.rows){
+   if(other.screen_hint)continue;
+   for(const id of other.ids||[])owners.set(id,owners.has(id)?null:other);
+  }
+  speechOwners={rows:d.rows,revision:d.revision,segments,owners};
+ }
+ const {owners}=speechOwners;
+ const ids=row.ids||[];
+ const linked=ids.length>0;
+ const a=parts[0].at,b=parts.at(-1).end;
+ // Same inclusive start and exclusive end rounding as the transcription lane.
+ const candidates=[];
+ const source=linked?ids:segments.keys();
+ for(const id of source){
+  const seg=segments[id];
+  if(!seg?.text?.trim()||!Number.isFinite(seg.start)||!Number.isFinite(seg.end)||seg.start<0||seg.start>=seg.end){
+   if(linked)return parts;
+   continue;
+  }
+  const at=Math.floor(seg.start*rate+1e-8),end=Math.ceil(seg.end*rate-1e-8);
+  if(!linked&&(end<=a||at>=b))continue;
+  if(owners.has(id)&&owners.get(id)!==row||seg.reel&&row.source_reel&&seg.reel!==row.source_reel)return parts;
+  if(end<=a||at>=b||end>Math.ceil(d.duration*rate))return parts;
+  candidates.push({at,end});
+ }
+ // Do not zip a missing or extra speech segment onto its neighbour. For
+ // legacy rows without links require a unique nearby start for every clock.
+ if(candidates.length!==parts.length)return parts;
+ const adjusted=[];
+ for(const [n,part] of parts.entries()){
+  const {at,end}=candidates[n];
+  if(at>=part.end||end<=part.at||n&&at<candidates[n-1].end)return parts;
+  if(!linked&&(at<a||end>b||Math.abs(at-part.at)>rate))return parts;
+  adjusted.push({...part,at,end,speech:true});
+ }
+ if(row.timing_edit||row.human_confirmed||row.foreign_review_kept_time){
+  adjusted[0].at=a;adjusted.at(-1).end=b;
+ }
+ return adjusted;
+}
+function projectedPair(j){
+ const pair=intervals[j],parts=alignedSentences(j);
+ return parts[0]?.speech?[parts[0].at,parts.at(-1).end]:pair;
+}
 window.seekInlineSentence=(source,clock,embedded)=>{
  if(locked()||punch||opened!==null||locationDraft||newCue||editing!==null||candidatePreview)return;
  const i=embedded?d.rows.findIndex(r=>r.source===source):source;
  if(!intervals[i]||CueTools.pendingCandidate(d.rows[i]))return;
- const part=sentenceParts(words(i),...intervals[i]).find(c=>c.clock===clock);
+ const part=alignedSentences(i).find(c=>c.clock===clock);
  if(part)gotoFrame(part.at);
 };
 const captionToken=new RegExp(inlineClock.source+"|[A-Za-z0-9’'-]+[ \\t]*|.","gsu");
@@ -2154,7 +2289,9 @@ function scriptCaption(text,t,a,b,role,index){
  if(text&&/[（(]/.test(text)&&b>a){
   const key=JSON.stringify([text,a,b,origin,nom,drop,d.scr_sheet_zero,d.scr_relative_source,d.scr_fixed_script]);
   if(sentenceCache?.key!==key)sentenceCache={key,parts:sentenceParts(text,a,b)};
-  const part=sentenceCache.parts.find(c=>c.at<=t&&t<c.end);
+  const parts=index==null?sentenceCache.parts:alignedSentences(index);
+  const part=parts.find(c=>c.at<=t&&t<c.end);
+  if(!part&&parts[0]?.speech)text='';
   if(part){text=part.text;a=part.at;b=part.end;clock=part.clock}
  }
  if(clock||litSentence)showSentenceInTable(index,clock);
@@ -2264,13 +2401,16 @@ window.locateCandidate=(source,frame,length)=>{
  if($('message').textContent.startsWith('这句早于视频首帧'))$('message').textContent='';
  const i=d.rows.findIndex(r=>r.source===source);
  if(i<0||!CueTools.pendingCandidate(d.rows[i]))return;
+ const slot=candidateSlots.get(i);
+ if(slot){frame=slot[0];length=slot[1]-slot[0]}
  const saved=intervals[i],duration=length??(saved?saved[1]-saved[0]:CueTools.candidateLength(words(i),rate));
  const pair=candidatePair(frame,duration);
  previewEnd=null;
  candidatePreview={index:i,pair,duration};
  position(pair[0]);
  if($('docRange').config?.row===i)setRangeEditor(i);
- setSelected(i);tick();
+ setSelected(i);
+ $('docRange').setTime(pair[0],pair[0],true);tick();
 };
 function commitCandidate(pair){
  const i=candidatePreview.index,range=$('docRange');

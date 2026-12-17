@@ -4526,6 +4526,10 @@ def save_document(key:str,body:dict,request:Request=None):
                     if media and action=='split':
                         right=d['rows'][body['row']+1]
                         if right.get('added'):right['added_id']=uuid.uuid4().hex
+                        aligned=split_speech_edges(initial,initial['rows'][idx])
+                        if aligned:
+                            d['intervals'][idx:idx+2]=aligned
+                            dt.assign(d,d['intervals'])
             elif action=='range':
                 idx=body['row']
                 if type(idx)!=int or not 0<=idx<len(d['rows']) or d.get('open_frame') is not None:
@@ -4880,6 +4884,38 @@ def dialogue_text(d,r):
     return ''.join(pieces)
 
 
+def split_speech_edges(d,original):
+    # Only a deliberate Web split with two exclusively linked, ordered speech
+    # segments can replace the text-length estimate. Never re-time old records.
+    ids=original.get('ids') or []
+    if (not scr_features.trial.get() or len(ids)!=2 or original.get('status')!='ready'
+            or not original.get('in') or not original.get('out') or original.get('added')
+            or original.get('screen_hint') or original.get('foreign_review_kept_time')):
+        return None
+    speech=d.get('segments',[])
+    if not all(type(k) is int and 0<=k<len(speech) for k in ids) or ids[0]>=ids[1]:
+        return None
+    if any(row is not original and row.get('status') in ('ready','review')
+           and any(k in ids for k in row.get('ids') or []) for row in d['rows']):
+        return None
+    rate,drop,origin=dt.base(d)
+    start,end=(frame(original[k],rate,drop)-origin for k in ('in','out'))
+    pairs=[]
+    for k in ids:
+        seg=speech[k]
+        if not (seg.get('text') or '').strip() or (seg.get('reel') and original.get('source_reel')
+                and seg['reel']!=original['source_reel']):return None
+        if not all(isinstance(seg.get(f),(int,float)) and math.isfinite(seg[f]) for f in ('start','end')):return None
+        a=math.floor(seg['start']*float(rate)+1e-8)
+        b=math.ceil(seg['end']*float(rate)-1e-8)
+        if a<0 or a>=b or a>=end or b<=start or (pairs and a<pairs[-1][1]):return None
+        if d.get('duration') and b>math.ceil(d['duration']*float(rate)):return None
+        pairs.append([a,b])
+    if original.get('timing_edit') or original.get('human_confirmed'):
+        pairs[0][0],pairs[-1][1]=start,end
+    return pairs
+
+
 def split_media_row(d,idx,cursor,note_side=None):
     original=d['rows'][idx]
     raw=dialogue_text(d,original)
@@ -4939,7 +4975,9 @@ def split_media_row(d,idx,cursor,note_side=None):
         start,end=[frame(original[k],rate,drop) for k in ('in','out')]
         if end-start<2:raise ValueError('区段不足两帧，请先延长')
         mid=start+max(1,min(end-start-1,round((end-start)*dt.count(text[:cursor])/(dt.count(text[:cursor])+dt.count(text[cursor:])))))
-        for r,a,b in zip(parts,(start,mid),(mid,end)):
+        aligned=split_speech_edges(d,original)
+        for n,(r,a,b) in enumerate(zip(parts,(start,mid),(mid,end))):
+            if aligned:a,b=(v+origin for v in aligned[n])
             r.update({'in':clock(a,rate,drop),'out':clock(b,rate,drop),'ids':[i for i,seg in enumerate(d['segments']) if seg['start']*float(rate)<b-origin and seg['end']*float(rate)>a-origin]})
     d['rows'][idx]=parts[0]
     d['rows'].append(parts[1])
