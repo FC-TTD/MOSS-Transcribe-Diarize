@@ -475,6 +475,15 @@ def process_scr_media(key, proposal=False):
         if not reuse:progress('transcribe', '正在准备原声识别')
         draft['allow_raw_transcript'] = True
         if reuse:pass
+        elif draft.get('scr_reel_sources'):
+            def source(part):
+                try:
+                    return shared_media.draft_path(ROOT,part)
+                except HTTPException as exc:
+                    raise ValueError(part['label']+' 素材已变更或暂不可读，请核对分配') from exc
+            draft['segments']=scr_series.recognize(draft,scr_media_cache(draft,'asr-parts'),
+                lambda path,length,folder,report:scr_reel.transcribe_chunks(path,length,folder,MOSS,report),
+                source,progress)
         elif draft['duration']>90:
             draft['segments']=scr_reel.transcribe_chunks(shared_media.draft_path(ROOT, draft),draft['duration'],
                 scr_media_cache(draft, 'asr-parts'),MOSS,lambda message:progress('transcribe',message))
@@ -504,7 +513,13 @@ def process_scr_media(key, proposal=False):
                     interval = source_intervals.get(i)
                     start = interval[0] if interval else None
                     references.append(dict(role=draft['rows'][i].get('role',''),seconds=None if start is None else float(start/rate)))
-            candidates=align(originals,speech,rate,drop,offset,performance=True,call=match,references=references,script_speakers=None if foreign else speakers)
+            def correlate(lines,segments,anchors,roles):
+                return align(lines,segments,rate,drop,offset,performance=True,call=match,references=anchors,script_speakers=roles)
+            roles=None if foreign else speakers
+            if draft.get('scr_reel_sources'):
+                candidates=scr_series.match(draft,indices,originals,speech,references,roles,correlate)
+            else:
+                candidates=correlate(originals,speech,references,roles)
         progress('save', '正在保存对照结果')
     except (ValueError, OSError, httpx.HTTPError, KeyError, TypeError, IndexError,subprocess.SubprocessError) as exc:
         error=str(exc)[:220] if isinstance(exc,ValueError) else '对白分析中断（'+type(exc).__name__+'），可继续处理。'
@@ -1173,7 +1188,8 @@ def stage_return_audio(audio, staging, suffix, rate, origin, duration, channel='
 @app.post('/api/scr/delivery/{project}/return',status_code=201)
 def submit_return(project:str,request:Request,audio:UploadFile|None=File(None), version:int=Form(0),
                   rate:str=Form(...),origin:str=Form(...),script:UploadFile|None=File(None),
-                  cast:UploadFile|None=File(None),base_reference:str|None=Form(None),channel:str=Form('stereo')):
+                  cast:UploadFile|None=File(None),base_reference:str|None=Form(None),channel:str=Form('stereo'),
+                  seen_adopted:int|None=Form(None)):
     scope = delivery_scope(project,request)
     if not (scope.get('recorder') or scope.get('director')):raise HTTPException(403,'需要此任务的导演或 REC 授权')
     if version!=(scope.get('submitted') or 0):raise HTTPException(409,'最后交付版已变化，请刷新后核对')
@@ -1243,6 +1259,8 @@ def submit_return(project:str,request:Request,audio:UploadFile|None=File(None), 
                 if base_reference is not None:identity.append(filename)
                 ref+='-'+hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:24]
             scope=delivery_scope(project,request,'director' if scope.get('director') else 'return')
+            if isinstance(seen_adopted,int) and seen_adopted!=(scope.get('adopted') or 0):
+                raise HTTPException(409,'REC 在用版本已变化，请重新核对')
             if (scope.get('submitted') or 0)!=version or (not scope.get('director') and (scope.get('adopted') or 0)!=version):
                 raise HTTPException(409,'交接版本已变化，请刷新后核对')
             with lock:
@@ -1359,7 +1377,8 @@ def process_return(key, reference):
         update({'status':'failed','message':'实录转写未完成，参考音频已保存。'})
         return
     else:
-        update({'status':'ready','findings':findings})
+        update({'status':'ready','findings':findings,'spoken_segments':len(working['segments']),
+                'review_lines':len(script['cues'])})
     finally:
         with lock:active_review_workers.discard(worker)
 
@@ -2130,6 +2149,11 @@ def final_download(project:str,request:Request,body:dict):
     signed = flow_state(draft).get('final')
     if not signed:
         raise HTTPException(409,'请先签定最终交付版')
+    if (body.get('reference',signed['reference'])!=signed['reference'] or
+            body.get('task_revision',signed['task_revision'])!=signed['task_revision'] or
+            (scope.get('submitted') or 0)!=signed['version'] or
+            authoring_record(scope,draft).get('revision')!=signed['task_revision']):
+        raise HTTPException(409,'交付版本已变化，请重新核对签定稿')
     try:
         data,mime,name = scr_delivery.deliver(signed,body.get('format'),body.get('part'),body.get('language','zh'),
                                                body.get('columns'),body.get('parallel',False))
@@ -2859,6 +2883,8 @@ def read_scr_timecode(project: str, request: Request):
         view['board_versions'] = bool(scope.get('board_versions'))
         if draft.get('scr_shared_ref'):
             view['media_share'] = draft['scr_shared_ref'].partition('/')[0]
+    if scr_trial(request) and draft.get('segments') and not draft.get('scr_reel_sources'):
+        view['can_keep_cut']=True
     if scr_trial(request) and draft.get('scr_books'):view['book_count']=len(draft['scr_books'])
     return view
 
@@ -2963,6 +2989,65 @@ def scr_processing(project, author):
 
 
 
+def assigned_videos(plan,asset):
+    if asset==str(plan['revision'])+':reels':
+        videos=scr_series.roster(plan,shared_media.choices(plan))
+        if len(videos)<2:
+            raise HTTPException(409,'分卷视频已变化，请核对全部卷本')
+        return videos
+    return [shared_media.selected_asset(plan,asset)]
+
+
+def read_reels(plan,selected,checkpoint,draft):
+    videos=assigned_videos(plan,selected)
+    labels=scr_series.labels(draft,videos)
+    rate=Fraction(draft['rate'])
+    drop=';' in draft['origin']
+    parts=[]
+    end=None
+    for label,video in zip(labels,videos):
+        path=shared_media.verify(video,checkpoint)
+        try:
+            fps,origin,duration=probe(path,'',video['origin'],checkpoint=checkpoint)
+            start=frame(origin,rate,drop)
+            if Fraction(fps)!=rate or not video.get('duration') or abs(duration-video['duration'])>max(.12,2/float(rate)):
+                raise ValueError('帧率或时长与项目不符')
+            if end is not None and start<end:
+                raise ValueError('首帧与上一卷重叠')
+            if not parts:
+                base=start
+                first=path
+            end=start+round(duration*rate)
+            shared_media.verify(video,checkpoint)
+            parts.append(dict(label=label,scr_shared_ref=video['reference'],scr_trial_media=True,
+                              media_sha256=shared_media.attribute_key(path),offset=float((start-base)/rate),
+                              duration=duration,origin=origin))
+        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+            raise HTTPException(422,label+' 画面属性或首帧异常，请核对分卷') from exc
+    fingerprint=hashlib.sha256(json.dumps(parts,sort_keys=True).encode()).hexdigest()
+    return first,fingerprint,(str(rate),parts[0]['origin'],parts[-1]['offset']+parts[-1]['duration']),dict(
+        videos[0],name=f'项目分配 · 共 {len(parts)} 卷',parts=parts)
+
+
+def missed_alignment(draft):
+    # Imported ASR from an earlier build may have no line links. Never
+    # automatically retry a partial result or discard a director's decisions.
+    return (draft.get('scr_analysis')=='ready' and bool(draft.get('segments') and draft.get('rows'))
+            and not draft.get('scr_media_only') and not any(r.get('ids') for r in draft['rows']))
+
+
+def untouched_for_matching(draft):
+    if not draft:
+        return True
+    if (draft.get('scr_analysis')=='failed' or draft.get('scr_cast') or draft.get('speech_decisions')
+            or draft.get('scr_reference_corrections') or draft.get('added_subtitles')
+            or any(scr_revision.protected(r) for r in draft.get('rows',[]))):
+        return False
+    if draft.get('media'):
+        return missed_alignment(draft) or (draft.get('scr_analysis')=='off' and not draft.get('segments'))
+    return draft['revision']==1 and not draft.get('segments')
+
+
 def dispatch_episode(author,item,checkpoint):
     from types import SimpleNamespace
     request=SimpleNamespace(state=SimpleNamespace(author=author))
@@ -2982,7 +3067,8 @@ def dispatch_episode(author,item,checkpoint):
         key=scope.get('job')
         assigned=None
         if item['asset']:
-            assigned=shared_media.selected_asset(scr_workspace.iam(request,path+'/media'),item['asset'])
+            selected=assigned_videos(scr_workspace.iam(request,path+'/media'),item['asset'])
+            assigned=selected[0]
         if item['job'] and item['job']!=key:
             raise HTTPException(409,'已切换任务，请重新核对')
         checkpoint()
@@ -2991,7 +3077,9 @@ def dispatch_episode(author,item,checkpoint):
                 raise HTTPException(409,'台本已变化，请重新核对')
             key=open_shared_script(pid,request)['job']
         draft=record(key)
-        if draft.get('scr_analysis') in ('queued','transcribing','ready'):
+        if draft.get('scr_confirmed') or draft.get('scr_delivery_flow') or draft.get('status')!='待校对':
+            raise HTTPException(409,'当前稿已确认或交接，请保留原稿')
+        if draft.get('scr_analysis') in ('queued','transcribing','ready') and not missed_alignment(draft):
             raise HTTPException(409,'任务已有分析或正在处理，未重复提交')
         if (item['job'] and item['revision']!=draft['revision']) or (not item['job'] and draft['revision']!=1):
             raise HTTPException(409,'台本已更新，请重新核对')
@@ -3004,8 +3092,8 @@ def dispatch_episode(author,item,checkpoint):
                 if commit and authorize().get('job')!=key:
                     raise HTTPException(409,'台本已变化')
                 if commit:
-                    current=shared_media.selected_asset(scr_workspace.iam(request,path+'/media'),item['asset'])
-                    if current['sha256']!=assigned['sha256']:
+                    current=assigned_videos(scr_workspace.iam(request,path+'/media'),item['asset'])
+                    if current!=selected:
                         raise HTTPException(409,'原片已更新，请重新核对')
                 checkpoint(commit)
             first=assigned['origin'] if assigned['sha256'].startswith('m1-') and draft['revision']==1 and not draft.get('scr_clock_mode') else draft['origin']
@@ -3015,13 +3103,15 @@ def dispatch_episode(author,item,checkpoint):
             if authorize().get('job')!=key:
                 raise HTTPException(409,'台本已变化')
             checkpoint(True)
+            request.state.scr_role=scope['role']
+            request.state.scr_delivery=scope
             analyze_existing(key,dict(revision=draft['revision'],scenario=scr_import.project_scenario(draft)),request)
     finally:
         scr_features.private_media.reset(private_token)
         scr_features.trial.reset(token)
 
 
-import scr_batch
+import scr_batch, scr_series
 episode_dispatch=scr_batch.Dispatch(STATE/'scr-dispatch.sqlite3',dispatch_episode)
 
 
@@ -3033,22 +3123,38 @@ def match_candidate(request, pid, scope, draft, *, automatic):
         return None
     if scr_processing(pid, request.state.author) in ('uploading','preparing','committing'):
         return None
-    if draft and (draft.get('status')!='待校对' or draft.get('scr_confirmed') or draft.get('scr_books')
-                  or draft.get('scr_analysis') in ('queued','transcribing','ready')
+    if draft and (draft.get('status')!='待校对' or draft.get('scr_confirmed') or draft.get('scr_delivery_flow')
+                  or (draft.get('scr_analysis') in ('queued','transcribing','ready') and not missed_alignment(draft))
                   or proposal_path(draft['id']).exists()):
         return None
-    if automatic and draft and (draft['revision']!=1 or draft.get('media') or draft.get('scr_analysis')=='failed'):
+    if automatic and not untouched_for_matching(draft):
         return None
     row=dict(project=pid, job=draft['id'] if draft else None, revision=draft['revision'] if draft else None,asset='')
     if draft and draft.get('media'):
+        if automatic:
+            # An old draft must still refer to the assigned picture set.
+            plan=scr_workspace.iam(request,scr_import_scope(pid)+'/media')
+            movies=scr_series.roster(plan,shared_media.choices(plan))
+            sources=draft.get('scr_reel_sources') or [draft]
+            if len(sources)!=len(movies) or any(
+                    src.get('scr_shared_ref')!=v['reference'] or src.get('media_sha256')!=v['sha256']
+                    for src,v in zip(sources,movies)):
+                return None
         return row
     plan=scr_workspace.iam(request,scr_import_scope(pid)+'/media')
-    if automatic and plan['revision']!=scope.get('match_request'):
+    if automatic and scope.get('match_request') and plan['revision']!=scope['match_request']:
         return None
-    movies=[v for v in shared_media.choices(plan) if v['kind']=='video']
-    if len(movies)!=1 or not movies[0]['available']:
+    movies=scr_series.roster(plan,shared_media.choices(plan))
+    if not movies or (draft and draft.get('scr_books') and len(movies)==1):
         return None
-    return dict(row,asset=movies[0]['id'])
+    if automatic and any(not v.get('duration') and not v['sha256'].startswith('m1-') for v in movies):
+        return None
+    if len(movies)>1 and draft:
+        try:
+            scr_series.labels(draft,movies)
+        except HTTPException:
+            return None
+    return dict(row,asset=movies[0]['id'] if len(movies)==1 else str(plan['revision'])+':reels')
 
 
 def request_match(request, pid, *, automatic=False, revision=None):
@@ -3081,6 +3187,24 @@ def start_project_match(project:str,request:Request):
     if not receipt:
         raise HTTPException(409,'请在素材管理中确认台本和原片，或查看本集已有的匹配进度')
     return receipt
+
+
+def allow_open_match(scope,dispatch):
+    return (os.environ.get('SCR_AUTO_ASSIGNMENT')=='1' and not dispatch
+            and bool(scope.get('assigned_picture') or scope.get('match_request')))
+
+
+@app.post('/api/scr/projects/{project}/auto-match')
+def auto_match_on_open(project:str,request:Request):
+    if not scr_trial(request):
+        raise HTTPException(404)
+    scope=scr_workspace.iam(request,scr_import_scope(project))
+    last=episode_dispatch.status(request.state.author,project).get(project)
+    if allow_open_match(scope,last) and not scr_processing(project,request.state.author):
+        receipt=request_match(request,project,automatic=True,revision=scope.get('match_request'))
+        if receipt:
+            return receipt
+    return dict(state='skipped')
 
 
 def assignment_notices(data):
@@ -3217,10 +3341,16 @@ def scr_processing_view(project: str, request: Request):
     job = scope.get('job')
     draft=record(job) if job and (STATE/job).is_file() else None
     extra={}
-    if (scope.get('match_request') or scope.get('assigned_picture')) and not (draft and draft.get('media')):
+    if ((scope.get('match_request') or scope.get('assigned_picture'))
+            and not (draft and draft.get('scr_analysis') in ('queued','transcribing','ready') and not missed_alignment(draft))):
         try:
-            if match_candidate(request,project,scope,draft,automatic=False):
+            choice=match_candidate(request,project,scope,draft,automatic=False)
+            if choice:
                 extra['match_available']=True
+                if choice['asset'].endswith(':reels'):
+                    extra['reel_set']=choice['asset']
+                if allow_open_match(scope,dispatch) and not state and match_candidate(request,project,scope,draft,automatic=True):
+                    extra['auto_match']=True
             else:
                 extra['assignment_notice']='请在素材管理中核对原片、分配岗位和共享盘连接'
         except HTTPException:
@@ -3325,7 +3455,7 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
                        task_name: str=Form(''), mode: str=Form('legacy'), scenario:str=Form('original'),
                        media: UploadFile|None=File(None), analysis: bool=Form(False), run: str=Form(''),
                        replace_id: str=Form(''), replace_revision: int|None=Form(None), shared_media_id: str=Form(''), extra_scripts: list[UploadFile] | None=File(None),
-                       replacement_scenario: str=Form('')):
+                       replacement_scenario: str=Form(''), same_cut: bool=Form(False)):
     path = scr_import_scope(project)
     operation = None
     if run:
@@ -3363,7 +3493,7 @@ def scr_project_import(project: str, request: Request, script: UploadFile|None=F
             if choice not in ('','original','foreign'):
                 raise HTTPException(422,'请选择项目类型')
             result = replace_scr_media(request, path, media, replace_id, replace_revision, origin, checkpoint,
-                                       script=script, shared_media_id=shared_media_id,extra=extra, scenario=choice)
+                                       script=script, shared_media_id=shared_media_id,extra=extra, scenario=choice, same_cut=same_cut is True)
         else:
             result = prepare_scr_import(request, project, path, script, rate, origin, task_name,
                                         mode, scenario, media, analysis, checkpoint, shared_media_id,extra=extra)
@@ -3390,7 +3520,7 @@ def store_scr_script(key, filename, data, digest):
     return dict(file=asset.name,name=filename,sha256=digest)
 
 
-def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *, script=None, shared_media_id='',extra=(),scenario=''):
+def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *, script=None, shared_media_id='',extra=(),scenario='',same_cut=False):
     def apply_scenario(target):
         if scenario:
             target.update(scr_scenario=scenario, scr_scenario_explicit=True)
@@ -3426,6 +3556,12 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                      draft.get('scr_confirmed') or scope.get('submitted') is not None or
                      any(draft.get('intervals', []))):
         raise HTTPException(409, '该试用视频仅支持已有未排时的项目台本，请核对稿件')
+    if draft.get('scr_reel_sources') and (media or shared_media_id) and not shared_media_id.endswith(':reels'):
+        raise HTTPException(409,'请先在项目媒体池核对分卷，不能用一份文件覆盖全部卷本')
+    if same_cut and (not scr_trial(request) or script or not draft.get('media') or not draft.get('segments')
+                     or draft.get('scr_reel_sources') or origin!=draft['origin']
+                     or (scenario and scenario!=draft.get('scr_scenario'))):
+        raise HTTPException(409,'仅更换同剪辑画面时可保留原声匹配')
     paired = bool(script and (media or shared_media_id))
     if paired and (not scr_trial(request) or extra or draft.get('scr_books')):
         raise HTTPException(422, '分卷台本请使用项目播放列表，单独更换对应卷')
@@ -3460,7 +3596,7 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 if analysis:
                     scr_attach_media(fresh,Path(draft['media']),draft.get('media_sha256'),draft['duration'],True)
                     fresh['scr_analysis_at']=time.time()
-                for field in ('scr_media_name','scr_media_generation','scr_scenario','subtitle_settings','scr_shared_ref','scr_trial_media'):
+                for field in ('scr_media_name','scr_media_generation','scr_scenario','subtitle_settings','scr_shared_ref','scr_trial_media','scr_reel_sources'):
                     if field in draft:fresh[field]=draft[field]
                 checkpoint(commit=True)
                 archive=STATE/f'{key}.script-before.{revision}'
@@ -3481,11 +3617,23 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
     with staging as folder:
         asset = None
         if shared_media_id:
-            source, digest, (rate, origin, duration), asset = read_scr_asset(
-                request, path, shared_media_id, checkpoint, draft['rate'], origin, True)
+            if shared_media_id.endswith(':reels') and scr_trial(request) and not paired:
+                source,digest,(rate,origin,duration),asset=read_reels(
+                    scr_workspace.iam(request,path+'/media'),shared_media_id,checkpoint,draft)
+            else:
+                source, digest, (rate, origin, duration), asset = read_scr_asset(
+                    request, path, shared_media_id, checkpoint, draft['rate'], origin, True)
         else:
             source, digest, (rate, origin, duration) = scr_media(media, Path(folder), draft['rate'], origin, True, checkpoint)
         rate = Fraction(rate)
+        if same_cut:
+            try:
+                actual=Fraction(probe(source,'',origin,require_audio=False,checkpoint=checkpoint)[0])
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                raise HTTPException(409,'无法核对新画面的帧率，请检查视频') from exc
+            if (source.suffix.lower() not in shared_media.VIDEO or origin!=draft['origin']
+                    or abs(duration-draft['duration'])*float(rate)>1 or actual!=rate):
+                raise HTTPException(409,'帧率或时长与原片不一致，请核对后按新剪辑分析')
         drop = ';' in origin
         end = clock(frame(origin, rate, drop) + math.ceil(duration * rate), rate, drop)
         if int(end.split(':', 1)[0]) >= 24:
@@ -3523,7 +3671,7 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 draft['scr_document_asset'] = store_scr_script(key, script_name, data, script_digest)
             filename = f'picture-{digest}{source.suffix}'
             destination = ROOT / key / filename
-            if scr_trial(request):
+            if scr_trial(request) and not same_cut:
                 draft.pop('scr_fixed_script', None)
                 draft.pop('scr_relative_source', None)
                 # The old draft retains its calibration. A different picture must
@@ -3531,7 +3679,10 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 if previous.get('media') and previous.get('media_sha256')!=digest:
                     draft.pop('scr_sheet_zero',None)
                     draft.pop('scr_clock_mode',None)
+            draft.pop('scr_reel_sources',None)
             if asset:
+                if asset.get('parts'):
+                    draft.update(scr_reel_sources=asset['parts'],origin=origin)
                 if relative:
                     draft.update(rate=str(rate),origin=origin,scr_relative_source=True)
                 draft['scr_shared_ref'] = asset['reference']
@@ -3542,6 +3693,12 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 draft.pop('scr_trial_media', None)
                 if not destination.exists():
                     source.replace(destination)
+            if same_cut:
+                draft.update(media=filename,media_sha256=digest,scr_media_generation=digest[:24],
+                             scr_media_name=asset['name'] if asset else Path(media.filename or filename).name,
+                             duration=duration,revision=revision+1)
+                save(draft)
+                return {**result,'analysis':False,'replaced':True}
             if scr_trial(request) and draft.get('scr_media_only') and draft.get('rows'):
                 raise HTTPException(409,'已有转写稿，请另建任务换片，原稿已保留')
             if draft.get('scr_media_only'):
@@ -4162,6 +4319,7 @@ def editor_view(d, source_review=False):
 def get_workspace(key:str,source_review:bool=False,request:Request=None):
     d=record(key)
     view=editor_view(d,source_review)
+    view.pop('scr_reel_sources',None)
     if view.get('segments'):
         view['speech_insertions']=speech_insertions(d,view)
         targets = {r['source']: r for r in view['rows'] if r.get('source') is not None}
@@ -5031,7 +5189,7 @@ def legacy_heading(row,heads):
 
 
 def review_view(d):
-    private = ('scr_delivery_flow','scr_cast','scr_import_digest','scr_edit_credits')
+    private = ('rec_word_receipts','scr_delivery_flow','scr_cast','scr_import_digest','scr_edit_credits')
     if d.get('kind')=='document':
         rows,others=dt.with_labels(d)
         return {**{k:v for k,v in d.items() if k not in (*private,'structure_undo','document_undo','legacy_note_archive','redo_stack')},'rows':rows,'other_rows':others,'actor_colors':actor_colors(rows),
@@ -6074,6 +6232,85 @@ def confirm_recording(key: str, body: dict, request: Request):
             draft['scr_confirmed'] = dict(revision=revision,by=request.state.author,cues=chosen)
             save(draft)
         return {'revision':revision,'cues':chosen}
+
+
+def rec_word_source(key, request):
+    if not scr_trial(request):
+        raise HTTPException(404)
+    scope=scr_workspace.iam(request,'/v1/scr-workspace/jobs/'+key,'POST',{})
+    changes=delivery_scope(scope['project'],request,'rec_words')
+    if changes.get('job')!=key or changes.get('project')!=scope['project']:
+        raise HTTPException(409,'录音使用的台本属于其他任务，请刷新后核对')
+    return changes
+
+
+def rec_word_rows(draft, source):
+    rows={row.get('cue_id'):(index,row) for index,row in enumerate(draft['rows'])}
+    result=[]
+    for item in source['changes']:
+        idx,row=rows.get(item['id'],(None,None))
+        if not row or row.get('status') in ('merged','excluded') or row.get('screen_hint'):
+            result.append(dict(item,blocked=True))
+            continue
+        if draft.get('kind')=='document':
+            text=dt.text_of(draft,row)
+        elif 'review_text' in row:
+            text=row['review_text']
+        elif 'subtitle_text' in row:
+            text=row['subtitle_text']
+        else:
+            text=dialogue_text(draft,row)
+        if text!=item['text']:
+            result.append(dict(item,index=idx,current=text,conflict=text!=item['prior'],
+                               blocked=bool(row.get('speaker_parts') or len(item['text'])>4000)))
+    return dict(edition=source['edition'],revision=draft['revision'],rec_revision=source['revision'],
+                rows=result,unresolved=source['unresolved'])
+
+
+@app.get('/api/jobs/{key}/rec-words')
+def rec_words(key:str,request:Request):
+    source=rec_word_source(key,request)
+    with lock:
+        return rec_word_rows(record(key),source)
+
+
+@app.post('/api/jobs/{key}/rec-words')
+def adopt_rec_words(key:str,request:Request,body:dict):
+    # Re-read both copies. The client can only name rows, never supply replacement text.
+    source=rec_word_source(key,request)
+    with lock:
+        draft=record(key)
+        view=rec_word_rows(draft,source)
+        if any(body.get(k)!=view[k] for k in ('edition','revision','rec_revision')) or draft['status']!='待校对':
+            raise HTTPException(409,'审校或录音版本有变化，请刷新后重新核对')
+        items={row['id']:row for row in view['rows']}
+        chosen=body.get('selected')
+        if not isinstance(chosen,list) or not chosen or not all(isinstance(k,str) and k in items for k in chosen) or len(set(chosen))!=len(chosen):
+            raise HTTPException(422,'请选择仍待核对的录音改词')
+        if any(items[k]['blocked'] or (items[k]['conflict'] and body.get('confirm_conflicts') is not True) for k in chosen):
+            raise HTTPException(409,'存在双方改动或结构变化，请先核对')
+        persist=scr_edit_writer(draft,request)
+        before=[]
+        document=draft.get('kind')=='document'
+        for key_id in chosen:
+            item=items[key_id]
+            i=item['index']
+            row=draft['rows'][i]
+            before.append((i,copy.deepcopy(row)))
+            row['corrected_text' if document else 'subtitle_text']=item['text']
+            if 'review_text' in row:row['review_text']=item['text']
+            row['words_edited']=True
+        if document:
+            draft.setdefault('document_undo',[]).append(dict(action='line',label='采用 REC 改词',values={},entries=dict(rows=before)))
+        else:
+            draft.setdefault('undo_stack',[]).append(dict(workspace=True,rows=before,length=len(draft['rows']),
+                settings=copy.deepcopy(draft.get('subtitle_settings')),label='采用 REC 改词'))
+        draft.pop('redo_stack',None)
+        draft['revision']+=1
+        draft.setdefault('rec_word_receipts',[]).append(dict(revision=draft['revision'],edition=source['edition'],
+            rec_revision=source['revision'],ids=chosen,by=request.state.author))
+        persist(draft)
+        return dict(revision=draft['revision'],count=len(chosen))
 
 
 def recording_edits(snapshot, script):

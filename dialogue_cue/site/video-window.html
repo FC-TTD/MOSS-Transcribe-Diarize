@@ -19,6 +19,17 @@ main:has(#message:not(:empty)) #speech{top:max(3%,48px)}
 button,#message{position:absolute;bottom:10px;margin:0;padding:6px 10px;border:1px solid #91aa9a;
  border-radius:5px;background:#182820;color:#fff;font:inherit}
 button{right:12px;cursor:pointer}#message{left:12px}
+
+.overlaySize{display:inline-flex;align-items:center;gap:5px;flex:none;font:500 13px system-ui,sans-serif;color:#f4faf6;white-space:nowrap}
+.overlaySize output{width:44px;text-align:center;color:inherit;font:500 13px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.overlaySize button{width:32px;height:27px;padding:0;border:1px solid #ffffff36;border-radius:5px;background:#ffffff20;color:inherit;font:600 17px/1 system-ui;cursor:pointer;position:static}
+.overlaySize button:hover:enabled{background:#ffffff40}
+.overlaySize button:focus-visible{outline:2px solid #b8f1d5}
+.overlaySize button:disabled{opacity:.45;cursor:default}
+
+main>.overlaySize{position:absolute;bottom:12px;left:12px;padding:3px 6px;background:#12221cda;border-radius:6px}
+main:has(.overlaySize) #message{bottom:auto;top:10px}
+@media(max-width:380px){.overlaySize span{display:none}}
 </style>
 <main>
   <video id="picture" muted playsinline></video>

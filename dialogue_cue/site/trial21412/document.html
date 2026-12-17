@@ -542,6 +542,27 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 }
 #pictureNotice button{font-size:13px;background:transparent;color:inherit;border:1px solid currentColor;margin:2px 0 2px 6px;padding:2px 6px}
 #pictureNotice{font-size:13px;line-height:1.45;padding:6px 10px;background:#ffe6a8;color:#553600;overflow-wrap:anywhere}
+
+.overlaySize{display:inline-flex;align-items:center;gap:5px;flex:none;font:500 13px system-ui,sans-serif;color:#f4faf6;white-space:nowrap}
+.overlaySize output{width:44px;text-align:center;color:inherit;font:500 13px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.overlaySize button{width:32px;height:27px;padding:0;border:1px solid #ffffff36;border-radius:5px;background:#ffffff20;color:inherit;font:600 17px/1 system-ui;cursor:pointer;position:static}
+.overlaySize button:hover:enabled{background:#ffffff40}
+.overlaySize button:focus-visible{outline:2px solid #b8f1d5}
+.overlaySize button:disabled{opacity:.45;cursor:default}
+
+.screen .bar .overlaySize button{font-size:17px;padding:0}
+.screen .bar .overlaySize output{font-size:13px}
+.screen:not(:has(#stage.withCaptions)) .overlaySize{display:none}
+@container(max-width:590px){
+ .screen .bar .overlaySize{gap:2px}
+ .screen .bar .overlaySize span{display:none}
+ .screen .bar .overlaySize button{width:26px}
+ .screen .bar .overlaySize output{width:38px;font-size:12px}
+}
+@container(max-width:360px){
+ #workspace .screen>.bar:has(.overlaySize){flex-wrap:wrap;gap:4px}
+ #workspace .screen>.bar #seek{flex:1 0 100%;height:16px}
+}
 #workspace .screen #stage.withCaptions{position:relative;overflow:hidden;container-type:inline-size}
 #workspace #stage.withCaptions :is(.contextLine,#sectionTag){display:none}
 #workspace #stage.withCaptions .videoCaptions{position:absolute;inset:auto 3% 3%;width:94%;max-width:94%;margin:0;display:flex;align-items:center;flex-direction:column;justify-content:flex-start;padding:0;max-height:38%;overflow:auto;z-index:2;font:500 max(12px,calc(clamp(12px,2.6cqw,21px) * var(--overlay-size,1)))/1.3 system-ui;background:none;color:white;text-shadow:0 1px 3px #000}
@@ -1974,6 +1995,34 @@ async function reflow(){
 }
 let reviewOpen=false,chapterItems=[],activeChapter=-1;
 // Page long captions against their own interval, without editing the source.
+// Mirror QC's OverlaySizeControl. Each monitor has a local preference,
+ // independent of project data, playback and REC actor display settings.
+function mountOverlaySize(root,before,output){
+ const doc=root.ownerDocument;
+ const group=doc.createElement('div');
+ group.className='overlaySize';
+ group.setAttribute('role','group');group.setAttribute('aria-label','叠加字号');
+ group.innerHTML='<span>叠加字号</span><button type="button" title="缩小字号" aria-label="缩小字号">−</button><output aria-live="polite"></output><button type="button" title="放大字号" aria-label="放大字号">+</button>';
+ const [minus,plus]=group.querySelectorAll('button');
+ const pref='scr-overlay-size-v1-'+output;
+ let percent=100;
+ function display(value){
+  percent=Math.max(80,Math.min(200,Math.round(value/10)*10||100));
+  minus.disabled=percent<=80;plus.disabled=percent>=200;
+  group.querySelector('output').textContent=percent+'%';
+  root.style.setProperty('--overlay-size',String(percent/100));
+ }
+ let saved;
+ try{saved=Number(localStorage.getItem(pref))}catch{}
+ display(saved);
+ function adjust(delta){
+  display(percent+delta);
+  try{localStorage.setItem(pref,String(percent))}catch{}
+  if(d&&intervals)tick();
+ }
+ minus.onclick=()=>adjust(-10);plus.onclick=()=>adjust(10);
+ before.before(group);
+}
 const captionMeasure=document.createElement('canvas').getContext('2d');
 captionMeasure.font='600 100px system-ui';
 const captionPages=new Map();
@@ -3806,6 +3855,7 @@ window.addEventListener('message',event=>{
  if(!picture||event.origin!==location.origin||event.source!==picture.window||event.data!=='scr-picture-ready')return;
  const doc=event.source.document;
  doc.title='独立视频窗 · '+$('name').textContent;
+ mountOverlaySize(doc.querySelector('main'),doc.getElementById('fullscreen'),'popout');
  picture.video=doc.getElementById('picture');
  picture.caption={speech:doc.getElementById('speech'),dialogue:doc.getElementById('dialogue')};
  picture.video.addEventListener('loadedmetadata',syncSeparatePicture);
@@ -4137,6 +4187,7 @@ function routeQCVideoAudio(){
 }
 media.addEventListener('play',()=>{if(qcVideoAudio?.context.state==='suspended')void qcVideoAudio.context.resume().catch(()=>{});});
 const actorScreen=$('stage').closest('.screen');
+mountOverlaySize(actorScreen,$('openVideoWindow'),'main');
 function actorFullLabel(){
  const expanded=!!document.fullscreenElement||actorScreen.classList.contains('actorExpanded');
  const play=$('play'),controls=$('videoControls'),toolbar=document.querySelector('.timingToolbar');
@@ -4537,6 +4588,53 @@ document.addEventListener('keydown',e=>{
 });
 let recExportDialog;
 let readRecordingColumns=null;
+function mountRECWords(dialog,footer){
+ if(!assignedWorkspace||d.scr_role==='reader'||!d.scr_delivery?.adopted)return;
+ const area=document.createElement('section');
+ area.style.cssText='display:grid;gap:6px;font-size:14px;min-width:0';
+ const button=document.createElement('button');button.type='button';
+ button.textContent='核对 REC 改词';button.style.justifySelf='start';
+ const status=document.createElement('div');status.setAttribute('role','status');
+ const rows=document.createElement('div');rows.style.cssText='max-height:28vh;overflow:auto;overflow-wrap:anywhere';
+ const apply=document.createElement('button');apply.type='button';apply.textContent='采用所选改词';apply.hidden=true;
+ area.append(button,status,rows,apply);dialog.insertBefore(area,footer);
+ let view;
+ button.onclick=async()=>{
+  button.disabled=true;status.textContent='正在核对 REC 已同步的台词…';rows.replaceChildren();apply.hidden=true;
+  try{
+   const res=await(await request(url+'/rec-words',{cache:'no-store'})).json();
+   if(!dialog.isConnected)return;
+   if(res.revision!==d.revision)throw Error('审校稿已更新，请刷新后核对。');
+   view=res;
+   status.textContent='录音采用 v'+view.edition+' · '+view.rows.length+' 句差异'+(view.unresolved?' · '+view.unresolved+' 句未关联，需人工核对':'');
+   for(const row of view.rows){
+    const line=document.createElement('label');line.style.cssText='display:block;border-top:1px solid #879d9466;padding:8px 3px;line-height:1.6';
+    const check=document.createElement('input');check.type='checkbox';check.value=row.id;check.disabled=!!row.blocked;
+    line.append(check,' '+[row.reel,row.time,row.blocked?'结构有变化，请手动核对':row.conflict?'双方都改过，需确认':'录音改词'].filter(Boolean).join(' · '));
+    for(const [label,value] of [['采用时',row.prior],['审校',row.current],['REC',row.text]]){
+     if(value==null||label==='采用时'&&!row.conflict)continue;
+     const div=document.createElement('div');div.textContent=label+'　'+value;line.append(div);
+    }
+    rows.append(line);
+   }
+   apply.hidden=!view.rows.some(r=>!r.blocked);apply.disabled=true;button.textContent='刷新 REC 改词';
+  }catch(e){status.textContent=e.message}finally{button.disabled=false}
+ };
+ rows.onchange=()=>{apply.disabled=!rows.querySelector('input:checked')};
+ apply.onclick=async()=>{
+  const selected=Array.from(rows.querySelectorAll('input:checked'),el=>el.value);
+  const conflicts=view.rows.filter(row=>selected.includes(row.id)&&row.conflict);
+  if(!selected.length||conflicts.length&&!confirm('双方都修改了 '+conflicts.length+' 句，确认用所选 REC 文字替换当前审校文字？'))return;
+  button.disabled=apply.disabled=true;
+  try{
+   const {edition,revision,rec_revision}=view;
+   const result=await(await request(url+'/rec-words',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({edition,revision,rec_revision,selected,confirm_conflicts:!!conflicts.length})})).json();
+   dialog.close();await reload();$('message').textContent='已采用 '+result.count+' 句，可撤销。核对后请重新提交至 REC。';
+  }catch(e){status.textContent=e.message;button.disabled=false}
+ };
+}
+
 function openRecordingExport(){
  const frozen=activeDesk==='delivery'?Number($('scheduleEdition').value)||null:null;
  return exportConfiguredScript((dialog,settings,version,footer)=>{
@@ -4547,6 +4645,7 @@ function openRecordingExport(){
   const status=document.createElement('small');status.id='recordingExportStatus';status.textContent=$('scrDeliveryStatus').textContent;
   const captions=['docx','xlsx'].map(kind=>{const a=document.createElement('a');a.textContent='配音字幕表 '+(kind==='docx'?'Word':'Excel');return a});
   links.append(workbook,$('scheduleWord'),$('scheduleExcel'),...captions);dialog.insertBefore(links,footer);
+  mountRECWords(dialog,footer);
   dialog.insertBefore($('scrRecordingScope'),footer);
   const noteInfo=document.createElement('small');
   noteInfo.textContent='提交时自动确认当前版本。勾选「工作备注」可将本人的备注署名追加到 REC。';
@@ -4753,7 +4852,7 @@ reload().then(async()=>{
    locationUrl.searchParams.delete('panel');history.replaceState(null,'',locationUrl);
    await openRecordingExport();
  }
- if(startReview&&hasMedia())await refreshReviewMaterials(true);
+ if(startReview&&hasMedia()){await openAssignedPlaylist();await refreshReviewMaterials(true)}
  else if(locationUrl.searchParams.get('panel')!=='media')void refreshReviewMaterials();
  if(locationUrl.searchParams.get('panel')==='media'){
    locationUrl.searchParams.delete('panel');history.replaceState(null,'',locationUrl);

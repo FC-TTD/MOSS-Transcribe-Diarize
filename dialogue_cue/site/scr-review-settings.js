@@ -62,6 +62,7 @@ window.ScrReview = (() => {
     form.className='reviewFiles';
     form.innerHTML=`
       <div class="reviewFileList"></div>
+      <p class="reviewBasis"></p>
       <details><summary>工程帧率与起始时间码</summary><div>
         <label>帧率<input name="rate" required></label>
         <label>起始时间码<input name="origin" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}" required></label>
@@ -97,6 +98,10 @@ window.ScrReview = (() => {
     function drawFiles(){
       const saved=sameVersion(),version=state.scope.submitted;
       const names=filenames(state,saved);
+      const adopted=state.scope.adopted;
+      const basis=version?'审校交付 v'+version:'导入台本';
+      form.querySelector('.reviewBasis').textContent=(state.has_source_media?'保留原画面，仅替换对白。':'')+
+        '按'+basis+'转写比对，差异逐条确认。'+(adopted&&adopted!==version?'录音仍在用 v'+adopted+'，请核对录音版本。':'');
       for(const [i,{name,input,button,output}] of rows.entries()){
         const file=input.files[0],replacement=name==='audio'?saved:saved?.documents?.[name];
         output.textContent=file?'待替换 · '+file.name:names[i];
@@ -134,6 +139,8 @@ window.ScrReview = (() => {
       if(!editable()){if(state.return)onStart?.(state);return}
       if(!saved&&!playerFile()&&!form.elements.audio.files.length){feedback.textContent='请导入对白轨。';return}
       if(!state.scope.submitted&&!saved?.documents?.script&&!form.elements.script.files.length){feedback.textContent='请提供对比台本。';return}
+      if(state.scope.adopted&&state.scope.adopted!==state.scope.submitted&&!confirm(
+        'REC 仍在用 v'+state.scope.adopted+'。确定这条录音对应审校交付 v'+state.scope.submitted+' 吗？'))return;
       const body=new FormData(form);
       for(const {name,input} of rows)if(!input.files.length)body.delete(name);
       const chosen=playerFile();
@@ -141,6 +148,7 @@ window.ScrReview = (() => {
         body.set('audio',chosen.file);body.set('channel',chosen.channel);
       }
       body.set('version',state.scope.submitted||0);
+      body.set('seen_adopted',state.scope.adopted||0);
       body.set('base_reference',state.return?.id||'none');
       busy=true;drawFiles();
       feedback.textContent=body.has('audio')?'正在上传对白轨…':'正在更新复核材料…';

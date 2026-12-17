@@ -104,6 +104,7 @@ def choices(plan, *, metadata=False):
                     attributes.update(size=stat.st_size, modified_ms=stat.st_mtime_ns // 1_000_000)
                 except OSError:
                     path = None
+            if field=='video':attributes['duration']=reel.get('duration')
             if digest.startswith('m1-'):
                 attributes['duration']=reel.get('duration') if field=='video' else None
                 if not path:
@@ -142,16 +143,16 @@ def verify(asset, checkpoint):
         except OSError as exc:
             raise HTTPException(422,'服务器暂时无法读取素材，请检查共享盘') from exc
         return path
-    digest = hashlib.sha256()
+    # Old entries store only the legacy digest. Keep the permission-bound
+    # path, check attributes at both sides of ffprobe and pin its current key.
+    checkpoint()
     try:
-        with path.open('rb') as handle:
-            while block := handle.read(1024 * 1024):
-                checkpoint()
-                digest.update(block)
-    except OSError as error:
-        raise HTTPException(422, '共享素材读取中断，请重新选择') from error
-    if digest.hexdigest() != asset['sha256']:
-        raise HTTPException(409, '共享素材内容已变化，请重新登记同版文件')
+        if path.stat().st_size<16:
+            raise HTTPException(409,'共享素材无效，请核对文件')
+        if not asset.get('relative'):
+            asset['sha256']=attribute_key(path)
+    except OSError as exc:
+        raise HTTPException(409,'共享素材不可读，请核对分配') from exc
     return path
 
 

@@ -399,19 +399,45 @@ def test_import_browser(tmp_path):
           if($('speechOverlay').textContent!=='Original speech')throw Error('No speech');
         }""")
         page.screenshot(path=tmp_path/'captions.png')
+        group=page.get_by_role('group',name='叠加字号')
+        larger=group.get_by_role('button',name='放大字号')
+        smaller=group.get_by_role('button',name='缩小字号')
+        assert group.locator('output').inner_text()=='100%'
+        start=page.evaluate("media.currentTime")
+        size=page.locator('#subtitle').evaluate('n=>parseFloat(getComputedStyle(n).fontSize)')
+        for _ in range(10):larger.click()
+        assert larger.is_disabled() and group.locator('output').inner_text()=='200%'
+        assert page.locator('#subtitle').evaluate('n=>parseFloat(getComputedStyle(n).fontSize)')>size*1.9
+        assert page.evaluate("media.currentTime===%s && media.paused"%start)
+        page.evaluate("""()=>{
+           const long='长字幕分页显示，保留人工修改。'.repeat(8);
+           const el=$('stage').querySelector('.videoCaptions');
+           $('subtitle').textContent=captionPage(long,0,0,400);
+           syncMedia(125);
+           if(el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1)throw Error('字幕遮挡 '+el.scrollHeight+'/'+el.clientHeight);
+           const bar=$('actorFull').parentElement;
+           if(bar.scrollWidth>bar.clientWidth+1)throw Error('字号超出边界');
+        }""")
+        page.screenshot(path=tmp_path/'overlay-narrow.png')
         page.locator('#actorFull').click()
         page.wait_for_function("document.fullscreenElement||actorScreen.classList.contains('actorExpanded')")
-        page.evaluate("syncMedia(125);$('subtitle').textContent='原文对照。'")
-        assert page.evaluate("$('speechOverlay').getBoundingClientRect().bottom < $('stage').getBoundingClientRect().top+$('stage').clientHeight*.4")
+        smaller.click()
+        assert group.locator('output').inner_text()=='190%'
         page.screenshot(path=tmp_path/'overlay-full.png')
         page.locator('#actorFull').click()
         page.wait_for_function("!document.fullscreenElement&&!actorScreen.classList.contains('actorExpanded')")
+        for _ in range(11):smaller.click()
+        assert smaller.is_disabled() and group.locator('output').inner_text()=='80%'
+        for _ in range(2):larger.click()
         page.context.route('**/media?asset=*',route)
         page.context.route('**/document?view=video-window',lambda r:r.fulfill(path=SITE/'video-window.html'))
         with page.expect_popup() as opened:
             page.locator('#openVideoWindow').click()
         popup=opened.value
         popup.set_default_timeout(4000)
+        popup.get_by_role('button',name='放大字号').click()
+        assert popup.locator('.overlaySize output').inner_text()=='110%'
+        assert group.locator('output').inner_text()=='100%'
         popup.wait_for_function("document.querySelector('video').videoWidth===320 && document.querySelector('video').readyState>=2")
         page.evaluate("d.segments=[{start:0,end:15,text:'Original speech'}];syncMedia(125);$('subtitle').textContent='原文对照。';syncSeparatePicture()")
         popup.wait_for_function('''()=>{

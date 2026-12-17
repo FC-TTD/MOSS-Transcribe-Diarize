@@ -134,7 +134,8 @@ function analysisProgress(state) {
   const name={transcribe:'正在识别对白',translate:'正在翻译原声',match:'正在对照台本',save:'正在保存对照结果'}[phase]||'正在分析对白';
   const match=/(\d+)(?:[–-]\d+)?\s*\/\s*(\d+)\s*([段句])/.exec(state.scr_analysis_message||'');
   const current=Number(match?.[1]||0), total=Number(match?.[2]||0);
-  const key=state.job, signature=[state.revision,phase,total].join('/');
+  const reel=/第 \d+\/\d+ 卷/.exec(state.scr_analysis_message||'')?.[0]||'';
+  const key=state.job, signature=[state.revision,phase,reel,total].join('/');
   let sample=samples.get(key);
   // The server announces the start of each chunk. The first observation may be mid-chunk.
   if(!sample||sample.signature!==signature||sample.last>current){
@@ -150,7 +151,7 @@ function analysisProgress(state) {
     sample.last=current;
   }
   const progress=match?' · 第 '+current+' / '+total+' '+match[3]:'';
-  return name+progress+' · '+waiting(sample.start,sample.estimate);
+  return (reel?reel+' · ':'')+name+progress+' · '+waiting(sample.start,sample.estimate);
 }
 function taskSummary(state) {
   if(state.scr_analysis!=='transcribing')samples.delete(state.job);
@@ -223,12 +224,23 @@ async function showTaskProgress(task) {
   }
   guardImport(true);
   reportTask('正在核对任务状态…');
-  let activeSince,previousPhase;
+  let activeSince,previousPhase,attempted=false;
   async function check(){
     try{
       const state=await web('projects/'+task.id+'/processing',{cache:'no-store'});
       if(generation!==statusGeneration)return;
       task.dispatch=state.dispatch;
+      if(state.auto_match && !attempted && task.role!=='reader' && task.submitted==null && !state.dispatch && !state.candidate){
+        attempted=true;
+        try{
+          const receipt=await web('projects/'+task.id+'/auto-match',post({}));
+          if(generation!==statusGeneration)return;
+          if(['waiting','existing'].includes(receipt.state)){
+            reportTask('已安排后台匹配，可继续工作',true);
+            statusTimer=setTimeout(check,1200);return;
+          }
+        }catch{if(generation!==statusGeneration)return}
+      }
       if(dispatchActive(state.dispatch)){
         const q=state.dispatch;
         const title={waiting:'后台已接收，排队中，可关闭页面',reading:'服务器正在核对台本和素材',committing:'正在保存并提交分析'}[q.state];
@@ -267,10 +279,10 @@ async function showTaskProgress(task) {
       guardImport(false);
       markEpisode(task,state);
       el('open').hidden=!task.ready;
-      if(task.role!=='reader' && task.submitted==null && !state.media && (state.match_available||state.assignment_notice)){
+      if(task.role!=='reader' && task.submitted==null && (state.match_available||(!state.media && state.assignment_notice))){
         const failed=state.dispatch?.state==='failed';
-        const message=failed ? state.dispatch.message : state.assignment_notice||'台本和原片已就绪，可先审校';
-        reportTask(message,failed||!!state.assignment_notice,state.match_available?'开始匹配':'',async()=>{
+        const message=failed ? state.dispatch.message : state.assignment_notice||(state.media&&state.segments?'已有转写，尚未关联台词，可重新匹配':state.scr_analysis==='failed'?state.scr_analysis_message||'上次分析未完成，可重试':'台本和原片已就绪，可先审校');
+        reportTask(message,failed||!!state.assignment_notice,state.match_available?(state.media&&state.segments?'重新匹配':'开始匹配'):'',async()=>{
           const button=el('taskAction');
           button.disabled=true;
           try{
@@ -1192,6 +1204,7 @@ async function previewBookChange(settings,file,sequence) {
     if(sequence===previewSequence && scrSettings===settings)el('singleFeedback').textContent=error.message;
   }
 }
+el('keepCut').onchange=updateScrSettings;
 function updateScrSettings() {
   mediaRoute();
   const sequence=++previewSequence;
@@ -1257,7 +1270,11 @@ function updateScrSettings() {
     })[clockMode]
     : '仅修改首帧时，台词在画面中的位置保持一致。';
   el('singleFeedback').textContent = '';
-  el('singleSubmit').textContent = replacing ? '更换并分析' : '保存设置';
+  const picture=sharedAsset?.kind==='video'?sharedAsset.id:files[1];
+  el('keepCutRow').hidden=!(scrSettings.can_keep_cut && picture && !files[0] && !changeMode && !dirty);
+  if(el('keepCutRow').hidden || scrSettings.lastPicture!==picture)el('keepCut').checked=false;
+  scrSettings.lastPicture=picture;
+  el('singleSubmit').textContent = el('keepCut').checked?'更换画面并保留匹配':replacing ? '更换并分析' : '保存设置';
   if(files[0]){
     el('timecodeHint').textContent='保留原稿，按新台本核对变化。人工修改有冲突时暂停替换。';
     el('singleSubmit').textContent=(pickedMedia()||sharedAsset)?'更换台本和媒体并分析':scrSettings.media_name?'更换台本并分析':'更换台本';
@@ -1365,6 +1382,12 @@ async function inspectEpisode(row){
       if(serverQueue&&state.scr_analysis==='off')tick.checked=true;
     }else{
       const {choices}=await web(path+'/shared-media',{cache:'no-store'});
+      if(serverQueue && state.reel_set){
+        row.asset={id:state.reel_set,name:'全部分卷'};
+        tick.disabled=false;tick.checked=true;
+        info.textContent='按项目分配逐卷识别，共 '+choices.filter(v=>v.kind==='video').length+' 卷';
+        return;
+      }
       const usable=choices.filter(choice=>choice.available);
       if(!usable.length)return episodeStatus(row,'缺少可读音视频，请在素材管理中关联');
       const select=row.select=document.createElement('select');
@@ -1637,6 +1660,7 @@ for (const id of ['importScenario','singleMode','singleOverride','singleRate','s
 el('singleRetry').onclick = () => void updateSingleImport();
 
 async function updateSingleImport() {
+  el("keepCutRow").hidden=true;
   mediaRoute();
   const sequence = ++previewSequence;
   previewRequest?.abort();
@@ -1951,6 +1975,7 @@ el('singleImport').onsubmit = event => {
     const source = sharedAsset ? {shared_media_id:sharedAsset.id} : media ? {media} : {};
     const scenario=scrSettings.scenarioChosen?el('importScenario').value:'';
     if(scenario)source.replacement_scenario=scenario;
+    if(!el('keepCutRow').hidden && el('keepCut').checked)source.same_cut='true';
     if(script) source.script=script;
     for (const [field, value] of Object.entries({...source, origin, replace_id:id, replace_revision:revision})) form.append(field,value);
     if(script)appendBooks(form);
