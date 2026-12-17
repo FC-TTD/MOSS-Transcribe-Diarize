@@ -130,6 +130,10 @@ function waiting(start, estimate) {
   return elapsed>=10?'已等待 '+duration(elapsed):'正在估算用时';
 }
 function analysisProgress(state) {
+  if(state.scr_analysis_message?.includes('转写进度已超过')){
+    samples.delete(state.job);
+    return state.scr_analysis_message.replace('MOSS 识别原声','对白识别');
+  }
   const phase=state.scr_analysis_phase;
   const name={transcribe:'正在识别对白',translate:'正在翻译原声',match:'正在对照台本',save:'正在保存对照结果'}[phase]||'正在分析对白';
   const match=/(\d+)(?:[–-]\d+)?\s*\/\s*(\d+)\s*([段句])/.exec(state.scr_analysis_message||'');

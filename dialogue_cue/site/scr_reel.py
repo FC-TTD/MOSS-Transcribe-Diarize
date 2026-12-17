@@ -38,6 +38,22 @@ def audio_plan(media,duration):
     return plan(duration,pauses)
 
 
+class TranscriptionUnconfirmed(ValueError):
+    pass
+
+
+WAIT_MESSAGE = '转写进度已超过 5 分钟未更新，正在查询原任务，请勿重复提交。'
+
+
+def waiting_for_model(job):
+    if job.get('status') == 'unknown':
+        message = '转写节点暂不可用' if job.get('error') == 'node_unavailable' else '转写结果未确认'
+        raise TranscriptionUnconfirmed(message+'。素材已保留，请先核对任务状态，避免重复提交。')
+    stamp = job.get('updated_at')
+    return (job.get('status') == 'loading_model' and isinstance(stamp, (int, float))
+            and stamp > 0 and time.time() - stamp > 300)
+
+
 def transcribe_chunks(media, duration, folder, endpoint, progress, check_active=None):
     folder.mkdir(exist_ok=True)
     manifest=folder/'ranges.json'
@@ -46,8 +62,11 @@ def transcribe_chunks(media, duration, folder, endpoint, progress, check_active=
     segments=[]
     with httpx.Client(timeout=300) as client:
         for n,(a,b) in enumerate(ranges):
-            progress(f'MOSS 识别原声 · {n+1}/{len(ranges)} 段')
-            segments.extend(chunk(client,endpoint,media,folder,a,b,check_active))
+            label = f'MOSS 识别原声 · {n+1}/{len(ranges)} 段'
+            progress(label)
+            def notify(waiting):
+                progress(label + (' · '+WAIT_MESSAGE if waiting else ''))
+            segments.extend(chunk(client,endpoint,media,folder,a,b,check_active,notify))
     return segments
 
 
@@ -64,7 +83,7 @@ def read_moss(client, url, **kwargs):
         time.sleep(attempt + 1)
 
 
-def chunk(client,endpoint,media,folder,a,b,check_active=None):
+def chunk(client,endpoint,media,folder,a,b,check_active=None,notify=None):
     if check_active:check_active()
     path=folder/f'{a}-{b}.json'
     state=json.loads(path.read_text()) if path.exists() else {}
@@ -96,11 +115,14 @@ def chunk(client,endpoint,media,folder,a,b,check_active=None):
         state['job']=matches[0]['id'];put(path,state)
     if 'split' not in state:
         url=endpoint+'/'+state['job']
+        waiting = False
         for poll in range(7200):
             if check_active:check_active()
             response=read_moss(client,url);response.raise_for_status();job=response.json()
-            if job['status'] == 'unknown':
-                raise ValueError('MOSS 分段执行状态待核实，可稍后继续 · ' + state['job'])
+            stale = waiting_for_model(job)
+            if stale != waiting and notify:
+                notify(stale)
+            waiting = stale
             if job['status'] in ('failed','cancelled'):
                 if 'out of memory' in (job.get('error') or '').lower() and length>=24:break
                 raise ValueError('MOSS 分段失败 · '+state['job'])
@@ -129,7 +151,7 @@ def chunk(client,endpoint,media,folder,a,b,check_active=None):
         else:raise ValueError('等待 MOSS 分段超时')
         state['split']=(a+b)//2;put(path,state)
     mid=state['split']
-    return chunk(client,endpoint,media,folder,a,mid,check_active)+chunk(client,endpoint,media,folder,mid,b,check_active)
+    return chunk(client,endpoint,media,folder,a,mid,check_active,notify)+chunk(client,endpoint,media,folder,mid,b,check_active,notify)
 
 
 def translate(segments, folder, ask, progress):

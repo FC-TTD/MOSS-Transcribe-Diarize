@@ -315,11 +315,17 @@ def transcribe(key, d, checkpoint=save, check_active=None):
                 checkpoint(d)
             url=MOSS+'/'+d['moss_id']
             published_segments = None
+            waiting = False
             for poll in range(7200):
                 if check_active:check_active()
                 r=c.get(url)
                 r.raise_for_status()
-                state=r.json()['status']
+                job = r.json()
+                state = job['status']
+                stale = scr_reel.waiting_for_model(job)
+                if stale != waiting and checkpoint is not save:
+                    checkpoint(dict(d, asr_waiting=stale))
+                waiting = stale
                 if state in ('done','waiting_review'):
                     break
                 # Some MOSS workers keep reporting postprocessing after publishing the final segments.
@@ -333,7 +339,7 @@ def transcribe(key, d, checkpoint=save, check_active=None):
                         if isinstance(published_segments,list) and published_segments:
                             break
                         published_segments=None
-                if d.get('resume_long_review') and state in ('unknown','failed','cancelled'):
+                if d.get('resume_long_review') and state in ('failed','cancelled'):
                     raise ReviewTranscriptionUnavailable('长录音转为分段识别')
                 if state in ('failed','cancelled'):
                     raise ValueError('MOSS 转写失败')
@@ -420,6 +426,8 @@ def process_scr_media(key, proposal=False):
         with lock:
             latest = read()
             latest['scr_analysis'] = 'transcribing'
+            if 'asr_waiting' in working:
+                latest['scr_analysis_message'] = scr_reel.WAIT_MESSAGE if working['asr_waiting'] else '正在识别对白'
             if working.get('moss_id'):
                 latest['moss_id'] = working['moss_id']
             write(latest)
@@ -1344,6 +1352,8 @@ def process_return(key, reference):
     def checkpoint(draft):
         check_active()
         fields = {'status':'transcribing'}
+        if 'asr_waiting' in draft:
+            fields['progress'] = scr_reel.WAIT_MESSAGE if draft['asr_waiting'] else '实录转写中'
         if draft.get('moss_id'):
             fields['moss_id'] = draft['moss_id']
         update(fields)
@@ -1371,6 +1381,9 @@ def process_return(key, reference):
         scr_reel.put(STATE/(key+'.review-transcript.'+reference+'.json'),working['segments'])
         script = review_basis(snapshot)
         findings = scr_delivery.compare(script,working['segments'],Fraction(snapshot['rate']),snapshot['origin'])
+    except scr_reel.TranscriptionUnconfirmed as exc:
+        update({'status':'failed','message':str(exc)})
+        return
     except ReviewReplaced:
         return
     except (ValueError,OSError,httpx.HTTPError,KeyError,TypeError,IndexError,HTTPException,subprocess.SubprocessError):

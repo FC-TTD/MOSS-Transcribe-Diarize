@@ -66,3 +66,55 @@ def test_asr_or_candidate_times_alone_are_not_matches():
         {'status':'review','ids':[]}, {'status':'excluded','ids':[0]},
         {'status':'ready','ids':[]}, {'status':'ready','ids':[3]}])
     assert service.scr_import.match_counts(job)==dict(matched=0,pending=2)
+
+
+def test_unknown_asr_never_replays_or_waits(tmp_path, monkeypatch):
+    (tmp_path/'clip.wav').write_bytes(b'fixture')
+    import pytest
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    monkeypatch.setattr(service.shared_media,'draft_path',lambda *args: tmp_path/'clip.wav')
+    monkeypatch.setattr(service,'historical_transcript',lambda *args: None)
+    with patch.object(service.httpx,'Client') as client, patch.object(service.time,'sleep',side_effect=AssertionError('stale polling')):
+        api = client.return_value.__enter__.return_value
+        api.get.return_value.json.return_value = dict(status='unknown',error='node_unavailable')
+        for long in (False,True):
+            d=dict(media='clip.wav',moss_id='fixture',media_sha256='a'*64,resume_long_review=long)
+            with pytest.raises(ValueError,match='转写节点暂不可用') as error:
+                service.transcribe('fixture',d)
+            assert not isinstance(error.value,service.ReviewTranscriptionUnavailable)
+        api.post.assert_not_called()
+        assert api.get.call_count==2
+
+
+def test_stalled_model_is_advisory_and_resumes_same_id(tmp_path, monkeypatch):
+    import time
+    (tmp_path/'clip.wav').write_bytes(b'fixture')
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    monkeypatch.setattr(service.shared_media,'draft_path',lambda *args: tmp_path/'clip.wav')
+    monkeypatch.setattr(service,'historical_transcript',lambda *args: None)
+    stale=dict(status='loading_model',updated_at=time.time()-360)
+    assert not service.scr_reel.waiting_for_model(dict(stale,updated_at=time.time()))
+    assert not service.scr_reel.waiting_for_model(dict(stale,status='transcribing'))
+    with patch.object(service.httpx,'Client') as client, patch.object(service.time,'sleep'):
+        api = client.return_value.__enter__.return_value
+        api.get.return_value.json.side_effect=[stale,stale,dict(status='done'),dict(segments=[{'text':'ok'}])]
+        d=dict(media='clip.wav',moss_id='fixture',media_sha256='a'*64)
+        log=[]
+        service.transcribe('fixture',d,lambda item:log.append(item['asr_waiting']))
+        assert log==[True,False] and d['segments']==[{'text':'ok'}]
+        api.post.assert_not_called()
+
+
+def test_chunked_unknown_never_resubmits(tmp_path):
+    import pytest,time
+    reel=service.scr_reel
+    reel.put(tmp_path/'0-30000.json',{'job':'fixture'})
+    with patch.object(service.httpx,'Client') as client, patch.object(service.time,'sleep'):
+        api=client.return_value
+        api.get.return_value.json.side_effect=[dict(status='loading_model',updated_at=time.time()-400),
+            dict(status='unknown',error='node_unavailable')]
+        log=[]
+        with pytest.raises(reel.TranscriptionUnconfirmed,match='转写节点暂不可用'):
+            reel.chunk(api,'https://example.invalid',None,tmp_path,0,30000,notify=log.append)
+        assert log==[True]
+        api.post.assert_not_called()
