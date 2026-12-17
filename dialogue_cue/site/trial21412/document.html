@@ -790,7 +790,7 @@ function tick(){
   const pair=range.config?.row===j?range.pair:intervals[j];
   if(!reviewTimeline&&sentenceLayouts.has(d.rows[j])){
    const {parts}=sentenceLayouts.get(d.rows[j]);
-   if(parts[0]?.speech&&!range.pointerEditing)return parts.some(p=>p.at<=t&&t<p.end);
+   if(parts.some(p=>p.speech)&&!range.pointerEditing)return parts.some(p=>p.at<=t&&t<p.end);
   }
   return pair[0]<=t&&t<pair[1];
  });
@@ -1167,6 +1167,20 @@ async function drainTimeline(){
  }
  return !error;
 }
+// Whole yellow source marks and the auxiliary arrow share one writer.
+// null means no corresponding timeline action (e.g. a text-only manuscript).
+window.approveSourceCandidate=(source,id,revision)=>{
+ if(!reviewOpen||!hasMedia()||usesReviewTimeline())return null;
+ const i=d.rows.findIndex(r=>r.source===source),row=d.rows[i];
+ if(i<0)return null;
+ if(!id||row.cue_id!==id||d.revision!==revision||!CueTools.pendingCandidate(row)){
+  $('message').textContent='台词已变化，请刷新核对';
+  return false;
+ }
+ if(!trackInterval(i))return null;
+ if($('docRange').dirty||d.scr_role==='reader')return false;
+ return approveTrackCandidate(i)??false;
+};
 function approveTrackCandidate(i,button){
  if(candidateSlots.has(i)&&candidatePreview?.index!==i){
   if(locked()||!window.canLocateCandidate()||$('docRange').dirty)return;
@@ -1267,13 +1281,18 @@ function arrangeCandidates(){
   }
   const unit=(to-from)/run.length;
   run.forEach((i,n)=>{
-   // At an open end keep an existing source anchor if there is one.
-   if((left==null||right==null)&&(d.rows[i].reference_interval||intervals[i]))return;
+   // At an open end prefer unique linked speech, then the existing anchor.
+   if((left==null||right==null)&&(d.rows[i].reference_interval||intervals[i])){
+    const pair=suggestedSpeech(i,left??0,right??last,true);
+    if(pair)candidateSlots.set(i,pair);
+    return;
+   }
    const lo=Math.round(from+n*unit),hi=Math.round(from+(n+1)*unit);
    const length=Math.min(hi-lo,durations[n]);
    if(length<1)return;
    const at=lo+Math.floor((hi-lo-length)/2);
-   candidateSlots.set(i,[at,at+length]);
+   const suggestion=left!=null&&right!=null&&right>left?suggestedSpeech(i,lo,hi):null;
+   candidateSlots.set(i,suggestion??[at,at+length]);
   });
   run=[];
  }
@@ -1295,7 +1314,9 @@ function arrangeCandidates(){
 }
 window.candidateSlotForSource=source=>{
  const i=d.rows.findIndex(r=>r.source===source);
- return candidateSlots.get(i)??(candidatePreview?.index===i?candidatePreview.pair:undefined);
+ if(candidatePreview?.index===i)return candidatePreview.pair;
+ if(d.rows[i]?.timing_edit&&intervals[i])return intervals[i];
+ return candidateSlots.get(i);
 };
 function trackInterval(j){
  if(candidatePreview?.index===j)return candidatePreview.pair;
@@ -2139,52 +2160,105 @@ function alignedSentences(index){
  sentenceLayouts.set(row,{key,segments,parts});
  return parts;
 }
-function fitSentenceSpeech(row,parts,segments){
- if(speechOwners?.rows!==d.rows||speechOwners.revision!==d.revision||speechOwners.segments!==segments){
-  const owners=new Map();
+function speechIndex(segments){
+ if(speechOwners?.rows!==d.rows||speechOwners.revision!==d.revision||speechOwners.segments!==segments||speechOwners.rate!==rate||speechOwners.duration!==d.duration){
+  const owners=new Map(),spans=[];
   for(const other of d.rows){
    if(other.screen_hint)continue;
    for(const id of other.ids||[])owners.set(id,owners.has(id)?null:other);
   }
-  speechOwners={rows:d.rows,revision:d.revision,segments,owners};
+  segments.forEach((seg,id)=>{
+   if(!seg?.text?.trim()||!Number.isFinite(seg.start)||!Number.isFinite(seg.end)||seg.start<0||seg.end<=seg.start)return;
+   const at=Math.floor(seg.start*rate+1e-8),end=Math.ceil(seg.end*rate-1e-8);
+   if(end<=Math.ceil(d.duration*rate))spans.push({id,at,end,seg});
+  });
+  speechOwners={rows:d.rows,revision:d.revision,segments,owners,spans,rate,duration:d.duration};
  }
- const {owners}=speechOwners;
- const ids=row.ids||[];
- const linked=ids.length>0;
+ return speechOwners;
+}
+function availableSpeech(row,s,index){
+ return (!index.owners.has(s.id)||index.owners.get(s.id)===row)&&
+  (!s.seg.reel||!row.source_reel||row.source_reel===s.seg.reel);
+}
+// A distinctive phrase helps position previews only. Never use character
+// overlap to confirm a translation or to change an existing source row.
+function sharesPhrase(text,seg){
+ const clean=value=>value.replace(inlineClock,'').replace(/[^\p{L}\p{N}]/gu,'').toLowerCase();
+ const a=clean(text),b=clean(seg.zh||seg.text);
+ if(a===b&&a.length>=3)return true;
+ for(let n=0;n<=a.length-4;n++)if(b.includes(a.slice(n,n+4)))return true;
+ return false;
+}
+function suggestedSpeech(i,lo,hi,linkedOnly=false){
+ if(d.scr_scenario!=='foreign'||!d.segments?.length)return;
+ const row=d.rows[i],index=speechIndex(d.segments);
+ const nearby=index.spans.filter(s=>s.at>=lo&&s.end<=hi&&availableSpeech(row,s,index));
+ const linked=nearby.filter(s=>index.owners.get(s.id)===row);
+ if(linked.length&&linked.length===row.ids?.length&&linked.every((s,n)=>!n||
+   s.id===linked[n-1].id+1&&s.seg.start>=linked[n-1].seg.end))return [linked[0].at,linked.at(-1).end];
+ if(linkedOnly||row.ids?.length)return;
+ const hits=nearby.filter(s=>sharesPhrase(words(i),s.seg));
+ if(hits.length===1)return [hits[0].at,hits[0].end];
+}
+function fitSentenceSpeech(row,parts,segments){
+ const index=speechIndex(segments),ids=new Set(row.ids||[]);
  const a=parts[0].at,b=parts.at(-1).end;
- // Same inclusive start and exclusive end rounding as the transcription lane.
- const candidates=[];
- const source=linked?ids:segments.keys();
- for(const id of source){
-  const seg=segments[id];
-  if(!seg?.text?.trim()||!Number.isFinite(seg.start)||!Number.isFinite(seg.end)||seg.start<0||seg.start>=seg.end){
-   if(linked)return parts;
-   continue;
+ // Keep a trusted link even when the transcription starts before the
+ // rounded manuscript address. Do not borrow another row's recording.
+ const nearby=index.spans.filter(s=>availableSpeech(row,s,index)&&
+  (s.end>a&&s.at<b||ids.has(s.id)&&s.end>a-rate&&s.at<b+rate));
+ const linked=nearby.filter(s=>ids.has(s.id));
+ const groups=parts.map(()=>[]);
+ if(linked.length===parts.length&&ids.size===parts.length&&linked.every((s,n)=>
+    s.at<parts[n].end+rate&&s.end>parts[n].at-rate)){
+  linked.forEach((s,n)=>groups[n].push(s));
+ }else{
+  // One ASR omission must not shift all subsequent sentences. Associate
+  // each start with its closest plausible clock, keeping pauses intact.
+  for(const s of nearby){
+   const owned=ids.has(s.id);
+   let n=parts.findLastIndex(p=>p.at<=s.at);
+   if(n<0)n=0;
+   if(n+1<parts.length&&s.end>parts[n+1].at&&parts[n+1].at-s.at<=rate&&
+      parts[n+1].at-s.at<s.at-parts[n].at)n++;
+   const part=parts[n];
+   if(!owned){
+    if(s.at<part.at-rate||s.at>part.at+rate||s.end>part.end+rate)continue;
+    if(ids.size&&!sharesPhrase(part.text,s.seg))continue;
+   }
+   groups[n].push(s);
   }
-  const at=Math.floor(seg.start*rate+1e-8),end=Math.ceil(seg.end*rate-1e-8);
-  if(!linked&&(end<=a||at>=b))continue;
-  if(owners.has(id)&&owners.get(id)!==row||seg.reel&&row.source_reel&&seg.reel!==row.source_reel)return parts;
-  if(end<=a||at>=b||end>Math.ceil(d.duration*rate))return parts;
-  candidates.push({at,end});
  }
- // Do not zip a missing or extra speech segment onto its neighbour. For
- // legacy rows without links require a unique nearby start for every clock.
- if(candidates.length!==parts.length)return parts;
- const adjusted=[];
- for(const [n,part] of parts.entries()){
-  const {at,end}=candidates[n];
-  if(at>=part.end||end<=part.at||n&&at<candidates[n-1].end)return parts;
-  if(!linked&&(at<a||end>b||Math.abs(at-part.at)>rate))return parts;
-  adjusted.push({...part,at,end,speech:true});
+ const adjusted=parts.map((part,n)=>{
+  const group=groups[n];
+  if(!group.length)return part;
+  if(group.length>1&&group.some(s=>!ids.has(s.id)))return part;
+  if(group.some((s,k)=>k&&s.seg.start<group[k-1].seg.end))return part;
+  const at=group[0].at,end=group.at(-1).end;
+  if(at>=part.end+rate||end<=part.at-rate)return part;
+  return {...part,at,end,speech:true};
+ });
+ // Protect intentional timing edits, including locked outside edges.
+ if(row.timing_edit||row.foreign_review_kept_time){
+  if(adjusted[0].speech)adjusted[0].at=a;
+  if(adjusted.at(-1).speech)adjusted.at(-1).end=b;
  }
- if(row.timing_edit||row.human_confirmed||row.foreign_review_kept_time){
-  adjusted[0].at=a;adjusted.at(-1).end=b;
+ for(let n=0;n<adjusted.length;n++){
+  const p=adjusted[n],prev=adjusted[n-1];
+  if(p.end<=p.at)return parts;
+  if(!prev||prev.end<=p.at)continue;
+  if(prev.speech&&p.speech){
+   if(prev.end-p.at>1||prev.at>=p.at)return parts;
+   prev.end=p.at;
+  }else if(p.speech&&prev.at<p.at)adjusted[n-1]={...prev,end:p.at};
+  else if(prev.speech&&prev.end<p.end)adjusted[n]={...p,at:prev.end};
+  else return parts;
  }
  return adjusted;
 }
 function projectedPair(j){
  const pair=intervals[j],parts=alignedSentences(j);
- return parts[0]?.speech?[parts[0].at,parts.at(-1).end]:pair;
+ return parts.some(p=>p.speech)?[parts[0].at,parts.at(-1).end]:pair;
 }
 window.seekInlineSentence=(source,clock,embedded)=>{
  if(locked()||punch||opened!==null||locationDraft||newCue||editing!==null||candidatePreview)return;
@@ -2291,7 +2365,7 @@ function scriptCaption(text,t,a,b,role,index){
   if(sentenceCache?.key!==key)sentenceCache={key,parts:sentenceParts(text,a,b)};
   const parts=index==null?sentenceCache.parts:alignedSentences(index);
   const part=parts.find(c=>c.at<=t&&t<c.end);
-  if(!part&&parts[0]?.speech)text='';
+  if(!part&&parts.some(p=>p.speech))text='';
   if(part){text=part.text;a=part.at;b=part.end;clock=part.clock}
  }
  if(clock||litSentence)showSentenceInTable(index,clock);

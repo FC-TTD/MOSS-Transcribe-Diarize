@@ -1105,7 +1105,7 @@ customElements.define('cue-range',class extends HTMLElement{
  renderSentences(label,item){
   const parts=item.sentences;
   label.classList.toggle('sentenceStrip',Boolean(parts?.length));
-  label.parentElement.classList.toggle('speechAligned',Boolean(parts?.[0]?.speech));
+  label.parentElement.classList.toggle('speechAligned',Boolean(parts?.some(p=>p.speech)));
   if(!parts?.length)return;
   const nodes=Array.from(label.childNodes);
   const strip=document.createDocumentFragment();

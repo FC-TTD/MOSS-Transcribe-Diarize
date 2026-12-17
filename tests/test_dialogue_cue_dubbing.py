@@ -64,3 +64,22 @@ class DialogueCueDubbingTest(TestCase):
             with self.subTest(segments=segments, fit=fit):
                 rows = match(["上校！"], segments, [[0]], fit=fit)
                 self.assertEqual(rows[0]["status"], "review")
+
+
+def test_foreign_creative_translation_and_semantic_boundary():
+    line = "好嘞，祝你顺利，船长！"
+    segment = dict(translated_line("当然。祝你顺利。出发吧。"), original="Sure. Good luck. Off you go.")
+    def evaluate(difference, fit="equivalent", ids=(0,)):
+        def call(prompt, data):
+            assert "meaning_difference" in prompt and "字面重合率" in prompt
+            assert data["speech"][0]["original"] == segment["original"]
+            return {"lines":[{"line":0,"parts":[dict(ids=list(ids), fit=fit, meaning_difference=difference)] if ids else []}]}
+        return align([line], [segment], Fraction(24), False, 0, call=call,
+                     references=[dict(role="约翰", seconds=281)])[0]
+    for diff in (0, 30, 50):
+        assert evaluate(diff)["status"] == "ready"
+    for diff in (51, 100, -2, None, False, "0"):
+        assert evaluate(diff)["status"] == "review"
+    assert evaluate(10, ids=())["status"] == "review"
+    assert evaluate(10, fit="uncertain")["status"] == "review"
+    assert evaluate(100, fit="adapted")["status"] == "review"

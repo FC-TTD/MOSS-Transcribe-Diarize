@@ -594,11 +594,23 @@ def test_import_browser(tmp_path):
           const i=testCaption.i,r=d.rows[i],speech=d.segments;
           if(JSON.stringify(intervals[i])!==JSON.stringify(speechCase.interval))throw Error('Changed saved interval');
           r.ids=[0,1];
-          if(alignedSentences(i).some(p=>p.speech))throw Error('Incomplete link');
+          const partial=alignedSentences(i);
+          if(!partial[0].speech||!partial[1].speech||partial[2].speech)throw Error('Incomplete link');
+          r.ids=[0,2];
+          const gap=alignedSentences(i);
+          if(gap[0].at!==122||gap[1].speech||gap[2].at!==197||gap[2].end!==250)throw Error('Missing middle');
+          r.ids=[0,1,2,3];
+          d.segments=[speech[0],speech[1],{text:'continued',start:7.1,end:7.6},speech[2]];
+          const many=alignedSentences(i);
+          if(many[1].at!==149||many[1].end!==183||many[2].at!==197)throw Error('Multiple segments');
+          r.timing_edit=3;
+          const manual=alignedSentences(i);
+          if(manual[0].at!==intervals[i][0]||manual[2].end!==intervals[i][1])throw Error('Manual edges');
+          delete r.timing_edit;d.segments=speech;
           r.ids=[];
           if(!alignedSentences(i).every(p=>p.speech))throw Error('Unique speech');
           d.segments=[...speech,{text:'ambiguous',start:6.2,end:7}];
-          if(alignedSentences(i).some(p=>p.speech))throw Error('Ambiguous speech');
+          if(alignedSentences(i)[1].speech)throw Error('Ambiguous speech');
           d.rows[i]=speechCase.row;d.segments=speechCase.segments;
           setRangeEditor(i);gotoFrame(120);
         }""")
@@ -1233,3 +1245,108 @@ def test_web_split_speech_edges():
         assert row['out']=='01:00:12:00'
     finally:
         service.scr_features.trial.reset(token)
+
+
+@pytest.mark.parametrize('entry',['arrow','popup'])
+def test_candidate_approval(tmp_path,entry):
+    """Exercise both real UI paths through the review and document writers in memory."""
+    play=pytest.importorskip('playwright.sync_api').sync_playwright
+    source=dict(title='海岛来信',revision=1,frame_rate=dict(numerator=24000,denominator=1001,drop_frame=False),
+        cues=[dict(text=t,role='解说',start=f'00:00:0{s}:00',end=None,id='cue'+str(s),reel='R1')
+              for s,t in [(0,'出发。'),(3,'好嘞，祝你顺利，船长！'),(8,'再见。')]])
+    job=service.scr_import.import_project(source)
+    job.update(id=JOB,origin='00:00:00:00',scr_relative_source=True)
+    service.scr_attach_media(job,Path('test.mov'),'e'*64,12,True)
+    job.update(scr_analysis='ready',duration=12,scr_scenario='foreign')
+    service.scr_import.anchor_script(job)
+    for i,(a,b) in enumerate([(0,1),(3,5),(8,10)]):
+        job['rows'][i].update(status='ready',reason='',ids=[],**{'in':f'00:00:{a:02d}:00','out':f'00:00:{b:02d}:00'})
+    row=job['rows'][1]
+    row.update(status='review',reason='待确认',human_confirmed=False,**{'in':None,'out':None})
+    job['segments']=[dict(text='Sure. Good luck. Off you go.',zh='当然。祝你顺利。出发吧。',start=3.4,end=4.8)]
+    before=list(job['lines'])
+    video=tmp_path/'preview.mp4'
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=c=teal:size=320x180:rate=24000/1001',
+                    '-t','12','-c:v','libx264','-movflags','+faststart',str(video)],check=True)
+    writes=[];errors=[]
+    def route(r):
+        name=urlparse(r.request.url).path.split('/')[-1]
+        if r.request.method in ('PUT','PATCH'):
+            body=r.request.post_data_json
+            writes.append((body['action'],body.get('interval'),body.get('cue_id')))
+            with patch.object(service,'record',return_value=job),patch.object(service,'scr_edit_writer',return_value=lambda d:None):
+                try:
+                    reply=(service.save_document if name=='document' else service.edit)(JOB,body)
+                    return r.fulfill(json=reply)
+                except HTTPException as exc:
+                    errors.append(str(exc.detail))
+                    return r.fulfill(status=exc.status_code,json=dict(detail=exc.detail))
+        if name=='document':
+            return r.fulfill(content_type='text/html',body=(TRIAL/'document.html').read_text().replace(
+                '<template id="scrCastPlaceholder"></template>',(SITE/'scr-cast-panel.html').read_text()
+                ).replace('<title>','<meta name="ttd-scr-workspace" content="1"><title>'))
+        if name=='workspace':
+            return r.fulfill(json=dict(service.editor_view(job,True),scr_delivery=dict(project=TASK),scr_role='editor',
+                scr_account='fiction',scr_scenario='foreign',scr_analysis='ready',scr_fixed_script=True,scr_preview_mp4=True))
+        if name=='media':
+            content=video.read_bytes()
+            start=int(r.request.headers.get('range','bytes=0-').split('=')[1].split('-')[0])
+            return r.fulfill(status=206,body=content[start:],content_type='video/mp4',headers={
+                'Accept-Ranges':'bytes','Content-Range':f'bytes {start}-{len(content)-1}/{len(content)}'})
+        if name==JOB:return r.fulfill(json=service.review_view(job))
+        if name=='source-review':return r.fulfill(path=SITE/'index.html')
+        if name.endswith(('.css','.js')) and (SITE/name).exists():return r.fulfill(path=TRIAL/name if (TRIAL/name).exists() else SITE/name)
+        return r.fulfill(json=dict(scope=dict(project=TASK,director=True),items=[],notes={},rows=[],versions=[]))
+
+    with play() as p:
+        browser=p.chromium.launch(channel='chrome',headless=True)
+        page=browser.new_page(viewport=dict(width=1400,height=880))
+        page.set_default_timeout(5000)
+        page.on('pageerror',lambda e:errors.append(str(e)))
+        page.route('**/*',route)
+        page.goto('http://fixture.test/document#'+JOB)
+        page.wait_for_function("media.videoWidth===320 && reviewOpen")
+        frame=page.frame_locator('iframe[src*="source-review"]')
+        mark=frame.locator('#manuscriptText [data-cue="1"]').first
+        mark.wait_for()
+        lane=page.locator('#docRange .rangeLane[data-row="1"]')
+        assert lane.get_attribute('data-review-state')=='candidate'
+        pair=page.evaluate("trackInterval(1)")
+        assert pair==[81,116], pair
+        page.evaluate('''()=>{
+          const saved=d.segments;
+          d.segments=[...saved,{...saved[0],start:5.2,end:5.9}];arrangeCandidates();
+          if(trackInterval(1)[0]===81)throw Error('Repeated translation picked');
+          d.segments=saved;arrangeCandidates();
+        }''')
+        if entry=='popup':
+            mark.click()
+            page.wait_for_function("candidatePreview?.index===1&&!media.seeking")
+            assert not writes
+            page.screenshot(path=tmp_path/'before.png')
+            frame.locator('#bookContext button').filter(has_text='标为台词').click()
+        else:
+            page.evaluate("gotoFrame(70)")
+            page.wait_for_function("!media.seeking && now()===70")
+            lane.locator(".rangeBand").hover()
+            lane.locator(".rangeBand").focus()
+            lane.locator('.approveCue').click()
+        try:
+            page.wait_for_function("!timelineDrain && d.rows[1].status==='ready'")
+            frame.locator('#manuscriptText .bookMatched[data-cue="1"]').first.wait_for()
+        finally:
+            print(entry,pair,writes,errors,page.locator('#message').text_content())
+            page.screenshot(path=tmp_path/'result.png')
+        assert writes==[('range',pair,row['cue_id']),('accept_match',None,row['cue_id'])]
+        assert not errors and job['lines']==before
+        assert lane.get_attribute('data-review-state')=='approved'
+        page.reload()
+        page.wait_for_function("media.videoWidth===320 && reviewOpen")
+        assert lane.get_attribute('data-review-state')=='approved'
+        assert page.evaluate('trackInterval(1)')==pair
+        page.screenshot(path=tmp_path/'reloaded.png')
+        page.set_viewport_size(dict(width=810,height=820))
+        page.evaluate('gotoFrame(90)')
+        page.wait_for_function('!media.seeking && now()===90')
+        assert lane.get_attribute('data-review-state')=='approved'
+        page.screenshot(path=tmp_path/'compact.png')
