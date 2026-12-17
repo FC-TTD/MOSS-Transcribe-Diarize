@@ -73,6 +73,20 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): manager.rerun_job(job.id)
         with self.assertRaises(RuntimeError): manager.delete_job(job.id)
         self.assertTrue(source.exists())
+    def test_stale_loading_cache_observes_final_metadata(self):
+        manager = self.manager(FakeRunner())
+        job, source = manager.create_job_for_upload('sample.wav')
+        source.write_bytes(b'audio')
+        manager._set_status(job, 'loading_model', 0.05)
+        from copy import copy
+        stale = copy(job)
+        stale.updated_at -= 60
+        manager._jobs[job.id] = stale
+        manager._set_status(job, 'unknown', 1.0, error='node_unavailable')
+        self.assertEqual(manager.get_job(job.id).status, 'unknown')
+        with self.assertRaises(RuntimeError): manager.rerun_job(job.id)
+        self.assertTrue(source.exists())
+
     def test_startup_preserves_backup_jobs(self):
         folder = self.path/'old'; folder.mkdir()
         state = dict(id='old', worker_id='backup-native', status='transcribing', input_path=str(folder/'input.wav'), job_dir=str(folder))
