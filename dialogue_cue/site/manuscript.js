@@ -121,6 +121,14 @@ const manuscript = (() => {
  }
  async function classify(dialogue,i=null){
   const excerpt=selection;
+  if(dialogue&&i!=null&&!excerpt&&embedded&&CueTools.pendingCandidate(job.rows[i])&&parent.approveSourceCandidate){
+   const accepted=await keepPosition(()=>parent.approveSourceCandidate(i,job.rows[i].cue_id,job.revision));
+   if(accepted!==null){
+    if(accepted){clear();prompt('已标为台词，可撤销')}
+    else prompt(parent.document.getElementById('message')?.textContent||'请先完成当前编辑');
+    return;
+   }
+  }
   const ok=await keepPosition(()=>dialogue?stageCandidate(i,excerpt):changeRow('book_non_dialogue',i,null,null,excerpt||{}));
   if(!ok){prompt(el('topnote').textContent);return}
   clear();
@@ -235,7 +243,7 @@ const manuscript = (() => {
  }
  function roleBadge(badge,name,target,headingLine=null){
   badge.classList.add('bookRole');CueTools.colorBadge(badge,name,job);
-  badge.tabIndex=0;badge.setAttribute('role','button');badge.setAttribute('aria-label','绑定角色 · '+name);
+  badge.tabIndex=0;badge.setAttribute('role','button');badge.setAttribute('aria-label','绑定角色 · '+(name||'未注明角色'));
   badge.onclick=e=>{
    if(!getSelection().isCollapsed&&e.detail)return;
    getSelection().removeAllRanges();clear();
@@ -463,7 +471,12 @@ const manuscript = (() => {
    else (tails.get(target)||target).after(slot);
    tails.set(target,slot);insertionSlots.set(n.added.added_id,slot);
   }
-  if(sheet?.table)scrSourceTable.filterSource(text,sheet.header)?.addEventListener('change',positionNotes);
+  if(sheet?.table)scrSourceTable.filterSource(text,sheet.header,(cell,i,row)=>{
+   if(!job.rows[i])return;
+   const badge=scrSourceTable.roleLabel(cell);
+   row.dataset.filterRole=badge.textContent.trim();
+   roleBadge(badge,roleText(i),i);
+  })?.addEventListener('change',positionNotes);
   marginItems=notes;
   if(noteProject!==key||noteRevision!==job.revision){
    if(noteProject!==key){personalNotes={};personalRanges={}}

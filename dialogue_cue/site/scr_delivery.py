@@ -478,9 +478,10 @@ def deliver(final, kind, part, language='zh', columns=None, parallel=False):
     tables = dict(zip(('script','cast','crew'),(
         dialogue,names_table(final['cast'],fields,parallel,language),names_table(final['crew'],fields,parallel,language))))
     labels = dict(zip(tables,titles))
-    data = dict(revision=script['review_edition']['revision'],rate=final['rate'],origin=final['origin'],
+    revision=final.get('task_revision') or script['review_edition']['revision']
+    data = dict(revision=revision,rate=final['rate'],origin=final['origin'],
                 title=final['title'],lines=[],edition_label=('Final v' if english else '最终版 v')+
-                str(script['review_edition']['revision'])+' · '+final['rate']+' fps',
+                str(revision)+' · '+final['rate']+' fps',
                 signoff=('Prepared by ______________    Approved by ______________    Date ______________'
                          if english else '编制 ______________　　签定 ______________　　日期 ______________'))
     name = f'final-v{data["revision"]}'

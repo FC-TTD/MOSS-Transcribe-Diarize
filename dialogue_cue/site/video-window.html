@@ -11,15 +11,31 @@ video{width:100%;height:100%;object-fit:contain;min-height:0}
 .caption{position:absolute;max-width:90%;margin:0;padding:3px 8px;color:white;background:#101713c9;
  text-align:center;white-space:pre-line;font-size:clamp(16px,2.15vw,32px);line-height:1.3;pointer-events:none}
 .caption:empty,#message:empty{display:none}
-#speech{top:3%}#dialogue{bottom:7%}
+#captionStack{position:absolute;bottom:max(7%,48px);width:94%;max-height:36%;overflow:auto;display:flex;flex-direction:column;align-items:center;pointer-events:none}
+#captionStack .caption{position:static;max-width:min(90%,calc(var(--reading-width,24em) + 16px))}
+.caption{overflow-wrap:anywhere;font-size:max(12px,calc(clamp(12px,2.15vw,32px) * var(--overlay-size,1)))}
+#speech{width:max-content;font-size:min(var(--speech-fit,100px),max(12px,calc(clamp(12px,2.15vw,32px) * var(--overlay-size,1))));top:3%;left:50%;transform:translateX(-50%);max-height:36%;overflow:hidden;color:#ffe6ae}
+main:has(#message:not(:empty)) #speech{top:max(3%,48px)}
 button,#message{position:absolute;bottom:10px;margin:0;padding:6px 10px;border:1px solid #91aa9a;
  border-radius:5px;background:#182820;color:#fff;font:inherit}
 button{right:12px;cursor:pointer}#message{left:12px}
+
+.overlaySize{display:inline-flex;align-items:center;gap:5px;flex:none;font:500 13px system-ui,sans-serif;color:#f4faf6;white-space:nowrap}
+.overlaySize output{width:44px;text-align:center;color:inherit;font:500 13px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.overlaySize button{width:32px;height:27px;padding:0;border:1px solid #ffffff36;border-radius:5px;background:#ffffff20;color:inherit;font:600 17px/1 system-ui;cursor:pointer;position:static}
+.overlaySize button:hover:enabled{background:#ffffff40}
+.overlaySize button:focus-visible{outline:2px solid #b8f1d5}
+.overlaySize button:disabled{opacity:.45;cursor:default}
+
+main>.overlaySize{position:absolute;bottom:12px;left:12px;padding:3px 6px;background:#12221cda;border-radius:6px}
+main:has(.overlaySize) #message{bottom:auto;top:10px}
+@media(max-width:380px){.overlaySize span{display:none}}
 </style>
 <main>
   <video id="picture" muted playsinline></video>
   <p id="speech" class="caption"></p>
-  <p id="dialogue" class="caption"></p>
+  <div id="captionStack">
+  <p id="dialogue" class="caption"></p></div>
   <p id="message" role="status"></p>
   <button type="button" id="fullscreen">全屏</button>
 </main>

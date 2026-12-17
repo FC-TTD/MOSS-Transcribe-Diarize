@@ -88,11 +88,11 @@ def sign_in(body):
         with httpx.Client(base_url=origin, timeout=8, trust_env=False) as client:
             health = client.get('/health').json()
             if health.get('fiction_only') is not preview() or health.get('service') != 'ttd-prompter-accounts':
-                raise HTTPException(503, '此入口仅连接 Stage 测试账号')
-            response = client.post('/v1/login', json={'username':username, 'password':password, 'device':'SCR Web Stage'})
+                raise HTTPException(503, '此入口仅连接 隔离测试账号')
+            response = client.post('/v1/login', json={'username':username, 'password':password, 'device':'SCR Web Test'})
             result = response.json()
     except (httpx.HTTPError, ValueError):
-        raise HTTPException(503, 'Stage 测试账号服务暂不可用')
+        raise HTTPException(503, '隔离测试账号服务暂不可用')
     if not response.is_success:
         raise HTTPException(response.status_code, result.get('message','登录失败'))
     if result.get('user', {}).get('must_change') or result.get('must_change'):
@@ -144,6 +144,8 @@ async def authorize_scope(request, call_next):
                                     'GET' if request.method in ('GET','HEAD') else 'POST',{} if request.method not in ('GET','HEAD') else None)
             request.state.scr_role = scope['role']
             request.state.scr_delivery = {field: scope.get(field) for field in ('project','submitted','adopted')}
+            if scope.get('adoption'):
+                request.state.scr_delivery['adoption'] = scope['adoption']
         except HTTPException as err:
             return JSONResponse({'detail':err.detail},status_code=err.status_code)
     return await call_next(request)

@@ -1,7 +1,9 @@
 """Read SCR source cues without rewriting their original timecodes."""
 from bisect import bisect_left, bisect_right
+import scr_features
 import math
 import re
+from uuid import uuid5, NAMESPACE_URL
 from fractions import Fraction
 
 import document_timing as timing
@@ -33,7 +35,17 @@ def header_fields(cells):
         value = HEADER_SPACING.sub(' ', cell.strip().lower())
         for key, aliases in HEADERS.items():
             if value in aliases:
-                columns.setdefault(key, index)
+                # A bilingual script can put the original dialogue first.
+                # Review the Chinese column and retain both in the source sheet.
+                if scr_features.enhanced_tables() and key=='text' and value in ('中文台词','中文对白','译文台词'):
+                    columns[key]=index
+                else:
+                    columns.setdefault(key, index)
+                break
+    if scr_features.enhanced_tables() and 'text' not in columns and ('role' in columns or 'range' in columns or 'in' in columns):
+        for i, cell in enumerate(cells):
+            if cell.strip().lower() in ('原文','外文台词','英文台词','英文对白','原文台词','original dialogue','dialog','original'):
+                columns['text'] = i
                 break
     return columns if 'text' in columns else {}
 
@@ -104,6 +116,63 @@ def review_lines(lines):
     return [line for line in lines[stamp+1:] if not re.match(r'^(?:编制|Prepared by)\s*_',line)]
 
 
+_INLINE_TC = re.compile(r'[（(]\s*(?:(\d{1,2})[:：])?([0-5]?\d)[:：]([0-5]\d)\s*[）)]')
+
+
+def _assign_import(draft, intervals):
+    """Expand reliable in-line time addresses on new drafts only. Keep the source intact."""
+    if not scr_features.trial.get() or draft.get('scr_source_mode') == 'untimed':
+        return timing.assign(draft, intervals)
+    rate, drop, origin = timing.base(draft)
+    expanded, pairs = [], []
+    rows = draft['rows']
+    for i, (row, pair) in enumerate(zip(rows, intervals, strict=True)):
+        source = row['source_values']
+        text = source['text']
+        start = source_frame(source.get('in'), rate, drop, 0)
+        end = source_frame(source.get('out'), rate, drop, 0)
+        limit = end
+        if i+1 < len(rows) and rows[i+1].get('source_reel') == row.get('source_reel'):
+            next_start = source_frame(rows[i+1]['source_values'].get('in'), rate, drop, 0)
+            if next_start is not None and (limit is None or next_start < limit):
+                limit = next_start
+        cuts = []
+        if (not drop and start is not None and draft['lines'][row['line']][row['a']:row['b']] == text
+                and not re.search('[,.]', source['in'])):
+            for marker in _INLINE_TC.finditer(text):
+                hour, minute, second = marker.groups()
+                address = f"{int(hour or source['in'].split(':')[0]):02}:{int(minute):02}:{second}:00"
+                at = source_frame(address, rate, drop, 0)
+                left = cuts[-1][1] if cuts else 0
+                if (at is None or at <= (cuts[-1][2] if cuts else start)
+                        or limit is not None and at >= limit or not text[left:marker.start()].strip()
+                        or not text[marker.end():].strip()):
+                    cuts = []
+                    break
+                cuts.append((marker.start(), marker.end(), at, address))
+        if not cuts:
+            expanded.append(row)
+            pairs.append(pair)
+            continue
+        stop = source.get('out','')
+        points = [(0, 0, start, source['in']), *cuts, (len(text), len(text), end, stop)]
+        for n, (_, a, at, address) in enumerate(points[:-1]):
+            b, _, until, stop = points[n+1]
+            a += len(text[a:b])-len(text[a:b].lstrip())
+            value = text[a:b].rstrip()
+            part = dict(row, a=row['a']+a, b=row['a']+a+len(value), corrected_text=value, ids=[],
+                        inline_time=True, source_values={**source, 'text':value, 'in':address, 'out':stop})
+            if n and row.get('cue_id'):
+                part['cue_id'] = uuid5(NAMESPACE_URL, f"{row['cue_id']}:{address}").hex
+            expanded.append(part)
+            pairs.append([at-origin, until-origin] if until is not None and origin <= at < until else None)
+    if len(expanded) != len(rows):
+        for order, row in enumerate(expanded):
+            row['order'] = order
+        draft['rows'] = expanded
+    timing.assign(draft, pairs)
+
+
 def import_document(name, data, draft, mode='auto', *, review=False):
     lines = read_document(name,data,preserve_table=True)
     if review:lines=review_lines(lines)
@@ -124,7 +193,8 @@ def import_document(name, data, draft, mode='auto', *, review=False):
         label = raw.strip(' \t')
         if '\t' not in label:
             heading = timing.SCENE.search(label)
-            title = first_header is not None and line<first_header and DOCUMENT_TITLE.search(label)
+            title = first_header is not None and line<first_header and (
+                DOCUMENT_TITLE.search(label) or scr_features.enhanced_tables() and re.fullmatch(r'《.+》|第\s*[零〇一二三四五六七八九十百0-9]+\s*集',label))
             reel = re.fullmatch(r'第[一二三四五六七八九十百0-9]+本',label)
             if heading or title or reel:
                 if heading or reel:scene = label
@@ -165,7 +235,13 @@ def import_document(name, data, draft, mode='auto', *, review=False):
         if not any(original.values()):
             continue
         text = original['text']
-        at = max(0,raw.rfind(text))
+        # A translation or note may repeat the dialogue. Anchor edits to the declared column.
+        if scr_features.enhanced_tables() and 'text' in header and len(raw.split('\t')) > header['text']:
+            cells = raw.split('\t')
+            cell = cells[header['text']]
+            at = sum(len(c)+1 for c in cells[:header['text']]) + len(cell)-len(cell.lstrip())
+        else:
+            at = max(0,raw.rfind(text))
         row = dict(line=line,a=at,b=min(len(raw),at+len(text)),order=line,
                    role=speaker_name(original['role']),corrected_text=text,ids=[],status='review',
                    group='对白' if original['role'] else '正文',section=section,
@@ -188,7 +264,7 @@ def import_document(name, data, draft, mode='auto', *, review=False):
     detected = 'timed' if len(consumed)==len(rows) else 'mixed' if consumed else 'untimed'
     draft.update(rows=rows,other_rows=extras,groups=[g for g in timing.DEFAULT_GROUPS if any(r['group']==g for r in rows)],
                  split_version=2,timing='tap',scr_source_mode=mode,scr_source_type=detected)
-    timing.assign(draft,intervals)
+    _assign_import(draft, intervals)
     return draft
 
 
@@ -217,6 +293,84 @@ def preview(draft):
                 before_origin=early, first_early=first, origin=draft['origin'])
 
 
+def project_scenario(job):
+    """Respect explicit choices. Only infer a mode for unclassified shared scripts."""
+    prior = job.get('scr_scenario') or 'original'
+    if (job.get('source_format') != 'project' or job.get('scr_scenario_explicit')
+            or prior == 'foreign'):
+        return prior
+    if re.search(r'译制|中文配音|外语|dubbed', job.get('title') or '', re.I):
+        return 'foreign'
+    # Older project imports defaulted to original even for English narration.
+    speech = [s.get('text','') for s in job.get('segments', []) if s.get('text','').strip()]
+    if len(speech) >= 3 and any(re.search(r'[一-鿿]', r.get('subtitle_text','')) for r in job.get('rows', [])):
+        foreign = sum(bool(re.search(r'[a-zA-Z]{2,}', text)) and not re.search(r'[一-鿿]', text)
+                      for text in speech)
+        if foreign >= .8 * len(speech):
+            return 'foreign'
+    return prior
+
+
+def match_counts(job):
+    """ASR segments, provisional timecodes and candidate links are not accepted matches."""
+    lines = [row for row in job.get('rows', []) if row.get('status') not in ('excluded','merged')
+             and not row.get('kind') and row.get('role') not in ('画面字幕','上屏字幕','片头字幕')]
+    size = len(job.get('segments', []))
+    matched = sum(row.get('status') == 'ready' and
+                  any(type(i) is int and 0 <= i < size for i in (row.get('ids') or []))
+                  for row in lines)
+    return dict(matched=matched, pending=sum(row.get('status') == 'review' for row in lines))
+
+
+def import_project(source):
+    """Build a review draft from the shared task's structured dialogue rows."""
+    base = source['frame_rate']
+    rate = Fraction(base['numerator'], base['denominator'])
+    drop = base['drop_frame']
+    rows, lines, stamps, starts = [], [], [], []
+    for index, cue in enumerate(source['cues']):
+        text, role = cue['text'], cue['role']
+        start, end = cue['start'] or '', cue['end'] or ''
+        lines.append(text)
+        rows.append(dict(line=index, a=0, b=len(text), order=index, role=role,
+                         corrected_text=text, cue_id=cue['id'], source_reel=cue['reel'], ids=[], status='review',
+                         group='对白' if role else '正文', section=cue['reel'],
+                         source_values={'in': start, 'out': end, 'role': role, 'text': text}))
+        pair = None
+        try:
+            if start:
+                start_frame = frame(start, rate, drop)
+                starts.append(start_frame)
+                if end:
+                    end_frame = frame(end, rate, drop)
+                    if start_frame < end_frame and clock(end_frame, rate, drop)[:2] < '24':
+                        pair = (start_frame, end_frame)
+        except ValueError:
+            pass
+        stamps.append(pair)
+    if not rows:
+        raise ValueError('该任务还没有可供审校的中央台本')
+    origin = min(starts, default=0)
+    intervals = [[pair[0]-origin, pair[1]-origin] if pair else None for pair in stamps]
+    has_time = [bool(row['source_values']['in'] or row['source_values']['out']) for row in rows]
+    source_type = 'timed' if all(has_time) else 'mixed' if any(has_time) else 'untimed'
+    draft = dict(kind='document', title=source['title'], revision=1, status='待校对',
+                 source_format='project', segments=[], rate=str(rate), origin=clock(origin, rate, drop),
+                 lines=lines, rows=rows, other_rows=[],
+                 groups=[g for g in timing.DEFAULT_GROUPS if any(r['group']==g for r in rows)],
+                 timing='tap', pace=220, split_version=2, open_frame=None,
+                 scr_source_type=source_type, scr_source_mode='auto', scr_scenario='original',
+                 scr_director_confirmation=True, scr_project_source_revision=source['revision'])
+    if scr_features.trial.get():
+        declared = source.get('scr_scenario') or source.get('scenario')
+        if declared in ('foreign','original'):
+            draft.update(scr_scenario=declared, scr_scenario_explicit=True)
+        else:
+            draft['scr_scenario'] = project_scenario(draft)
+    _assign_import(draft, intervals)
+    return draft
+
+
 def source_frame(value, rate, drop, origin):
     """Convert a sheet address or a relative subtitle timestamp to media frames."""
     if not value:
@@ -238,6 +392,31 @@ def _group_starts(starts):
     return groups
 
 
+def sheet_origin(job, origin):
+    # Preserve the verbatim sheet. Relative IN/OUT use the picture's first frame as zero.
+    if job.get('scr_sheet_zero') is not None:return job['scr_sheet_zero']
+    return 0 if job.get('scr_relative_source') else origin
+
+
+def anchor_script(job):
+    # Manual calibration defines the script clock at video frame zero.
+    # Refresh only imported, unconfirmed source placements, never hand edits or ASR spans.
+    job.pop('scr_relative_source', None)
+    job['scr_fixed_script'] = True
+    intervals = source_intervals(job)
+    rate, drop, origin = timing.base(job)
+    for i, row in enumerate(job['rows']):
+        if (row.get('status')!='review' or not source_timing_pending(row) or row.get('ids')
+                or not row.get('reason','').startswith('原台本') or not row.get('source_values')):
+            continue
+        pair = intervals.get(i)
+        if pair:
+            row['in'],row['out'] = (clock(origin+at, rate, drop) for at in pair)
+        else:
+            row.pop('in',None)
+            row.pop('out',None)
+
+
 def source_intervals(job):
     """Map supplied source timecodes to picture-relative review intervals."""
     if 'duration' not in job or job.get('kind') != 'media':
@@ -253,7 +432,7 @@ def source_intervals(job):
         if row.get('role') in ('画面字幕', '上屏字幕', '片头字幕'):
             continue
         source = row.get('source_values') or {}
-        start, end = (source_frame(source.get(field), rate, drop, origin) for field in ('in', 'out'))
+        start, end = (source_frame(source.get(field), rate, drop, sheet_origin(job, origin)) for field in ('in', 'out'))
         if start is not None and 0 <= start < limit:
             sources[index] = (start, end)
         elif not source.get('in') and end is not None and 0 < end <= limit:
@@ -327,7 +506,7 @@ def cue_references(job):
                 fixed[i] = pair
         if job.get('scr_source_mode')!='untimed' and source.get('in'):
             refs[i] = None
-            start = source_frame(source['in'],rate,drop,origin)
+            start = source_frame(source['in'],rate,drop,sheet_origin(job, origin))
             if start is not None and 0 <= start < limit:
                 starts[i] = start
     # A yellow result is auditioned at the director's original timestamp. A
@@ -342,7 +521,7 @@ def cue_references(job):
                     continue
                 source = row['source_values']
                 if source.get('out'):
-                    end = source_frame(source['out'],rate,drop,origin)
+                    end = source_frame(source['out'],rate,drop,sheet_origin(job, origin))
                 else:
                     length = timing.reading_frames(row.get('subtitle_text') or source.get('text',''),rate,230)
                     end = min(next_start, start + max(math.ceil(rate*1.2),length))
@@ -357,7 +536,7 @@ def cue_references(job):
             continue
         row = job['rows'][i]
         start = starts[i]
-        end = source_frame(row['source_values'].get('out'),rate,drop,origin)
+        end = source_frame(row['source_values'].get('out'),rate,drop,sheet_origin(job, origin))
         if end is None:
             if counts[start] > 1:
                 continue

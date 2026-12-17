@@ -15,6 +15,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
     ):
         pytest.skip("Needs Chrome and ffmpeg")
     scr = Path(__file__).resolve().parents[1] / "dialogue_cue" / "site"
+    trial = scr / "trial21412"
     D = tmp_path
     (D / "clocks").mkdir()
     for i in range(1, 13):
@@ -81,7 +82,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         if path == "document":
             return r.fulfill(
                 content_type="text/html",
-                body=(scr / "document.html")
+                body=(trial / "document.html")
                 .read_text()
                 .replace(
                     '<template id="scrCastPlaceholder"></template>',
@@ -91,6 +92,9 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                     "<title>", '<meta name="ttd-scr-workspace" content="1"><title>'
                 ),
             )
+        if path == "rec-receipt":
+            return r.fulfill(json=dict(project="mock",submitted=3,adopted=3,
+                adoption=dict(version=3,name="录音乙",at=1797312000)) if posts else dict(project="mock"))
         if path == "workspace":
             return r.fulfill(json=data)
         if path == "submissions" and r.request.method == "POST":
@@ -99,7 +103,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                 json=dict(revision=3, delivery=dict(project="mock", submitted=3))
             )
         if path.endswith((".js", ".css")) and (scr / path).is_file():
-            return r.fulfill(path=scr / path)
+            return r.fulfill(path=(trial / path) if (trial / path).is_file() else scr / path)
         return r.fulfill(
             json=dict(
                 scope=dict(
@@ -123,9 +127,9 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)) or print("ERROR", e))
         page.route("**/*", route)
-        page.goto("http://fixture.test/document#" + "a" * 32)
-        page.locator("#qcTools").wait_for()
-        page.locator("#qcTools").click()
+        page.goto("http://fixture.test/document?panel=media#" + "a" * 32)
+        assert page.locator("#sourceHeader button, #sourceHeader a").count() == 0
+        page.evaluate("if(!qcImportDialog.open)openReviewTools()")
         for n in (5, 12):
             page.locator("#qcVideoFile").set_input_files(
                 [str(D / f"clocks/R{i}.mp4") for i in range(n, 0, -1)]
@@ -160,7 +164,7 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                     )
                     < 0.022
                 )
-            page.locator("#qcTools").click()
+            page.evaluate("if(!qcImportDialog.open)openReviewTools()")
             page.screenshot(path=D / f"play{n}.png")
             page.set_viewport_size(dict(width=390, height=820))
             page.screenshot(path=D / f"narrow{n}.png")
@@ -178,21 +182,176 @@ def test_local_reels_and_one_click_delivery(tmp_path):
             page.evaluate("gotoFrame(90012)")
             page.wait_for_function("qcSeek===null && !media.seeking")
             assert abs(page.evaluate("media.currentTime") - 11.4) < 0.022
-            page.locator("#qcTools").click()
+            page.evaluate("if(!qcImportDialog.open)openReviewTools()")
 
         page.locator("#closeQC").click()
         page.evaluate("gotoFrame(74);run()")
         page.wait_for_function(
             "qcAssets.video.number===2&&qcSeek===null&&!media.paused"
         )
-        page.evaluate("pause();openRecordingExport()")
+        # Exercise a real pointer seek while video is rolling, and again while stopped.
+        axis = page.locator("#docRange .rangeAxis")
+        axis.wait_for(timeout=2500)
+        page.evaluate("gotoFrame(90005);run()")
+        page.wait_for_function("qcSeek===null && !media.paused")
+        page.evaluate("window.unexpectedPauses=0;media.addEventListener('pause',()=>window.unexpectedPauses++)")
+        for fraction in (.65,.42,.57):
+            axis.click(position={"x":axis.bounding_box()["width"]*fraction,"y":5})
+            page.wait_for_function("!media.paused && !media.seeking",timeout=3000)
+            t = page.evaluate("media.currentTime")
+            page.wait_for_function("t=>media.currentTime>t+.04",arg=t,timeout=2000)
+        assert page.evaluate("window.unexpectedPauses") == 0
+        page.wait_for_function("anchor!==null && !media.paused && !media.seeking",timeout=3000)
+        page.evaluate("pause()")
+        axis.click(position={"x":axis.bounding_box()["width"]*.55,"y":5})
+        assert page.evaluate("anchor===null && media.paused")
+        page.evaluate("openRecordingExport()")
         page.locator("#submitEdition").wait_for()
         page.locator("input[value=work_note]:visible").first.check()
         for w in (1300, 420):
             page.set_viewport_size(dict(width=w, height=850))
             page.screenshot(path=D / f"scr{w}.png")
         assert page.locator("#confirmRecording").count() == 0
+        page.evaluate("""()=>{
+         window.backupRequest=request;
+         request=async(path,opts)=>{
+          if(!path.endsWith('/submissions'))return backupRequest(path,opts);
+          await new Promise(resolve=>window.allowFailure=resolve);
+          throw Object.assign(Error('版本已更新'),{status:409});
+         }
+        }""")
+        page.locator("#submitEdition").click()
+        page.wait_for_function("!!window.allowFailure")
+        assert page.locator("#submitEdition").is_disabled()
+        assert "正在保存" in page.locator("#recordingExportStatus").inner_text()
+        page.evaluate("allowFailure()")
+        page.wait_for_function("recordingExportStatus.textContent.includes('提交失败')")
+        assert "版本已更新" in page.locator("#recordingExportStatus").inner_text()
+        page.evaluate("request=backupRequest")
         page.locator("#submitEdition").click()
         page.wait_for_function("d.submitted_revision===3")
         assert len(posts) == 1 and posts[0]["share_work_notes"]
+        assert "已送达 REC" in page.locator("#recordingExportStatus").inner_text()
+        for w in (1300,420):
+            page.set_viewport_size(dict(width=w,height=850))
+            assert page.locator("#recordingExportStatus").evaluate("el=>getComputedStyle(el).display===`block`&&el.scrollWidth<=el.clientWidth+1")
+            page.screenshot(path=D / f"receipt{w}.png")
+        page.wait_for_function("document.getElementById('scrDeliveryStatus').textContent.includes('录音乙')", timeout=8500)
+        assert "已采纳 v3" in page.locator("#recordingExportStatus").inner_text()
+        assert len(posts)==1
+        for width in (420,1300):
+            page.set_viewport_size(dict(width=width,height=850))
+            page.screenshot(path=D / f"adopted{width}.png")
+        # An assigned list uses the same reel clock inputs and can switch without reimporting.
+        def assigned(r):
+            path = urlparse(r.request.url).path.split("/")[-1]
+            if path == "shared-media":
+                return r.fulfill(json={"choices": [
+                    dict(kind="video", name=f"R{i}.mp4", origin=f"0{i}:00:00:00",
+                         clockLabel="25 fps", reel=i, available=True, id=str(i))
+                    for i in (2, 1)]})
+            if path == "reel-video":
+                from urllib.parse import parse_qs
+                i = int(parse_qs(urlparse(r.request.url).query)["asset"][0])
+                return r.fulfill(path=D / f"clocks/R{i}.mp4")
+            return route(r)
+
+        page.route("**/*", assigned)
+        page.goto("http://fixture.test/document?panel=media#" + "a" * 32)
+        second = page.locator("#qcReelStarts input").nth(1)
+        second.wait_for()
+        second.fill("02000012")
+        second.press("Tab")
+        page.locator("#closeQC").click()
+        page.reload()
+        page.locator("#reelPlaylist").select_option("1")
+        page.wait_for_function("qcSeek===null && stamp(now())==='02:00:00:12'")
+        assert page.locator("#sourceHeader button,#sourceHeader a").count() == 0
+        # Transparent native selector spans both the disclosure and the whole filename.
+        for scheme, width in (("light", 1360), ("dark", 390)):
+            page.emulate_media(color_scheme=scheme)
+            page.set_viewport_size(dict(width=width, height=900))
+            page.wait_for_function("reelText.textContent.startsWith('R2')")
+            assert page.locator("#reelLine").evaluate("""el=>{
+                const box=el.getBoundingClientRect(), pick=el.querySelector('select');
+                return box.width>30 && box.right<=innerWidth && getComputedStyle(pick).opacity==='0'
+                  && [3, box.width/2, box.width-2].every(x=>document.elementFromPoint(box.x+x,box.y+box.height/2)===pick)
+            }""")
+            page.screenshot(path=D / f"playlist-{scheme}.png")
+        assert page.locator('#scrNotify').is_visible()
+        assert page.locator('#scrNotify').get_attribute('href')=='./?task=mock&panel=notify'
+        # A watermarked local encode uses the project clock even if its own
+        # name, length and embedded first frame differ. No server write.
+        data.update(media="server-master.mov",duration=200)
+        watermark=D/"导演水印版-仅审阅.mp4"
+        shutil.copyfile(D/"clocks/R2.mp4",watermark)
+        writes=[]
+        page.on("request",lambda req:writes.append(req.url) if req.method!="GET" else None)
+        page.goto("http://fixture.test/document?panel=local#"+"a"*32)
+        page.locator("#qcImportDialog").wait_for(state="visible")
+        page.locator("#qcVideoFile").set_input_files(str(watermark))
+        page.wait_for_function("qcAssets.video?.items?.length===1 && qcKind==='video'")
+        assert page.locator("#qcReelStarts input").input_value()=="01:00:00:00"
+        assert "时长" in page.locator("#qcVideoError").inner_text()
+        assert page.evaluate("d.media==='server-master.mov' && media.src.startsWith('blob:')")
+        assert not writes
+        for w in [1360,390]:
+            page.set_viewport_size(dict(width=w,height=870))
+            page.locator('#qcImportDialog').screenshot(path=D/f'local-{w}.png')
+        page.evaluate('media.play()')
+        page.wait_for_function("media.currentTime>0 && !media.paused")
+        local_length=page.evaluate('()=>{media.pause();return media.duration}')
+        page.locator('#resetVideo').click()
+        assert page.evaluate("!qcAssets.video && d.media==='server-master.mov'")
+        data['duration']=local_length
+        page.reload()
+        page.locator('#qcImportDialog').wait_for(state='visible')
+        page.locator('#qcVideoFile').set_input_files(str(watermark))
+        page.locator('#qcVideoError').filter(has_text='项目原片不变').wait_for()
+        assert page.locator('#qcReelStarts input').input_value()=='01:00:00:00'
+        assert not writes
+        page.locator('#qcImportDialog').screenshot(path=D/'local-equal.png')
+        del data['media'],data['duration']
+        # Without video SCR uses its own paper and inline annotations instead of the iframe.
+        page.unroute("**/*", assigned)
+        page.goto("about:blank")
+        data["intervals"][1] = None
+        data["timing"] = "tap"
+        page.goto("http://fixture.test/document#" + "a" * 32)
+        for scheme, width in (("dark", 1420), ("light", 390)):
+            page.emulate_media(color_scheme=scheme)
+            page.set_viewport_size(dict(width=width, height=900))
+            for selector in ("#scrOriginalPage mark.scrOriginalPending", "#scrOriginalPage mark.scrOriginalMatched", "#scrReviewDetail strong"):
+                node = page.locator(selector).first
+                node.wait_for(state="visible")
+                assert node.evaluate("el=>getComputedStyle(el).color") == "rgb(32, 54, 46)"
+            page.screenshot(path=D / f"paper-{scheme}.png")
+        # Synthetic slow writes must not disable the range or replay the same cue twice.
+        result = page.evaluate("""async()=>{
+          const original=request, writes=[];
+          const first=document.createElement('button'),second=document.createElement('button');
+          let unlock;const delayed=new Promise(resolve=>unlock=resolve);
+          d.rows[0].source=0;d.rows[1].source=1;d.rows[1].status="review";
+          request=async(path,options)=>{
+            if(options?.method!=='PATCH')return original(path,options);
+            const body=JSON.parse(options.body);
+            writes.push([body.action,body.cue_id,body.revision]);
+            await delayed;
+            return {json:async()=>({revision:body.revision+1,cue_id:body.cue_id})};
+          };
+          const prev=hasMedia;hasMedia=()=>true;
+          const initial=d.revision;
+          const job=queueTimeline(0,first,true);
+          queueTimeline(0,first,true);
+          queueTimeline(1,second,false);
+          hasMedia=prev;
+          const immediate=first.disabled&&second.disabled&&!$('docRange').inert;
+          await new Promise(resolve=>setTimeout(resolve,100));
+          const pending=writes.length;
+          unlock();await job;request=original;
+          return {immediate,pending,writes,initial};
+        }""")
+        assert result["immediate"] and result["pending"]==1, result
+        assert result["writes"]==[["foreign_review","line-1",result["initial"]],
+                                   ["accept_match","line-2",result["initial"]+1]]
         assert not errors, errors
