@@ -330,6 +330,16 @@ class JobManager:
         path = self._job_file(job_id)
         cached = self._jobs.get(job_id)
         if cached and cached.worker_id == self.worker_id and cached.status in ACTIVE_STATES:
+            # A concurrent read may cache an older copy of the worker's job.
+            # Trust only a newer, atomically persisted outcome for the same owner.
+            if time.time() - cached.updated_at >= 8:
+                current = JobRecord.from_dict(json.loads(path.read_text(encoding="utf-8")))
+                if (current.id == job_id and current.worker_id == cached.worker_id
+                        and current.updated_at >= cached.updated_at
+                        and current.status in TERMINAL_STATES | {"unknown"}
+                        and self._jobs.get(job_id) is cached):
+                    self._jobs[job_id] = current
+                    return current
             return cached
         try:
             job = JobRecord.from_dict(json.loads(path.read_text(encoding="utf-8")))
