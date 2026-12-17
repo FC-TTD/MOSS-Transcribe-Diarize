@@ -12,15 +12,18 @@ video{width:100%;height:100%;object-fit:contain;min-height:0}
  text-align:center;white-space:pre-line;font-size:clamp(16px,2.15vw,32px);line-height:1.3;pointer-events:none}
 .caption:empty,#message:empty{display:none}
 #captionStack{position:absolute;bottom:max(7%,48px);width:94%;max-height:36%;overflow:auto;display:flex;flex-direction:column;align-items:center;pointer-events:none}
-#captionStack .caption{position:static;overflow-wrap:anywhere;font-size:clamp(12px,2.15vw,32px)}
-#speech{color:#ffe6ae}
+#captionStack .caption{position:static}
+.caption{overflow-wrap:anywhere;font-size:max(12px,calc(clamp(12px,2.15vw,32px) * var(--overlay-size,1)))}
+#speech{top:3%;left:50%;transform:translateX(-50%);max-height:36%;overflow:hidden;color:#ffe6ae}
+main:has(#message:not(:empty)) #speech{top:max(3%,48px)}
 button,#message{position:absolute;bottom:10px;margin:0;padding:6px 10px;border:1px solid #91aa9a;
  border-radius:5px;background:#182820;color:#fff;font:inherit}
 button{right:12px;cursor:pointer}#message{left:12px}
 </style>
 <main>
   <video id="picture" muted playsinline></video>
-  <div id="captionStack"><p id="speech" class="caption"></p>
+  <p id="speech" class="caption"></p>
+  <div id="captionStack">
   <p id="dialogue" class="caption"></p></div>
   <p id="message" role="status"></p>
   <button type="button" id="fullscreen">全屏</button>

@@ -402,7 +402,12 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
 .deliveryView .cue.hideHint .deliveryHint,.deliveryView .cue.hintOnly .deliveryContent>.gridField:first-child{display:none}
  .addedCuePrefix{display:block;color:#684a78;font:600 12px/1.5 system-ui}
 @media(max-width:700px){#sourceReview.rolePickerOpen{position:fixed;inset:0;width:100%;height:100dvh;z-index:100;background:white}}
-#scrDeliveryStatus:not([hidden]),#backProjects:not([hidden]){margin-left:auto}#scrDeliveryStatus:not([hidden])+#backProjects:not([hidden]){margin-left:0}#backProjects:not([hidden])+#download,#backProjects:not([hidden])~#printScript,#backProjects:not([hidden])~#download{margin-left:0}
+#scrDeliveryStatus:not([hidden]),#backProjects:not([hidden]){margin-left:auto}#scrDeliveryStatus:not([hidden])~#backProjects:not([hidden]){margin-left:0}
+.scrEditor header .actions{justify-content:flex-end}
+.scrEditor #scrDeliveryStatus{font-size:13px;overflow-wrap:anywhere}
+.scrEditor #scrNotify:not([hidden]){margin-right:6px}
+@media(max-width:760px){.scrEditor header .actions{gap:5px}.scrEditor #scrDeliveryStatus:not([hidden]){flex:0 1 auto;margin-left:auto}.scrEditor #scrNotify:not([hidden]){margin-right:0}}
+#backProjects:not([hidden])+#download,#backProjects:not([hidden])~#printScript,#backProjects:not([hidden])~#download{margin-left:0}
 #scheduleDelivery button.paperCell{background:transparent;color:inherit;border:0;font:inherit;text-align:inherit;white-space:pre-wrap;width:100%;min-height:1.5em;padding:0}#scheduleDelivery button.paperCell:hover{text-decoration:underline}
 #scheduleDelivery button.paperCell[data-note-empty]{width:auto;min-width:1.5em;text-align:center}
 #scheduleDelivery .paperRecord{min-width:0;border-inline-start:2px solid #c2d3c8;padding-inline-start:6px;color:#496257;font-size:12px;overflow-wrap:anywhere}
@@ -535,21 +540,23 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
  #workspace[data-review-preview] #scheduleDelivery[data-layout=script][data-history] col:nth-child(4){width:104px!important}
  #workspace[data-review-preview] #scheduleDelivery[data-layout=script] td:first-child .paperCell{white-space:inherit}
 }
+#pictureNotice button{font-size:13px;background:transparent;color:inherit;border:1px solid currentColor;margin:2px 0 2px 6px;padding:2px 6px}
 #pictureNotice{font-size:13px;line-height:1.45;padding:6px 10px;background:#ffe6a8;color:#553600;overflow-wrap:anywhere}
 #workspace .screen #stage.withCaptions{position:relative;overflow:hidden;container-type:inline-size}
 #workspace #stage.withCaptions :is(.contextLine,#sectionTag){display:none}
-#workspace #stage.withCaptions .videoCaptions{position:absolute;inset:auto 3% 3%;width:94%;max-width:94%;margin:0;display:flex;align-items:center;flex-direction:column;justify-content:flex-start;padding:0;max-height:38%;overflow:auto;z-index:2;font:500 clamp(12px,2.6cqw,21px)/1.3 system-ui;background:none;color:white;text-shadow:0 1px 3px #000}
+#workspace #stage.withCaptions .videoCaptions{position:absolute;inset:auto 3% 3%;width:94%;max-width:94%;margin:0;display:flex;align-items:center;flex-direction:column;justify-content:flex-start;padding:0;max-height:38%;overflow:auto;z-index:2;font:500 max(12px,calc(clamp(12px,2.6cqw,21px) * var(--overlay-size,1)))/1.3 system-ui;background:none;color:white;text-shadow:0 1px 3px #000}
 #workspace #stage.withCaptions .actorCurrent{display:contents}
 #workspace #stage.withCaptions .actorMain{display:flex;align-items:baseline;justify-content:center;gap:.4em;max-width:100%;text-align:center}
 #workspace #stage.withCaptions :is(.actorMain,#speechOverlay,#parallelCues,#actorNote):not(:empty){max-width:100%;margin:0;padding:1px 5px;border-radius:4px;background:#071510bc;overflow-wrap:anywhere;box-sizing:border-box}
 #workspace #stage.withCaptions .actorMain:has(#subtitle:empty){display:none}
-#workspace #stage.withCaptions #speechOverlay:not(:empty){display:block;align-self:center;font-size:clamp(12px,2.2cqw,18px);color:#ffe6ae;white-space:normal}
+#workspace #stage.withCaptions #speechOverlay:not(:empty){display:block;position:absolute;top:3%;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;max-height:36%;overflow:auto;z-index:2;text-align:center;line-height:1.3;text-shadow:0 1px 3px #000;font-size:max(12px,calc(clamp(12px,2.2cqw,18px) * var(--overlay-size,1)));color:#ffe6ae;white-space:normal}
 #workspace #stage.withCaptions :is(#subtitle,#parallelCues){font-size:inherit;color:white;line-height:inherit}
-#workspace #stage.withCaptions #actorRole{font-size:12px;max-width:24%;flex:none}
-#workspace #stage.withCaptions .videoCaptions:not(:has(#speechOverlay:not(:empty),#subtitle:not(:empty),#parallelCues:not(:empty),#actorNote:not(:empty))){display:none}
+#workspace #stage.withCaptions #locateCaption{font-size:max(12px,calc(clamp(14px,1.5vw,24px) * var(--overlay-size,1)))}
+#workspace #stage.withCaptions #actorRole{font-size:max(12px,calc(12px * var(--overlay-size,1)));max-width:22cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+#workspace #stage.withCaptions .videoCaptions:not(:has(#subtitle:not(:empty),#parallelCues:not(:empty),#actorNote:not(:empty))){display:none}
 </style>
 <main><header><h1 id="name">文稿排时</h1><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
-<div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div><label id="reelLine" hidden><span id="reelText" aria-hidden="true"></span><select id="reelPlaylist" hidden aria-label="切换卷本"></select></label></div><div id="pictureNotice" role="status" hidden></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span class="videoCaptions"><span id="speechOverlay"></span><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
+<div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div><label id="reelLine" hidden><span id="reelText" aria-hidden="true"></span><select id="reelPlaylist" hidden aria-label="切换卷本"></select></label></div><div id="pictureNotice" hidden><span id="pictureReason" role="status"></span><button type="button" id="pictureRetry" hidden>重试</button><button type="button" id="pictureTools" hidden>打开素材管理</button></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span id="speechOverlay"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
 <div id="lowerPane"><div class="settings timelinePanel">
 <button id="exitCandidate" type="button" hidden title="退出待定位预览（Esc）">退出定位</button><p id="locationError" role="alert"></p><p id="locationResult" role="status"></p>
 <div id="locationTools" hidden role="group" aria-label="临时定位"><button id="placeLocation">⌖ 定位此处</button><button id="undoLocation" disabled>↶ 撤销</button><button id="confirmLocation" class="primary">✓ 确认</button><button id="cancelLocation">取消</button></div>
@@ -601,6 +608,7 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 <input id="qcAudioFile" aria-label="选择本机音频" type="file" accept="audio/*,.wav,.aif,.aiff" hidden>
 <input id="qcVideoFile" multiple aria-label="选择替换视频" type="file" accept="video/*,.mov,.m4v" hidden>
 </dialog>
+<script src="./scr-picture.js"></script>
 <script src="./cue-tools.js"></script>
 <script src="./scr-source-table.js"></script>
 <script src="./scr-cast.js"></script>
@@ -625,11 +633,12 @@ function hasMedia(){return Boolean(d?.media)}
 let rulerSeekFrame=null,rulerNavigation=0;
 let rangePreviewTimer=null,rangePreviewTarget=null,lastRangeSeek=-Infinity;
 function hasPlayback(){return (hasMedia()&&!localOnly)||qcKind==='video'}
-function reelList(){return qcKind==='video'?qcAssets.video?.items:null}
+function reelList(){return qcKind==='video'||qcKind==='audio'&&qcAssets.video?.items?qcAssets.video?.items:null}
 function reelStart(item){return item.start}
+function seekPicture(time){if(pictureStream)pictureStream.seekTo(time);else media.currentTime=time}
 function playerFrame(){
  const offset=reelList()?reelStart(qcAssets.video):0;
- return offset+(qcSeek??media.currentTime)*rate;
+ return offset+(qcSeek??pictureStream?.pending??media.currentTime)*rate;
 }
 function seekReel(at,resume=false){
  const list=reelList();
@@ -643,12 +652,12 @@ function seekReel(at,resume=false){
  }else if($('message').textContent.startsWith('该时码超出'))$('message').textContent='';
  const seconds=Math.max(0,Math.min(requested,Math.max(0,item.duration-(outside?1/rate:0))));
  head=reelStart(item)+Math.round(seconds*rate);
- if(item.url!==qcUrl||media.getAttribute("src")!==item.url||media.readyState===0){
+ if(currentPicture()!==item.url||media.readyState===0){
   qcAssets.video={...item,items:list,name:'R'+item.number+' / '+list.length+' · '+item.file.name};
   qcSeek=seconds;qcResume=resume;
-  if(qcUrl!==item.url||media.getAttribute('src')!==item.url){qcUrl=item.url;media.src=item.url}
+  if(currentPicture()!==item.url){if(qcKind==='video')qcUrl=item.url;loadPicture(item.url,item)}
   showQCTrack();
- }else{media.currentTime=seconds;if(resume)run()}
+ }else{seekPicture(seconds);if(resume)run()}
  return true;
 }
 function now(){if(rulerSeekFrame!==null&&media.paused&&(media.seeking||Math.abs(playerFrame()-rulerSeekFrame)<.5))return rulerSeekFrame;return hasPlayback()?(media.ended&&!reelList()?maxFrame():Math.min(maxFrame(),Math.floor(playerFrame()+1e-4))):head+(anchor===null?0:Math.floor((performance.now()-anchor)*rate*speed/1000+1e-7))}
@@ -659,7 +668,7 @@ function position(frame){
  cancelRangePreview();rulerSeekFrame=null;
  head=Math.max(reelList()?.[0].start??0,Math.min(frame,maxFrame()));
  if(hasPlayback()&&!seekReel(head,anchor!==null)){
-  if(qcSeek!==null)qcSeek=head/rate;else media.currentTime=head/rate;
+  if(qcSeek!==null)qcSeek=head/rate;else seekPicture(head/rate);
  }
 }
 function seekRangeFrame(at,recenter=false){
@@ -691,7 +700,10 @@ function locateRangeStart(at){
  previewRangeFrame(at,true);
 }
 function pause(){head=now();anchor=null;qcResume=false;if(hasPlayback())media.pause();cancelAnimationFrame(raf)}
-function run(){if(anchor!==null)return;const start=now(),range=$('docRange');if(range.scrollFollow!==false)range.setTime(start,start,true);anchor=performance.now();if(qcSeek!==null){qcResume=true;return}if(hasPlayback())media.play().catch(e=>{if(e.name==='AbortError')return;anchor=null;$('message').textContent='播放失败，请重新点击播放';tick()});tick()}
+function run(){if(anchor!==null)return;const start=now(),range=$('docRange');if(range.scrollFollow!==false)range.setTime(start,start,true);anchor=performance.now();if(qcSeek!==null){qcResume=true;return}if(hasPlayback()){
+ const play=()=>{if(anchor!==null)media.play().catch(e=>{if(e.name==='AbortError')return;anchor=null;$('message').textContent='播放失败，请重新点击播放';tick()})};
+ if(pictureStream)pictureStream.whenReady(play);else play();
+}tick()}
 function maxFrame(){
  const last=reelList()?.at(-1);
  if(last)return reelStart(last)+Math.ceil(last.duration*rate);
@@ -1847,6 +1859,53 @@ $('upgrade').onclick=async()=>{
  catch(e){$('message').textContent=e.message;$('upgrade').disabled=false}
 };
 
+let pictureStream=null,pictureRequest=null,requestedPicture='',pictureFailure='';
+function releasePicture(){
+ pictureRequest?.abort();pictureRequest=null;
+ pictureStream?.stop();pictureStream=null;
+ pictureFailure='';requestedPicture='';
+}
+function currentPicture(){return requestedPicture||media.getAttribute('src')}
+function loadPicture(src,item=null,plan=item?.stream){
+ releasePicture();
+ clearTimeout(pictureTimer);pictureCheck?.controller.abort();pictureCheck=null;
+ requestedPicture=src;
+ // Always try native playback first. A reel plan exists only after a failed native probe.
+ if(!plan){media.src=src;return}
+ const request=pictureRequest=new AbortController();
+ if(qcSeek===null)qcSeek=head/rate;
+ media.pause();media.removeAttribute('src');media.load();
+ showPictureNotice('正在读取画面信息…');
+ function problem(e){
+  if(request.signal.aborted)return;
+  pictureFailure=e.status===409?'视频版本已变化，请刷新素材管理。':
+   e.status===403||e.status===401?'无法访问视频，请重新登录或核对任务权限。':
+   e.status===404?'当前视频不可读，请核对素材分配。':
+   e.message||'兼容播放中断，请重试。';
+  showPictureNotice(pictureFailure,true,true);
+ }
+ function start(plan){
+  if(request.signal.aborted)return;
+  if(!plan){media.src=src;return}
+  const progress=text=>showPictureNotice(text);
+  progress(plan.local?'正在本机准备画面…':'正在准备当前片段…');
+  pictureStream=ScrPicture.open(media,plan,qcSeek??0,e=>{
+   if(request.signal.aborted)return;
+   if(!plan.backup){problem(e);return}
+   qcSeek=qcSeek??media.currentTime;qcResume=qcResume||!media.paused;
+   pictureStream.stop();start(plan.backup);
+  },progress);
+ }
+ try{start(plan)}catch(e){problem(e)}
+}
+window.addEventListener('pagehide',releasePicture);
+window.addEventListener('pageshow',event=>{
+ if(event.persisted&&hasPlayback()){
+  qcSeek=media.currentTime;
+  const reel=reelList()?qcAssets.video:null;
+  loadPicture(reel?.url||originalMediaURL(),reel);
+ }
+});
 function originalMediaURL(){return url+'/media?asset='+encodeURIComponent(d.media)+(d.scr_preview_mp4?'&preview=true':'')}
 media.addEventListener('error',()=>{
  if(d?.scr_preview_mp4&&media.getAttribute('src')===originalMediaURL())
@@ -1870,7 +1929,7 @@ window.seekScriptTime=(at,source)=>{
  gotoFrame(at);
 };
 async function reload(refreshPaper=true){
- const previousMedia=d?.media;
+ const previousMedia=d?.media,previousPreview=d?.scr_preview_mp4,previousRevision=d?.scr_picture_revision;
  d=await(await request(url+'/workspace?source_review=true')).json();
  if(assignedWorkspace){
   clearTimeout(importTimer);
@@ -1880,11 +1939,12 @@ async function reload(refreshPaper=true){
  }
  const [num,den=1]=d.rate.split('/').map(Number);rate=num/den;nom=Math.round(rate);drop=d.origin.includes(';');origin=toFrame(d.origin);
  $('workspace').hidden=false;$('views').hidden=false;$('listTitle').hidden=true;
- if(!localOnly&&hasMedia()&&(!media.getAttribute('src')||previousMedia!==d.media)){
+ if(!localOnly&&hasMedia()&&(!currentPicture()||previousMedia!==d.media||
+    (!activeQC&&(previousPreview!==d.scr_preview_mp4||previousRevision!==d.scr_picture_revision)))){
   if(previousMedia&&previousMedia!==d.media){
    $('docRange').setRange(null);
    selectQC();
-  }else media.src=originalMediaURL();
+  }else loadPicture(originalMediaURL());
   $('views').hidden=false;$('listTitle').hidden=true;$('list-mute').hidden=$('mute').hidden=false;$('mediaChapters').hidden=false;
   fetchChapters();media.playbackRate=speed;
  }
@@ -1914,14 +1974,39 @@ async function reflow(){
 }
 let reviewOpen=false,chapterItems=[],activeChapter=-1;
 // Page long captions against their own interval, without editing the source.
+const captionMeasure=document.createElement('canvas').getContext('2d');
+captionMeasure.font='600 100px system-ui';
+const captionPages=new Map();
 function captionPage(text,t,a,b){
  if(!$('stage').classList.contains('withCaptions')||!(b>a)||!text)return text;
- const width=$('stage').clientWidth,chars=Array.from(text);
- const size=Math.max(8,Math.floor((width*.80-50)/Math.max(12,Math.min(21,width*.026))));
- if(chars.length<=size)return text;
- const pages=Math.ceil(chars.length/size);
- const page=Math.min(pages-1,Math.max(0,Math.floor((t-a)*pages/(b-a))));
- return chars.slice(Math.floor(chars.length*page/pages),Math.floor(chars.length*(page+1)/pages)).join('');
+ const width=$('stage').clientWidth;
+ const scale=Number(actorScreen.style.getPropertyValue('--overlay-size'))||1;
+ const font=Math.max(12,Math.min(21,Math.max(12,width*.026))*scale);
+ let capacity=Math.floor(100*(width*.85-32)/font);
+ if(separatePicture?.caption&&!separatePicture.window.closed){
+  const win=separatePicture.window;
+  const popupSize=parseFloat(win.getComputedStyle(separatePicture.caption.dialogue).fontSize);
+  if(popupSize)capacity=Math.min(capacity,Math.floor(100*win.innerWidth*.72/popupSize));
+ }
+ const key=capacity+':'+text;
+ let pages=captionPages.get(key);
+ if(!pages){
+  pages=[];
+  let line='';
+  function append(piece){
+   if(line&&captionMeasure.measureText(line+piece).width>capacity){pages.push(line);line=''}
+   line+=piece;
+  }
+  for(const word of text.match(/[A-Za-z0-9’'-]+\s*|./gsu)||[]){
+   if(word.length>1&&captionMeasure.measureText(word).width>capacity){
+    for(const letter of word)append(letter);
+   }else append(word);
+  }
+  if(line)pages.push(line);
+  if(captionPages.size>=128)captionPages.clear();
+  captionPages.set(key,pages);
+ }
+ return pages[Math.min(pages.length-1,Math.max(0,Math.floor((t-a)*pages.length/(b-a))))]||text;
 }
 function syncMedia(t){
  const second=t/rate,speech=(usesReviewTimeline()?reviewSegments:(d.segments||[])).filter(s=>s.text.trim()&&Math.floor(s.start*rate+1e-8)<=t&&t<Math.ceil(s.end*rate-1e-8)).map(s=>captionPage(s.zh&&s.zh!==s.text?s.text+' · '+s.zh:s.text,t,s.start*rate,s.end*rate)).join(' ');
@@ -3369,26 +3454,101 @@ function stepBy(direction){if(punch||opened!==null)return;const step=$('step').v
 $('stepBack').onclick=()=>stepBy(-1);$('stepNext').onclick=()=>stepBy(1);
 $('speed').onchange=()=>{const playing=anchor!==null;if(playing&&!hasMedia())pause();speed=parseFloat($('speed').value);media.playbackRate=speed;if(playing&&!hasMedia())run()};
 $('mute').onclick=()=>{if(qcKind==='audio'){qcMuted=!qcMuted;qcAudio.muted=qcMuted;}else media.muted=!media.muted;const muted=qcKind==='audio'?qcMuted:media.muted;for(const id of ['mute','list-mute']){$(id).setAttribute('aria-pressed',String(muted));$(id).title=muted?'取消静音':'静音'}};
-function pictureStatus(event){
- const notice=$('pictureNotice'),kind=event.type;
- const source=qcUrl||d?.scr_media_name||d?.media||'';
- const isVideo=qcKind==='video'||/\.(mov|mp4|m4v|webm|mkv|avi|mxf)(?:[?#]|$)/i.test(source);
- const local='请在「素材管理」中关联本地可播放的同版视频。';
- let message='';
- if(kind==='loadstart'||kind==='emptied')$('stage').closest('.screen').classList.remove('hasPicture');
- if(isVideo&&kind!=='emptied'){
-  if(media.error){
-   const code=media.error.code;
-   message=code===2?'视频读取中断，请检查网络或重新加载。':code===3?'浏览器无法解码画面。'+local:
-     code===4?'无法打开视频，请检查文件是否可读。若浏览器不支持此格式，'+local:'视频加载已中断，请重新加载。';
-  }else if(media.readyState>=1&&!media.videoHeight)message='未检测到可播放的画面，可能仅支持音轨。'+local;
-  else if(kind==='waiting'||kind==='stalled'&&media.readyState<3)message='正在缓冲视频，请稍候。若长时间无画面，请检查网络。';
-  else if(kind==='loadstart')message='正在读取视频信息…';
- }
- notice.textContent=message;notice.hidden=!message;
+let pictureCheck=null,pictureTimer=0;
+const pictureHelp='请在「素材管理」中关联本地同版视频，建议使用 H.264 编码的 MP4。';
+function showPictureNotice(message='',retry=false,manage=false){
+ $('pictureReason').textContent=message;
+ $('pictureRetry').hidden=!retry;
+ $('pictureTools').hidden=!manage;
+ $('pictureNotice').hidden=!message;
 }
-for(const event of ['loadstart','emptied','error','waiting','stalled','loadedmetadata','loadeddata','canplay','playing','seeked'])media.addEventListener(event,pictureStatus);
-media.addEventListener('loadedmetadata',()=>{$('stage').closest('.screen').classList.toggle('hasPicture',media.videoHeight>0);tick()});
+async function diagnosePicture(fallback,retry){
+ const src=media.getAttribute('src'),item=reelList()?qcAssets.video:null;
+ const original=assignedWorkspace&&d?.media&&src===originalMediaURL();
+ if(pictureStream||(!original&&(!item||item.url!==src))){
+  showPictureNotice(fallback,retry,true);return;
+ }
+ if(pictureCheck?.src===src)return;
+ const check=pictureCheck={src,controller:new AbortController()};
+ const {signal}=check.controller;
+ const stale=()=>pictureCheck!==check||media.getAttribute('src')!==src||(!media.error&&media.videoWidth>0);
+ showPictureNotice(d.scr_stream_capable?'正在核对视频格式…':fallback);
+ try{
+  const local=item&&!item.bound;
+  const query=item?.asset?'?reel='+encodeURIComponent(item.asset):original&&d.scr_preview_mp4?'?preview=true':'';
+  const info=local?null:await (await request(url+'/picture-info'+query,{signal,cache:'no-store'})).json();
+  if(stale())return;
+  if(info?.video===false)return showPictureNotice('当前文件没有视频轨。'+pictureHelp,false,true);
+  if(window.ScrPicture&&(local||d.scr_stream_capable&&!(original&&d.scr_preview_mp4))){
+   if(media.error&&!local&&!await ScrPicture.readable(src,signal)){
+    if(!stale())showPictureNotice('视频读取失败，请检查网络或素材权限。',true,true);
+    return;
+   }
+   const plan=await ScrPicture.resolve(url,item?.file||{name:d.scr_media_name||d.media},item?.asset,local,signal,info);
+   if(stale())return;
+   if(plan){
+    qcResume=qcResume||!media.paused&&!media.ended;
+    qcSeek=qcSeek??media.currentTime;
+    loadPicture(src,item,plan);
+    return;
+   }
+  }
+  showPictureNotice(info?.codec==='prores'?'已连接 ProRes 原片，浏览器无法显示画面。请关联本地同版视频（建议 H.264 MP4）。':fallback,retry,true);
+ }catch(e){
+  if(stale())return;
+  const reason=e.status===401||e.status===403?'无法访问视频，请重新登录或核对任务权限。':
+   e.status===404||e.status===409?'当前视频不可读或已换版，请在素材管理中核对分配。':'视频读取失败，请检查网络或重试。';
+  showPictureNotice(reason,true,true);
+ }
+}
+function pictureStatus(event){
+ const kind=event.type;
+ if(pictureFailure)return showPictureNotice(pictureFailure,true,true);
+ if(kind==='emptied'&&requestedPicture&&!media.getAttribute('src')){
+  $('stage').closest('.screen').classList.remove('hasPicture');
+  return showPictureNotice('正在读取画面信息…');
+ }
+ const source=d?.scr_media_name||d?.media||'';
+ const isVideo=qcKind==='video'||/\.(mov|mp4|m4v|webm|mkv|avi|mxf)(?:[?#]|$)/i.test(source);
+ const reset=kind==='loadstart'||kind==='emptied';
+ const picture=!reset&&media.videoWidth>0&&media.videoHeight>0;
+ $('stage').closest('.screen').classList.toggle('hasPicture',picture);
+ if(reset||picture&&!media.error||!isVideo){
+  clearTimeout(pictureTimer);pictureCheck?.controller.abort();pictureCheck=null;
+ }
+ if(!isVideo||kind==='emptied')return showPictureNotice();
+ if(media.error){
+  clearTimeout(pictureTimer);
+  if(pictureStream)return showPictureNotice('兼容播放中断，请重试。',true,true);
+  if(media.error.code===2)return showPictureNotice('视频读取中断，请检查网络后重试。',true);
+  if(media.error.code===1)return showPictureNotice('视频加载已中断。',true);
+  return diagnosePicture(media.error.code===3?'浏览器无法解码画面。'+pictureHelp:'视频未能打开，请检查文件是否可读。'+pictureHelp,true);
+ }
+ if(!picture&&media.readyState>=1&&!reset){
+  if(pictureCheck)return;
+  if(kind==='loadedmetadata'||kind==='resize'){
+   clearTimeout(pictureTimer);
+   pictureTimer=setTimeout(()=>pictureStatus({type:'check'}),1500);
+   return showPictureNotice('正在读取画面…');
+  }
+  if(kind==='check'&&media.readyState===1)media.preload='auto';
+  if(media.readyState>=2&&!['waiting','stalled'].includes(kind)){
+   clearTimeout(pictureTimer);
+   return diagnosePicture('当前浏览器未读到画面。'+pictureHelp,true);
+  }
+ }
+ if(kind==='waiting'||kind==='stalled'&&media.readyState<3)return showPictureNotice('正在缓冲视频，请稍候。若长时间无画面，请检查网络。');
+ showPictureNotice(kind==='loadstart'?'正在读取视频信息…':'');
+}
+$('pictureRetry').onclick=()=>{
+ const src=currentPicture();
+ if(!src)return;
+ qcSeek=qcSeek??media.currentTime;qcResume=qcResume||!media.paused&&!media.ended;
+ loadPicture(src,reelList()?qcAssets.video:null);
+};
+$('pictureTools').onclick=()=>openReviewTools();
+for(const event of ['loadstart','emptied','error','waiting','stalled','loadedmetadata','loadeddata','canplay','playing','seeked','resize'])media.addEventListener(event,pictureStatus);
+media.addEventListener('loadedmetadata',()=>tick());
 media.addEventListener('play',()=>{rulerSeekFrame=null;$('docRange').io.hidden=true;anchor=performance.now();tick()});
 media.addEventListener('pause',()=>{if(!media.paused)return;head=now();anchor=null;if(media.ended&&punch)finishPunch(head);tick()});
 window.releaseRulerSeek=()=>{rulerSeekFrame=null};
@@ -3430,7 +3590,7 @@ function showReviewFiles(){
    pick.replaceChildren(...labels.map((text,i)=>new Option(text,String(i))));
    pick.dataset.labels=signature;
   }
-  pick.selectedIndex=list.findIndex(item=>item.url===qcUrl);
+  pick.selectedIndex=list.findIndex(item=>item.url===currentPicture());
   pick.title=labels[pick.selectedIndex]||'';
   $('reelText').textContent=pick.title;
   meta.hidden=true;
@@ -3495,42 +3655,58 @@ function showQCTrack(){
  }
  showReviewFiles();
 }
-media.addEventListener('loadedmetadata',()=>{if(qcSeek!==null){media.currentTime=Math.min(qcSeek,media.duration||0);qcSeek=null;media.playbackRate=speed;if(qcResume){qcResume=false;media.play().catch(error=>{if(error.name!=='AbortError')$('message').textContent='轨道已切换，请点击播放继续';});}}});
+media.addEventListener('loadedmetadata',()=>{if(qcSeek!==null){seekPicture(Math.min(qcSeek,media.duration||0));qcSeek=null;media.playbackRate=speed;if(qcResume){qcResume=false;media.play().catch(error=>{if(error.name!=='AbortError')$('message').textContent='轨道已切换，请点击播放继续';});}}});
+function reviewClock(){
+ return media.currentTime+(reelList()?reelStart(qcAssets.video)/rate:0);
+}
 function alignQC(force=false){
  if(qcKind!=='audio')return;
- const t=media.currentTime;
- if(Number.isFinite(qcAudio.duration) && (force||Math.abs(qcAudio.currentTime-t)>.12))
-   qcAudio.currentTime=Math.min(t,qcAudio.duration);
+ const t=reviewClock();
+ if(Number.isFinite(qcAudio.duration) && (force||Math.abs(qcAudio.currentTime-t)>1/rate))
+   qcAudio.currentTime=Math.max(0,Math.min(t,qcAudio.duration));
  qcAudio.playbackRate=media.playbackRate;
  qcAudio.volume=media.volume;
 }
 function playQC(){
- if(qcKind!=='audio'||media.paused||media.seeking)return;
+ if(qcKind!=='audio'||media.paused||media.seeking||media.readyState<3)return;
  alignQC();
  if(qcAudio.currentTime<qcAudio.duration)qcAudio.play().catch(e=>{
    if(e.name!=='AbortError'&&qcKind==='audio'){media.pause();$('message').textContent='替换音轨播放失败，请重新选择文件';}
  });
 }
-for(const event of ['playing','seeked'])media.addEventListener(event,playQC);
+let syncLoop=0;
+function monitorReview(){
+ cancelAnimationFrame(syncLoop);
+ if(qcKind!=='audio'||media.paused||media.ended)return;
+ if(!media.seeking&&!qcAudio.seeking&&media.readyState>=3&&qcAudio.readyState>=3)alignQC();
+ syncLoop=requestAnimationFrame(monitorReview);
+}
+for(const event of ['playing','seeked'])media.addEventListener(event,()=>{playQC();monitorReview()});
+qcAudio.addEventListener('canplay',playQC);
+qcAudio.addEventListener('error',()=>{
+ if(qcKind==='audio'&&qcAudio.getAttribute('src')){
+  media.pause();$('message').textContent='复核对白轨读取失败，已暂停画面，请核对文件。';
+ }
+});
 for(const event of ['pause','waiting','seeking','ended'])media.addEventListener(event,()=>qcAudio.pause());
 for(const event of ['seeked','ratechange','timeupdate','volumechange'])media.addEventListener(event,()=>alignQC(event==='seeked'));
-function selectQC(source=''){
+function selectQC(source='',frame=null){
  const ref=reviewMaterials?.return;
  const chosen=source==='saved'&&ref?{kind:'audio',url:ScrReview.audioPath(reviewMaterials.scope.project,ref.id)}:qcAssets[source];
  activeQC=chosen?source:'';
  if(chosen?.kind==='audio')qcAudioChoice=source;
  const nextKind=chosen?.kind||'',nextUrl=chosen?.url||'';
- const at=hasPlayback()?playerFrame()/rate:head/rate;
+ const at=frame!==null?frame/rate:hasPlayback()?playerFrame()/rate:head/rate;
  const playing=qcSeek!==null?qcResume:!media.paused&&!media.ended;
  if(qcKind==='audio'){qcAudio.pause();media.muted=qcMuted;}
  qcAudio.onloadedmetadata=null;
  qcKind=nextKind;qcUrl=nextUrl;
- if(reelList()){
+ if(qcKind==='video'&&reelList()){
    qcAudio.pause();qcAudio.removeAttribute('src');qcAudio.load();
    seekReel(Math.round(at*rate),playing);routeQCVideoAudio();showQCTrack();return;
  }
  if(!qcKind&&(!d.media||localOnly)){
-   media.pause();media.removeAttribute('src');media.load();qcSeek=null;qcResume=false;
+   releasePicture();media.pause();media.removeAttribute('src');media.load();qcSeek=null;qcResume=false;
    head=Math.round(at*rate);anchor=null;$('stage').closest('.screen').classList.remove('hasPicture');
    showQCTrack();tick();return;
  }
@@ -3539,9 +3715,10 @@ function selectQC(source=''){
    $('message').textContent='本机模式请先关联视频，项目音轨请从「开始审校」进入。';
    showQCTrack();return;
  }
- const picture=qcKind==='video'?qcUrl:source==='saved'&&ref?.has_picture?ScrReview.audioPath(reviewMaterials.scope.project,ref.id).replace('/audio?','/picture?'):originalMediaURL();
- if(media.getAttribute('src')!==picture){
-   qcSeek=at;qcResume=playing;media.src=picture;
+ const picture=qcKind==='video'?qcUrl:reelList()?qcAssets.video.url:source==='saved'&&ref?.has_picture&&!d.media?ScrReview.audioPath(reviewMaterials.scope.project,ref.id).replace('/audio?','/picture?'):originalMediaURL();
+ if(reelList())seekReel(Math.round(at*rate),playing);
+ else if(currentPicture()!==picture){
+   qcSeek=at;qcResume=playing;loadPicture(picture);
  }
  if(qcKind==='audio'){
    qcMuted=media.muted;media.muted=true;qcAudio.muted=qcMuted;
@@ -3564,16 +3741,35 @@ function syncSeparatePicture(event){
  if(picture.window.closed){closeSeparatePicture();return}
  const {video,caption}=picture;
  if(!video)return;
- if(media.src&&video.src!==media.src)video.src=media.src;
- video.playbackRate=media.playbackRate;
- const tolerance=media.paused||['seeking','seeked'].includes(event?.type)?0.001:0.12;
- if(video.readyState&&Number.isFinite(media.currentTime)&&Math.abs(video.currentTime-media.currentTime)>tolerance){
-  video.currentTime=media.currentTime;
- }
- if(media.paused||media.ended){
-  if(!video.paused)video.pause();
- }else if(video.paused){
-  video.play().catch(()=>{});
+ // An MSE URL is single-use. Mirror the actual presented frame, never run a second clock.
+ if(pictureStream){
+  if(!picture.canvas){
+   const canvas=picture.window.document.createElement('canvas');
+   canvas.style.cssText='width:100%;height:100%;object-fit:contain;min-height:0';
+   video.before(canvas);picture.canvas=canvas;
+  }
+  video.hidden=true;video.pause();
+  const canvas=picture.canvas;
+  if(media.videoWidth&&media.readyState>=2){
+   if(canvas.width!==media.videoWidth||canvas.height!==media.videoHeight){
+    canvas.width=media.videoWidth;canvas.height=media.videoHeight;
+   }
+   canvas.getContext('2d').drawImage(media,0,0);
+  }
+  if(!picture.frame&&!media.paused)picture.frame=media.requestVideoFrameCallback(()=>{
+   picture.frame=0;if(separatePicture===picture)syncSeparatePicture();
+  });
+ }else{
+  video.hidden=false;picture.canvas?.remove();picture.canvas=null;
+  if(media.src&&video.src!==media.src)video.src=media.src;
+  video.playbackRate=media.playbackRate;
+  const tolerance=media.paused||['seeking','seeked'].includes(event?.type)?0.001:0.12;
+  if(video.readyState&&Number.isFinite(media.currentTime)&&Math.abs(video.currentTime-media.currentTime)>tolerance){
+   video.currentTime=media.currentTime;
+  }
+  if(media.paused||media.ended){
+   if(!video.paused)video.pause();
+  }else if(video.paused)video.play().catch(()=>{});
  }
  for(const [lane,ids] of Object.entries(separateCaptions)){
   const value=ids.map(id=>$(id).textContent).filter(Boolean).join(lane==='speech'?'\n':' ');
@@ -3585,6 +3781,7 @@ function closeSeparatePicture(){
  const picture=separatePicture;
  if(!picture)return;
  separatePicture=null;
+ if(picture.frame)media.cancelVideoFrameCallback(picture.frame);
  picture.observer?.disconnect();
  clearInterval(picture.timer);
  const button=$('openVideoWindow');
@@ -3722,7 +3919,7 @@ function configureReels(list,report){
   list.forEach((item,i)=>item.start=starts[i]);
   if(activeQC==='video'){qcKind='';head=at;qcSeek=at/rate}
   qcAssets.video={...list[0],items:list};
-  selectQC('video');
+  selectQC(qcKind==='audio'?activeQC:'video',at);
   let saved=false;
   if(edited&&list[0].bound){
    try{localStorage.setItem(list[0].settingsKey,JSON.stringify(starts.map(stamp)));saved=true}catch{}
@@ -3770,20 +3967,32 @@ async function loadReelList(files,generation,report,local=null){
    try{
     await new Promise((resolve,reject)=>{
      const timeout=setTimeout(()=>reject(Error(item.file.name+' 读取超时，请在素材管理中重试')),15000);
-     probe.onloadedmetadata=()=>{clearTimeout(timeout);resolve()};
-     probe.onerror=()=>{clearTimeout(timeout);reject(Error(item.file.name+' 无法播放'))};
+     probe.onloadedmetadata=()=>{
+      if(probe.videoWidth){clearTimeout(timeout);resolve()}
+      else probe.preload='auto';
+     };
+     probe.onloadeddata=()=>{clearTimeout(timeout);resolve()};
+     probe.onerror=()=>{
+      clearTimeout(timeout);
+      if([3,4].includes(probe.error?.code))resolve();
+      else reject(Error(item.file.name+' 读取失败，请检查网络'));
+     };
      probe.preload='metadata';probe.src=item.url;
     });
-    item.duration=probe.duration;
+    if((!probe.videoWidth||probe.error)&&window.ScrPicture&&(!item.bound||d.scr_stream_capable)){
+     if(item.bound&&probe.error&&!await ScrPicture.readable(item.url))throw Error(item.file.name+' 不可读，请核对分配');
+     item.stream=await ScrPicture.resolve(url,item.file,item.asset,!item.bound);
+    }
+    item.duration=item.stream?.meta.seconds??probe.duration;
     // A director's watermarked encode may have no timecode or a reset timebase.
     // Keep the project clock for a single local picture, and allow a local override.
     item.manualPicture=!item.bound && list.length===1 && !!d.media;
     item.embedded=item.manualPicture ? d.origin : item.bound?item.expectedStart:item.expectedStart||await embeddedReelCode(item.file)||(local&&item.number===1?d.origin:'');
-    if(!probe.videoWidth||!Number.isFinite(item.duration)||item.duration<=0)throw Error(item.file.name+' 不是可播放的视频');
+    if((!probe.videoWidth&&!item.stream)||!Number.isFinite(item.duration)||item.duration<=0)throw Error(item.file.name+' 在当前浏览器中没有可用画面，请选择同版 H.264 MP4。');
    }finally{probe.removeAttribute('src');probe.load()}
   }
   if(generation!==qcProbeSequence.video||(!local&&!qcImportDialog.open))return;
-  if(list[0]?.bound&&activeQC)return;
+  if(list[0]?.bound&&(activeQC==='video'||qcAssets.video?.items))return;
   const previous=qcAssets.video;
   if(activeQC==='video')selectQC('');
   if(!pendingReels)releaseAsset(previous);
@@ -3796,28 +4005,31 @@ async function loadReelList(files,generation,report,local=null){
 media.addEventListener('ended',()=>{
  const list=reelList();
  if(!list||punch||opened!==null||previewEnd!==null)return;
- const current=list.findIndex(item=>item.url===qcUrl);
+ const current=list.findIndex(item=>item.url===currentPicture());
  if(current<0)return;
  const next=list[current+1];
  if(next)seekReel(reelStart(next),true);
 });
 async function openAssignedPlaylist(){
  const project=d.scr_delivery?.project;
- if(!project||qcAssets.video||activeQC)return;
+ if(!project||qcAssets.video||activeQC||localOnly)return;
  const generation=++qcProbeSequence.video;
  const report=qcPlayer.videoRow.querySelector('#qcVideoError');
  try{
   const data=await (await request('./api/scr/projects/'+encodeURIComponent(project)+'/shared-media')).json();
   if(generation!==qcProbeSequence.video||activeQC)return;
   const videos=(data.choices||[]).filter(item=>item.kind==='video').sort((a,b)=>a.origin.localeCompare(b.origin));
-  if(!videos.length)return;
+  // A one-reel job already has its selected source (possibly an approved preview).
+  // Do not replace it or download the original again just to probe the playlist.
+  if(!videos.length||(videos.length===1&&hasMedia()&&(d.scr_preview_mp4||
+     d.scr_stream_capable&&videos[0].name===(d.scr_media_name||d.media))))return;
   const settingsKey=JSON.stringify(['scr-playlist',d.scr_account,key,d.rate,d.origin,videos.map(v=>[v.id,v.origin])]);
   let overrides;
   try{overrides=JSON.parse(localStorage.getItem(settingsKey))}catch{}
   const list=videos.map((v,i)=>{
    if(!v.available)throw Error(v.name+' 暂不可读，请在素材管理中核对');
    if(Math.abs(parseFloat(v.clockLabel)-rate)>.01)throw Error(v.name+' 与审校帧率不同，请在素材管理中核对');
-   return {file:{name:v.name},number:v.reel,expectedStart:overrides?.[i]||v.origin,bound:true,settingsKey,
+   return {file:{name:v.name},asset:v.id,number:v.reel,expectedStart:overrides?.[i]||v.origin,bound:true,settingsKey,
     url:url+'/reel-video?asset='+encodeURIComponent(v.id)};
   });
   await loadReelList([],generation,report,list);
@@ -3854,12 +4066,13 @@ qcImportDialog.addEventListener('click',event=>{
  for(const [id,kind] of [['Audio','audio'],['Video','video']]){
   if(event.target.id==='pick'+id)$('qc'+id+'File').click();
   if(event.target.id!=='reset'+id)continue;
-  const previous=qcAssets[kind];
+  const previous=qcAssets[kind],frameBeforeReset=now();
   if(kind==='video'&&activeQC==='video')selectQC('');
   if(kind==='video'){clearReels();$('qcVideoError').textContent='';qcProbeSequence.video++}
   qcAssets[kind]=null;
   if(kind==='audio')qcAudioChoice='saved';
-  if(activeQC===kind)selectQC(kind==='audio'&&reviewMaterials?.return?'saved':'');
+  if(kind==='video'&&qcKind==='audio')selectQC(activeQC,frameBeforeReset);
+  else if(activeQC===kind)selectQC(kind==='audio'&&reviewMaterials?.return?'saved':'');
   else showQCTrack();
   if(!previous?.items)releaseAsset(previous);
  }

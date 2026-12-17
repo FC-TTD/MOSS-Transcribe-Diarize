@@ -39,6 +39,7 @@ import scr_cast
 import scr_delivery
 import scr_import
 import scr_reel
+import scr_picture
 import scr_workspace
 import shared_media
 import scr_features
@@ -835,6 +836,11 @@ def with_cast_panel(page):
 @app.get('/source-review')
 def source_review_page():
     return FileResponse(Path(__file__).with_name('index.html'))
+
+
+@app.get('/scr-picture.js')
+def picture_player():
+    return FileResponse(Path(__file__).with_name('scr-picture.js'),media_type='text/javascript')
 
 
 @app.get('/scr-source-table.js')
@@ -4182,6 +4188,8 @@ def get_workspace(key:str,source_review:bool=False,request:Request=None):
             view.update(scr_import.match_counts(d),recommended_scenario=scr_import.project_scenario(d))
             view['scr_import_state']=scr_processing(request.state.scr_delivery.get('project'),request.state.author)
             view['source_format']=d.get('source_format')
+            view['scr_stream_capable']=True
+            view['scr_picture_revision']=d.get('scr_media_generation','')
             view['scr_preview_mp4']=str(d.get('scr_shared_ref','')).startswith('@movie/')
             view['scr_fixed_script']=bool(d.get('scr_fixed_script'))
             view['scr_relative_source']=bool(d.get('scr_relative_source'))
@@ -5211,6 +5219,27 @@ def media_file(key:str, preview:bool=False):
             raise HTTPException(503,'兼容画面尚未就绪，请稍后刷新')
         return FileResponse(proxy, media_type='video/mp4',headers={'Cache-Control':'private, no-store'})
     return FileResponse(source)
+
+
+def scr_picture_source(key, request, preview, reel):
+    if not scr_trial(request):
+        raise HTTPException(404)
+    # Re-resolve each request via its existing job or assigned-reel permission checks.
+    if reel:
+        return scr_reel_video(key, reel, request).path
+    return media_file(key, preview).path
+
+
+@app.get('/api/jobs/{key}/picture-info')
+def scr_picture_info(key: str, request: Request, preview: bool = False, reel: str = ''):
+    return scr_picture.describe(scr_picture_source(key, request, preview, reel))
+
+
+@app.get('/api/jobs/{key}/picture-chunk')
+async def scr_picture_chunk(key: str, version: str, index: int, request: Request, reel: str = ''):
+    from starlette.concurrency import run_in_threadpool
+    source = await run_in_threadpool(scr_picture_source, key, request, False, reel)
+    return await scr_picture.fragment(source, version, index, request)
 
 
 def validate_range(d,row):

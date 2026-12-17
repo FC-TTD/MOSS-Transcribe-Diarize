@@ -160,6 +160,22 @@ def test_import_browser(tmp_path):
                 '<template id="scrCastPlaceholder"></template>',(SITE/'scr-cast-panel.html').read_text()
                 ).replace('<title>','<meta name="ttd-scr-workspace" content="1"><title>'))
         if name=='workspace':return r.fulfill(json=data)
+        if name=='picture-chunk':
+            from urllib.parse import parse_qs
+            path=tmp_path/'source.mov'
+            info=service.scr_picture.describe(path)
+            query=parse_qs(urlparse(r.request.url).query)
+            assert query['version']==[info['version']]
+            cmd=service.scr_picture.command(path,info,int(query['index'][0]))
+            return r.fulfill(body=subprocess.check_output(cmd),content_type='video/mp4')
+        if name=='picture-info':
+            if data.get('scr_stream_capable') and not data.get('missing'):
+                return r.fulfill(json=service.scr_picture.describe(tmp_path/'source.mov'))
+            if data.get('missing'):return r.fulfill(status=404,json={})
+            return r.fulfill(json=dict(video=True,codec='prores'))
+        if name=='media' and data.get('fixture_mov'):
+            if data.get('missing'):return r.fulfill(status=404,json={})
+            return r.fulfill(path=tmp_path/'source.mov',content_type='video/quicktime')
         if name=='media' and data.get('scr_preview_mp4'):
             assert 'preview=true' in r.request.url
             payload=(tmp_path/'preview.mp4').read_bytes()
@@ -376,11 +392,37 @@ def test_import_browser(tmp_path):
           $('subtitle').textContent=captionPage(long,1,0,400);
           for(const id of ['speechOverlay','subtitle']){
             const rect=$(id).getBoundingClientRect();
-            if(rect.top<box.top+box.height*.6||rect.bottom>box.bottom||rect.height===0)throw Error(id);
+            const top=id==='speechOverlay';
+            if(!rect.height||rect.top<box.top||rect.bottom>box.bottom||
+               (top?rect.bottom>box.top+box.height*.4:rect.top<box.top+box.height*.6))throw Error(id);
           }
           if($('speechOverlay').textContent!=='Original speech')throw Error('No speech');
         }""")
         page.screenshot(path=tmp_path/'captions.png')
+        page.locator('#actorFull').click()
+        page.wait_for_function("document.fullscreenElement||actorScreen.classList.contains('actorExpanded')")
+        page.evaluate("syncMedia(125);$('subtitle').textContent='原文对照。'")
+        assert page.evaluate("$('speechOverlay').getBoundingClientRect().bottom < $('stage').getBoundingClientRect().top+$('stage').clientHeight*.4")
+        page.screenshot(path=tmp_path/'overlay-full.png')
+        page.locator('#actorFull').click()
+        page.wait_for_function("!document.fullscreenElement&&!actorScreen.classList.contains('actorExpanded')")
+        page.context.route('**/media?asset=*',route)
+        page.context.route('**/document?view=video-window',lambda r:r.fulfill(path=SITE/'video-window.html'))
+        with page.expect_popup() as opened:
+            page.locator('#openVideoWindow').click()
+        popup=opened.value
+        popup.set_default_timeout(4000)
+        popup.wait_for_function("document.querySelector('video').videoWidth===320 && document.querySelector('video').readyState>=2")
+        page.evaluate("d.segments=[{start:0,end:15,text:'Original speech'}];syncMedia(125);$('subtitle').textContent='原文对照。';syncSeparatePicture()")
+        popup.wait_for_function('''()=>{
+          const speech=document.getElementById('speech'),dialogue=document.getElementById('dialogue');
+          return speech.textContent && dialogue.textContent &&
+             speech.getBoundingClientRect().bottom < innerHeight*.4 &&
+             dialogue.getBoundingClientRect().top > innerHeight*.6;
+        }''')
+        popup.screenshot(path=tmp_path/'overlay-popout.png')
+        popup.close()
+
         page.evaluate("""()=>{
           pictureStatus({type:'waiting'});
           if(!$('pictureNotice').textContent.includes('缓冲'))throw Error('No progress');
@@ -415,12 +457,119 @@ def test_import_browser(tmp_path):
         page.wait_for_function("media.currentTime>5.55 && document.getElementById('subtitle').textContent==='海岛来信。1'")
         page.evaluate('media.pause()')
         assert 'Island.' in page.locator('#speechOverlay').text_content()
+        page.evaluate('''()=>{
+          const rect=id=>$(id).getBoundingClientRect(),stage=rect('stage');
+          if(rect('speechOverlay').bottom>stage.top+stage.height*.4 ||
+             rect('subtitle').top<stage.top+stage.height*.6)throw Error('字幕分层');
+        }''')
         assert original.inner_text()=='00:00:05:00'
         assert sheet.locator('[data-cue="1"].bookAir').count()>0
         page.screenshot(path=tmp_path/'native-clock.png')
         sheet.locator('[data-sheet-row="3"] .sourceTimecode').click()
         page.wait_for_function("Math.abs(media.currentTime-9.009)<.01 && !media.seeking")
         assert not sheet.locator('[data-cue="1"].bookAir').count()
+        # A one-reel assignment must not displace the approved preview, or the local choice.
+        assert page.evaluate("media.src.includes('preview=true')")
+        page.route('**/shared-media',lambda r:r.fulfill(json=dict(choices=[dict(id='test',kind='video',origin='00:59:59:00',clockLabel='23.976',name='new.mov',available=True,reel=1)])))
+        requests.clear()
+        page.evaluate('openAssignedPlaylist()')
+        assert not any(name=='reel-video' for _,name in requests)
+        page.unroute('**/shared-media')
+        gap=page.evaluate("()=>$('backProjects').getBoundingClientRect().left-$('scrNotify').getBoundingClientRect().right")
+        assert 0 <= gap <= 24
+        synthetic_prores(tmp_path/'source.mov',duration=19)
+        data.update(scr_preview_mp4=False,fixture_mov=True,missing=True)
+        page.reload()
+        page.wait_for_function("$('pictureReason').textContent.includes('不可读')")
+        data.update(missing=False)
+        page.locator('#pictureRetry').click()
+        page.wait_for_function("$('pictureReason').textContent.includes('ProRes')",timeout=8000)
+        print('synthetic ProRes',page.evaluate("[media.videoWidth,media.videoHeight,media.readyState,media.error?.code]"))
+        assert page.locator('#pictureTools').is_visible()
+        for width in (1400, 705, 390):
+            page.set_viewport_size(dict(width=width,height=880))
+            page.screenshot(path=tmp_path/f'picture-{width}.png')
+            assert page.evaluate("()=>$('pictureTools').getBoundingClientRect().right<=innerWidth")
+        page.locator('#pictureTools').click()
+        page.locator('#qcImportDialog').wait_for(state='visible')
+        page.screenshot(path=tmp_path/'picture-tools.png')
+        page.locator('#closeQC').click()
+        data.update(scr_preview_mp4=True,fixture_mov=False)
+        page.evaluate('reload()')
+        page.wait_for_function("media.videoWidth===320 && !$('pictureNotice').offsetHeight")
+        assert page.evaluate("media.src.includes('preview=true')")
+        # Both playable native video and a failed request must bypass the encoder.
+        data.update(scr_stream_capable=True,fixture_mov=False,scr_preview_mp4=False)
+        requests.clear()
+        page.set_viewport_size(dict(width=1400,height=880))
+        page.route('**/media?*',lambda r:r.fulfill(path=tmp_path/'preview.mp4',content_type='video/mp4'))
+        page.reload()
+        page.wait_for_function("media.readyState>=2 && media.videoWidth>0")
+        assert not any(n in ('picture-info','picture-chunk') for _,n in requests)
+        page.evaluate("""()=>{
+          for(const code of [1,2]){
+            Object.defineProperty(media,'error',{value:{code},configurable:true});
+            pictureStatus({type:'error'});
+            delete media.error;
+          }
+          for(const type of ['waiting','stalled'])pictureStatus({type});
+        }""")
+        assert not any(n in ('picture-info','picture-chunk') for _,n in requests)
+        page.unroute('**/media?*')
+        data.update(fixture_mov=True,missing=True)
+        page.reload()
+        page.wait_for_function("$('pictureReason').textContent.includes('不可读')")
+        assert not any(n=='picture-chunk' for _,n in requests)
+        data.update(missing=False)
+        page.locator('#pictureRetry').click()
+        page.wait_for_function("pictureStream && media.videoWidth===320 && media.readyState>=2",timeout=9500)
+        assert sum(n=='picture-chunk' for _,n in requests)==1
+        page.evaluate("""()=>{
+           const report=(t,m)=>{window.painted=Math.round(m.mediaTime*24000/1001);media.requestVideoFrameCallback(report)};
+           media.requestVideoFrameCallback(report);
+        }""")
+        for target in (384,383,385,120):
+            page.evaluate("n=>gotoFrame(n)",target)
+            page.wait_for_function("n=>!media.seeking && window.painted===n && pictureStream.pending===null",arg=target)
+
+        page.wait_for_function("!media.seeking && Math.abs(media.currentTime-5.005)<.002")
+        page.screenshot(path=tmp_path/'stream-wide.png')
+        page.evaluate('media.play()')
+        page.wait_for_function("media.currentTime>6.2&&!media.paused")
+        page.evaluate("seekRangeFrame(330,true)")
+        page.wait_for_function("media.currentTime>13.76 && !media.seeking && !media.paused")
+        page.evaluate("pause()")
+        # Replacing dialogue must keep the original ProRes-backed MSE clock and picture.
+        import wave
+        with wave.open(str(tmp_path/'dub.wav'),'wb') as dub:
+            dub.setparams((1,2,16000,0,'NONE','not compressed'))
+            dub.writeframes(bytes(19*32000))
+        page.route('**/dub.wav',lambda r:r.fulfill(path=tmp_path/'dub.wav',content_type='audio/wav'))
+        page.evaluate("""async()=>{
+            window.previousMovie=pictureStream;
+            const dub=await (await fetch('./dub.wav')).blob();
+            qcAssets.audio={kind:'audio',url:URL.createObjectURL(dub),name:'对白'};
+            selectQC('audio');gotoFrame(120);run();
+        }""")
+        for at in [5.1,13.9]:
+            if at>10:
+                page.evaluate("seekRangeFrame(330,true)")
+            page.wait_for_timeout(650)
+            print("dub seek",at,page.evaluate("[media.paused,media.currentTime,qcAudio.paused,qcAudio.currentTime,qcAudio.readyState,qcAudio.error?.message,media.readyState,pictureStream.pending,activeQC,document.getElementById('message').textContent]"),flush=True)
+            page.wait_for_function("at=>media.currentTime>at && !media.paused && !qcAudio.paused && !qcAudio.seeking && Math.abs(qcAudio.currentTime-media.currentTime)<1/rate",arg=at)
+            assert page.evaluate("media.muted && !qcAudio.muted && media.videoWidth===320 && window.previousMovie===pictureStream")
+        page.evaluate("pause();selectQC('')")
+        assert page.evaluate("qcAudio.paused && !media.muted && window.previousMovie===pictureStream")
+        page.set_viewport_size(dict(width=705,height=880))
+        page.screenshot(path=tmp_path/'stream-small.png')
+        with page.expect_popup() as opened_window:
+            page.locator('#openVideoWindow').click()
+        separate=opened_window.value
+        separate.wait_for_function("document.querySelector('canvas')?.width===320")
+        separate.close()
+        data.update(scr_preview_mp4=True,fixture_mov=False)
+        page.evaluate("reload()")
+        page.wait_for_function("!pictureStream && media.src.includes('preview=true') && media.readyState>=2")
         assert not errors
         browser.close()
 
@@ -810,3 +959,28 @@ def test_review_inline_addresses_preserve_sources():
             assert len(importer.import_project(source)['rows']) == 1
     finally:
         importer.scr_features.trial.reset(token)
+
+
+def synthetic_prores(path,duration=2):
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=24000/1001',
+                    '-f','lavfi','-i','sine=duration='+str(duration),'-t',str(duration),'-c:v','prores_ks','-profile:v','0',
+                    '-pix_fmt','yuv422p10le','-c:a','pcm_s24le',str(path)],check=True)
+
+
+def test_scr_picture_probe_uses_authorized_source(tmp_path,monkeypatch):
+    request=Request({'type':'http','headers':[]})
+    monkeypatch.setattr(service,'scr_trial',lambda _:False)
+    with pytest.raises(HTTPException) as denied:service.scr_picture_info(JOB,request)
+    assert denied.value.status_code==404
+    monkeypatch.setattr(service,'scr_trial',lambda _:True)
+    path=tmp_path/'original.mov'
+    synthetic_prores(path)
+    def selected(key,preview):
+        assert key==JOB and not preview
+        return service.FileResponse(path)
+    monkeypatch.setattr(service,'media_file',selected)
+    info=service.scr_picture_info(JOB,request)
+    assert info['video'] and info['codec']=='prores' and info['frames']==48 and info['audio']
+    path.unlink()
+    with pytest.raises(HTTPException) as unavailable:service.scr_picture_info(JOB,request)
+    assert unavailable.value.status_code==404
