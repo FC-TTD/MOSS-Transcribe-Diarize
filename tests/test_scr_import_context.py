@@ -354,10 +354,16 @@ def test_import_browser(tmp_path):
                       cues=[dict(text='海岛来信。'+str(i),role='解说',start=f'00:00:{sec}:00',end=None,
                                  id='cue'+str(i),reel='R1') for i,sec in enumerate([21,30,32,35,42])])
         job=service.scr_import.import_project(source)
+        # Legacy project: a single source row contains several bracketed clocks.
+        old='海岛来信。3（00:36）小象走向母象。(00:38) 鸟儿飞过。'
+        row=job['rows'][3]
+        job['lines'][row['line']]=row['source_values']['text']=old
+        row.update(b=len(old),corrected_text=old)
         job.update(id=JOB,origin='00:00:30:00',scr_relative_source=True)
         service.scr_attach_media(job,Path('test.mov'),'e'*64,60,True)
         job.update(scr_analysis='ready',duration=19)
         service.scr_import.anchor_script(job)
+        row.update(status='ready',reason='',**{'in':'00:00:35:00','out':'00:00:42:00'})
         assign()
         data.update(scr_preview_mp4=True,scr_fixed_script=True)
         page.goto("http://fixture.test/document#"+JOB)
@@ -367,6 +373,11 @@ def test_import_browser(tmp_path):
         page.wait_for_function("Math.abs(media.currentTime-5.005)<.01 && !media.seeking && stamp(now())==='00:00:35:00'")
         assert '00:00:35:00' in sheet.inner_text()
         page.screenshot(path=tmp_path/'aligned.png')
+        original=sheet.locator('[data-sheet-row="4"] .sourceDialogueCell')
+        assert original.text_content()==old
+        assert original.locator('.inlineSentence').count()==2
+        assert original.locator('.inlineTimeBreak').count()==2
+
         badge=sheet.locator('.sourceSheetCell .bookRole[role=button]').first
         badge.click()
         dialog=page.frame_locator('iframe[src*="source-review"]').get_by_role('dialog',name='编辑角色')
@@ -455,7 +466,10 @@ def test_import_browser(tmp_path):
           d.rows[i].status='ready';d.rows[i].screen_hint=false;
           d.rows[i].corrected_text='天色暗了下来。（00:36）小象走向母象。（00:37）母象轻轻转身。(00:38) 一只小鸟飞过河面。（00：39）远处传来低沉的鸣声，象群渐渐消失在树林深处。';
           d.segments=[{start:4,end:13,text:'Only a few families live here.',zh:'只有几户人家住在这里。'}];
-          tick();syncSeparatePicture();
+          setRangeEditor(i);tick();syncSeparatePicture();
+          const parts=sentenceParts(words(i),...intervals[i]);
+          if(parts.length!==5||parts[1].at!==144||parts[3].at!==192)throw Error(JSON.stringify([parts,intervals[i],d.scr_sheet_zero]));
+          if(sentenceParts('我们（轻声）离开。（33:00）太晚。',120,200).length)throw Error('Unreliable clock');
         }""")
         def check_overlay(window,detached=False):
             check=window.evaluate("""pop=>{
@@ -464,6 +478,11 @@ def test_import_browser(tmp_path):
               const box=pop?el('captionStack'):document.querySelector('.videoCaptions');
               const bounds=(pop?document.querySelector('main'):el('stage')).getBoundingClientRect();
               const row=node=>[node.clientWidth,node.scrollWidth,node.clientHeight,node.scrollHeight];
+              if(!pop){
+                const role=el('actorRole').getBoundingClientRect(),first=bottom.getBoundingClientRect();
+                const delta=role.top+role.height/2-first.top-parseFloat(getComputedStyle(bottom).lineHeight)/2;
+                if(!role.width||Math.abs(delta)>1)throw Error('Role offset '+delta);
+              }
               const lines=top.textContent.split('\\n');
               const result={speech:lines,text:bottom.textContent,stage:[bounds.width,bounds.height],sizes:[row(box),row(top),row(bottom)]};
               if(getComputedStyle(top).color!=='rgb(255, 230, 174)')throw Error('Speech color');
@@ -477,9 +496,22 @@ def test_import_browser(tmp_path):
             assert page.evaluate('media.paused && media.currentTime===testCaption.clock')
         page.set_viewport_size(dict(width=1720,height=1030))
         larger.click()
-        page.wait_for_function("document.getElementById('subtitle').textContent.includes('\\n（00:36）')")
+        page.wait_for_function("document.getElementById('subtitle').textContent==='天色暗了下来。'")
         check_overlay(page)
         page.locator('.screen').screenshot(path=tmp_path/'clock-lines-110.png')
+        strip=page.locator('#docRange .sentenceStrip').first
+        assert strip.locator('.rangeSentence').count()==5
+        assert strip.text_content()==page.evaluate('words(testCaption.i)')
+        strip.locator('[data-at="144"]').click()
+        page.wait_for_function("!media.seeking && $('subtitle').textContent==='（00:36）小象走向母象。'")
+        popup.wait_for_function("document.getElementById('dialogue').textContent.endsWith('（00:36）小象走向母象。')")
+        assert strip.locator('.currentSentence').get_attribute('data-at')=='144'
+        assert 'underline' in original.locator('.inlineSentence').first.evaluate('n=>n.style.textDecoration')
+        page.screenshot(path=tmp_path/'sentence-view.png')
+        original.locator('.inlineSentence').last.click()
+        page.wait_for_function("!media.seeking && $('subtitle').textContent==='(00:38) 一只小鸟飞过河面。'")
+        page.evaluate('gotoFrame(120)')
+        page.wait_for_function("!media.seeking && $('subtitle').textContent==='天色暗了下来。'")
         page.evaluate('''()=>{
           const text='The river runs along the valley and flows to the sea.';
           const zh='河流穿过这片广阔的山谷，在山脚下汇入蔚蓝的大海。';
@@ -494,14 +526,25 @@ def test_import_browser(tmp_path):
         page.wait_for_timeout(100)
         check_overlay(page)
         page.locator('.screen').screenshot(path=tmp_path/'clock-lines-200.png')
+        page.evaluate('gotoFrame(216)')
+        page.wait_for_function("!media.seeking && $('subtitle').textContent.startsWith('（00：39）')")
+        page.locator('.screen').screenshot(path=tmp_path/'sentence-long.png')
+        assert page.evaluate('''()=>{
+          const role=$('actorRole').getBoundingClientRect(),node=$('subtitle');
+          const lineHeight=parseFloat(getComputedStyle(node).lineHeight);
+          return node.clientHeight>1.5*lineHeight&&Math.abs(role.top+role.height/2-node.getBoundingClientRect().top-lineHeight/2)<1;
+        }''')
+        page.evaluate('gotoFrame(120)')
+        page.wait_for_function("!media.seeking && $('subtitle').textContent==='天色暗了下来。'")
         page.evaluate("""()=>{
-          const full=words(testCaption.i);
+          const demo='天色已暗。（03:58）第一句。（04:05）第二句。';
+          const row=sentenceParts(demo,198*24,240*24);
+          if(row.length!==3||row[1].at!==208*24||row[2].at!==215*24||
+             row.map(p=>p.text).join('')!==demo)throw Error('Offset or content changed');
+          const full='这句话足够长，可以重复几遍来测试缩放之后是否丢失字符。'.repeat(7);
           const pages=new Set();
           for(let t=120;t<400;t++)pages.add(captionPage(full,t,120,400,null,'解说'));
           if([...pages].join('').replaceAll('\\n','')!==full)throw Error('Text lost '+JSON.stringify([...pages]));
-          for(const value of ['（00:36）','(00:38)','（00：39）']){
-            if(![...pages].some(p=>p.startsWith(value)||p.includes('\\n'+value)))throw Error(value);
-          }
           if(captionPage('我们（轻声）出发。',120,120,400).includes('\\n'))throw Error('Stage direction');
           syncMedia(125);
         }""")

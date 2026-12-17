@@ -778,6 +778,7 @@ customElements.define('cue-range',class extends HTMLElement{
     this.dispatchEvent(new Event('rangepicks'));return;
    }
    if(this.config.reviewWorkspace&&this.config.readOnly){e.preventDefault();this.config.select(row);return}
+   const sentenceAt=Number(e.target.closest('.rangeSentence')?.dataset.at);
    const hintGesture=target.matches('.linkedHint')||target.closest('.hintLane')&&target.dataset.part==='both';
    if(!this.activate(target))return;
    this.selectedHintId=hintGesture?this.items.find(item=>item.row===row)?.cueId:null;this.paint();
@@ -837,7 +838,7 @@ customElements.define('cue-range',class extends HTMLElement{
      if(last&&last.row===id&&at-last.at<500&&Math.abs(x-last.x)<6){this.lastHintClick=null;config.editHint?.(id)}
      else{this.lastHintClick={row:id,at,x};config.locateHint?.(id)}
     }else{
-     if(original[0]!=null)config.locate?.(original[0]);
+     if(original[0]!=null)config.locate?.(sentenceAt>=original[0]&&sentenceAt<original[1]?sentenceAt:original[0]);
      if(part==='both'){config.edit?.(config.row);config.highlightSource?.(config.row)}
     }
     if(dragged||!hintGesture)this.lastHintClick=null;
@@ -1097,6 +1098,34 @@ customElements.define('cue-range',class extends HTMLElement{
    marker.setAttribute('aria-hidden','true');marker.append(CueTools.workNoteIcon());band.append(marker);
   }
  }
+ // The handles, edits and IDs stay on the single saved cue. Split only its
+ // painted label, retaining inline highlights and their original text offsets.
+ renderSentences(label,item){
+  const parts=item.sentences;
+  label.classList.toggle('sentenceStrip',Boolean(parts?.length));
+  if(!parts?.length)return;
+  const nodes=Array.from(label.childNodes);
+  const strip=document.createDocumentFragment();
+  let offset=0,idx=0;
+  for(const part of parts){
+   const span=document.createElement('span');
+   span.className='rangeSentence';span.dataset.at=part.at;
+   span.style.left=(100*(part.at-item.a)/(item.b-item.a))+'%';
+   span.style.width=(100*(part.end-part.at)/(item.b-item.a))+'%';
+   span.title=part.text;
+   const end=part.offset+part.text.length;
+   while(idx<nodes.length&&offset<end){
+    const node=nodes[idx],next=offset+node.textContent.length;
+    const copy=node.cloneNode(false);
+    copy.textContent=node.textContent.slice(Math.max(0,part.offset-offset),end-offset);
+    span.append(copy);
+    if(next>end)break;
+    offset=next;idx++;
+   }
+   strip.append(span);
+  }
+  label.replaceChildren(strip);
+ }
  renderTracks(items){
   const nodes=new Map([...this.lanes.children].map(n=>[Number(n.dataset.row),n]));
   this.items=items;this.trackNodes=[];
@@ -1137,6 +1166,7 @@ customElements.define('cue-range',class extends HTMLElement{
     label.append(chars.slice(cursor).join(''));
    }else label.textContent=item.text;
    if(item.screenHint)label.textContent=item.note||item.text;
+   this.renderSentences(label,item);
    if(item.differenceLabel){
     const difference=document.createElement('b');difference.className='rangeDifference';
     difference.textContent=item.differenceLabel;label.prepend(difference);
@@ -1364,7 +1394,13 @@ customElements.define('cue-range',class extends HTMLElement{
     approve.style.left=fitsAfter?(left+width)+'%':fitsBefore?'calc('+left+'% - 24px)':'calc(100% - 24px)';
     approve.style.top=fitsAfter||fitsBefore?'2px':'-24px';
    }
-   band.classList.toggle('onAir',start<=this.position&&this.position<end);
+   const playing=start<=this.position&&this.position<end;
+   band.classList.toggle('onAir',playing);
+   if(item.sentences?.length){
+    const children=band.firstElementChild.children;
+    item.sentences.forEach((part,n)=>children[n]?.classList.toggle('currentSentence',
+     playing&&part.at<=this.position&&this.position<part.end));
+   }
    first.style.left=left+'%';last.style.left=(left+width)+'%';
    band.setAttribute('aria-valuenow',start);band.setAttribute('aria-valuetext',stamp(start)+' 到 '+stamp(end));
    band.setAttribute('aria-valuemin',active?this.config.min:0);band.setAttribute('aria-valuemax',active?this.config.max-(end-start):Math.max(this.hi,end));
@@ -1456,6 +1492,11 @@ customElements.define('cue-range',class extends HTMLElement{
  .rangeBand .insertedSpeech{color:#123e76;font-weight:650;text-decoration:underline;text-underline-offset:2px}
  .rangeTrack button[data-part]{position:absolute;top:2px;bottom:2px;width:var(--grip-width,10px);min-width:0;min-height:0;border:0;border-radius:2px;padding:0;background:transparent;cursor:ew-resize;touch-action:none}
  .syncReview .rangeBand{padding-inline:calc(var(--grip-width,10px) / 2 + 3px)}
+ .rangeBand>.sentenceStrip:first-child{display:block;position:absolute;inset:0;max-width:none}
+ .rangeSentence{position:absolute;box-sizing:border-box;top:0;bottom:0;padding:0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:inset 1px 0 currentColor}
+ .rangeSentence:first-child{padding-left:10px;box-shadow:none}
+ .rangeBand.onAir .rangeSentence:not(.currentSentence){background:#ffffff24}
+ .rangeBand.onAir .currentSentence{font-weight:700;text-decoration:underline;text-underline-offset:3px}
  .rangeBand.hasWorkNote{padding-inline-end:14px}
  .rangeLanes[data-drag-part],.rangeLanes[data-drag-part] *{cursor:ew-resize!important}
  .rangeLanes[data-drag-part=both],.rangeLanes[data-drag-part=both] *{cursor:grabbing!important}

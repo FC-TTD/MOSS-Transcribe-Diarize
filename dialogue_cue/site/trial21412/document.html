@@ -567,15 +567,15 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #workspace #stage.withCaptions :is(.contextLine,#sectionTag){display:none}
 #workspace #stage.withCaptions .videoCaptions{position:absolute;inset:auto 3% 3%;width:94%;max-width:94%;margin:0;display:flex;align-items:center;flex-direction:column;justify-content:flex-start;padding:0;max-height:38%;overflow:auto;z-index:2;font:500 max(12px,calc(clamp(12px,2.6cqw,21px) * var(--overlay-size,1)))/1.3 system-ui;background:none;color:white;text-shadow:0 1px 3px #000}
 #workspace #stage.withCaptions .actorCurrent{display:contents}
-#workspace #stage.withCaptions .actorMain{display:flex;align-items:baseline;justify-content:center;gap:.4em;max-width:100%;text-align:center}
+#workspace #stage.withCaptions .actorMain{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1lh auto;align-items:center;justify-content:center;gap:0 .4em;max-width:100%;text-align:center}
 #workspace #stage.withCaptions :is(.actorMain,#speechOverlay,#parallelCues,#actorNote):not(:empty){max-width:100%;margin:0;padding:1px 5px;border-radius:4px;background:#071510bc;overflow-wrap:anywhere;box-sizing:border-box}
 #workspace #stage.withCaptions .actorMain:has(#subtitle:empty){display:none}
 #workspace #stage.withCaptions #speechOverlay:not(:empty){display:block}
 #workspace #stage.withCaptions #speechOverlay{position:absolute;top:3%;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;max-height:36%;overflow:auto;z-index:2;text-align:center;line-height:1.3;text-shadow:0 1px 3px #000;font-size:min(var(--speech-fit,100px),max(12px,calc(clamp(12px,2.2cqw,18px) * var(--overlay-size,1))));color:#ffe6ae;white-space:pre-line}
-#workspace #stage.withCaptions #subtitle{max-width:var(--reading-width,24em);white-space:pre-line;overflow-wrap:anywhere;min-width:0}
+#workspace #stage.withCaptions #subtitle{grid-column:2;grid-row:1/3;max-width:var(--reading-width,24em);white-space:pre-line;overflow-wrap:anywhere;min-width:0}
 #workspace #stage.withCaptions :is(#subtitle,#parallelCues){font-size:inherit;color:white;line-height:inherit}
 #workspace #stage.withCaptions #locateCaption{font-size:max(12px,calc(clamp(14px,1.5vw,24px) * var(--overlay-size,1)))}
-#workspace #stage.withCaptions #actorRole{font-size:max(12px,calc(12px * var(--overlay-size,1)));max-width:22cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+#workspace #stage.withCaptions #actorRole{grid-column:1;grid-row:1;margin:0;line-height:1.12;padding:1px 4px;font-size:max(12px,calc(12px * var(--overlay-size,1)));max-width:22cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 #workspace #stage.withCaptions .videoCaptions:not(:has(#subtitle:not(:empty),#parallelCues:not(:empty),#actorNote:not(:empty))){display:none}
 </style>
 <main><header><h1 id="name">文稿排时</h1><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
@@ -835,7 +835,7 @@ function tick(){
  if(signature!==captionSignature||lastActive===-2){
   captionSignature=signature;actorPreview(speaker,captions,active);parallelPreview(captions);
  }
- if(speaker>=0&&!d.rows[speaker].screen_hint)scriptCaption(words(speaker),t,...intervals[speaker],d.rows[speaker].role);
+ if(speaker>=0&&!d.rows[speaker].screen_hint)scriptCaption(words(speaker),t,...intervals[speaker],d.rows[speaker].role,speaker);
  else scriptCaption('',t);
  if(activeSignature!==active.join(',')||i!==lastActive){
   activeSignature=active.join(',');
@@ -1240,6 +1240,7 @@ function trackItem(j){
  const pair=trackInterval(j),row=d.rows[j];
  const pendingMatch=CueTools.pendingCandidate(row),timing=row.foreign_align;
  return {row:j,a:pair?.[0]??null,b:pair?.[1]??null,...trackLabel(j),pendingMatch,added:row.added,
+  sentences:pair&&!pendingMatch&&!row.screen_hint?sentenceParts(words(j),...pair):[],
   alignToOriginal:reviewOpen&&d.scr_role!=='reader'&&pair&&!pendingMatch&&timing&&(row.in!==timing.in||row.out!==timing.out)};
 }
 function alignOriginalTiming(item,button){
@@ -2028,7 +2029,35 @@ function mountOverlaySize(root,before,output){
 // Measure the same font and line wrapping the player paints. Cache only layout,
 // never the current page or frame. The detached player has its own geometry.
 const captionPages=new Map();
-const inlineClock=/[（(]\s*(?:\d{1,2}[:：])?\d{1,2}[:：][0-5]\d(?:[;:：]\d{2})?\s*[）)]/gu;
+const inlineClock=scrSourceTable.clock;
+// Project the current edited wording onto the original cue. Never create new
+// review rows or overwrite IDs, annotations, frame addresses or manual edits.
+function sentenceParts(text,a,b){
+ if(a==null||!(b>a)||!/[（(]/.test(text))return [];
+ const cuts=[{offset:0,at:a,clock:''}];
+ const zero=d.scr_sheet_zero??(d.scr_relative_source?0:origin);
+ const hour=stamp(a+zero-origin).split(':')[0];
+ for(const m of text.matchAll(inlineClock)){
+  const [,h,min,sec,frame]=m;
+  if(Number(frame||0)>=nom)continue;
+  const tc=[h??hour,min,sec,frame||'00'].map(v=>v.padStart(2,'0')).join(':');
+  const at=window.scriptFrame(tc)??(toFrame(tc)-origin);
+  const previous=cuts.at(-1);
+  // Invalid clocks remain visible as soft breaks, never invented seek points.
+  if(!(previous.at<at&&at<b)||!text.slice(previous.offset,m.index).replace(inlineClock,'').trim()||
+     !text.slice(m.index+m[0].length).replace(inlineClock,'').trim())continue;
+  cuts.push({offset:m.index,at,clock:m[0]});
+ }
+ if(cuts.length===1)return [];
+ return cuts.map((cut,i)=>({...cut,end:cuts[i+1]?.at??b,text:text.slice(cut.offset,cuts[i+1]?.offset)}));
+}
+window.seekInlineSentence=(source,clock,embedded)=>{
+ if(locked()||punch||opened!==null||locationDraft||newCue||editing!==null||candidatePreview)return;
+ const i=embedded?d.rows.findIndex(r=>r.source===source):source;
+ if(!intervals[i]||CueTools.pendingCandidate(d.rows[i]))return;
+ const part=sentenceParts(words(i),...intervals[i]).find(c=>c.clock===clock);
+ if(part)gotoFrame(part.at);
+};
 const captionToken=new RegExp(inlineClock.source+"|[A-Za-z0-9’'-]+[ \\t]*|.","gsu");
 const captionRuler=document.createElement('canvas').getContext('2d');
 function wrapPages(text,font,width,lines,script){
@@ -2048,7 +2077,9 @@ function wrapPages(text,font,width,lines,script){
  }
  function flush(){if(page)pages.push(page);page=''}
  try{
-  const blocks=script?text.split(new RegExp('(?='+inlineClock.source+')','u')):[text];
+  const starts=script?[...text.matchAll(inlineClock)].map(m=>m.index).filter(Boolean):[];
+  starts.unshift(0);
+  const blocks=starts.map((start,i)=>text.slice(start,starts[i+1]));
   for(let block of blocks){
    const joined=page?page+'\n'+block:block;
    if(fits(joined)){page=joined;continue}
@@ -2078,23 +2109,10 @@ function wrapPages(text,font,width,lines,script){
  captionPages.set(key,pages);
  return pages;
 }
-function pageAt(pages,t,a,b,script){
- if(pages.length<=1)return pages[0]||'';
- // Only in-range, increasing script clocks can anchor a page. Never retime a cue.
- let first=0,until=pages.length;
- if(script)for(let i=1;i<pages.length;i++){
-  const m=pages[i].match(/^[（(]\s*([\d:：;]+)\s*[）)]/u);
-  if(!m)continue;
-  const parts=m[1].split(/[:：;]/);
-  if(parts.length===2)parts.unshift('00');
-  const tc=parts.map(v=>v.padStart(2,'0')).join(':');
-  const at=window.scriptFrame(tc)??toFrame(parts.length===3?tc+':00':tc)-origin;
-  if(!(at>a&&at<b))continue;
-  if(at>t){b=at;until=i;break}
-  first=i;a=at;
- }
- const index=first+Math.floor((t-a)*(until-first)/(b-a));
- return pages[Math.max(first,Math.min(until-1,index))];
+function pageAt(pages,t,a,b){
+ if(pages.length<=1||!(b>a))return pages[0]||'';
+ const index=Math.floor((t-a)*pages.length/(b-a));
+ return pages[Math.max(0,Math.min(pages.length-1,index))];
 }
 function captionPage(text,t,a,b,popup=null,role=''){
  if(!$('stage').classList.contains('withCaptions')||!(b>a)||!text)return text;
@@ -2117,10 +2135,29 @@ function captionPage(text,t,a,b,popup=null,role=''){
  const width=Math.max(24,Math.min(reference,Math.floor(popup?w*.94*.9-19:w*.94-14)-roleWidth));
  const height=popup?Math.min(h*.30,h*.39-48)-8:h*.35-6;
  const lines=Math.max(1,Math.min(3,Math.floor(height/parseFloat(style.lineHeight))));
- return pageAt(wrapPages(text,font,width,lines,true),t,a,b,true);
+ return pageAt(wrapPages(text,font,width,lines,true),t,a,b);
 }
 let activeCaption=null,activeSpeech=[],captionFrame=0;
-function scriptCaption(text,t,a,b,role){
+let sentenceCache,litSentence;
+function showSentenceInTable(index,clock){
+ const embedded=reviewOpen&&d.rows[index]?.source!=null;
+ const root=embedded?frame.contentDocument:$('scrOriginalPage');
+ const selector=embedded?'[data-cue="'+d.rows[index].source+'"]':'[data-cue-index="'+index+'"]';
+ if(litSentence?.isConnected&&root?.contains(litSentence)&&litSentence.dataset.clock===clock&&litSentence.closest(selector))return;
+ if(litSentence){litSentence.style.removeProperty('text-decoration');litSentence=null}
+ if(!clock||!root||index==null)return;
+ litSentence=Array.from(root.querySelectorAll(selector+' .inlineSentence')).find(el=>el.dataset.clock===clock);
+ if(litSentence)litSentence.style.textDecoration='underline 2px';
+}
+function scriptCaption(text,t,a,b,role,index){
+ let clock='';
+ if(text&&/[（(]/.test(text)&&b>a){
+  const key=JSON.stringify([text,a,b,origin,nom,drop,d.scr_sheet_zero,d.scr_relative_source,d.scr_fixed_script]);
+  if(sentenceCache?.key!==key)sentenceCache={key,parts:sentenceParts(text,a,b)};
+  const part=sentenceCache.parts.find(c=>c.at<=t&&t<c.end);
+  if(part){text=part.text;a=part.at;b=part.end;clock=part.clock}
+ }
+ if(clock||litSentence)showSentenceInTable(index,clock);
  const limit=/[\u3400-\u9fff]/u.test(text)?'24em':'21.5em';
  if($('subtitle').style.getPropertyValue('--reading-width')!==limit)$('subtitle').style.setProperty('--reading-width',limit);
  const shown=captionPage(text,t,a,b,null,role);
@@ -2149,7 +2186,7 @@ function renderSpeech(popup=null){
  const font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
  const lines=Math.max(1,Math.min(2,Math.floor(height/(parseFloat(style.lineHeight)*lanes.length))));
  const start=Math.max(...activeSpeech.map(s=>s.start*rate)),end=Math.min(...activeSpeech.map(s=>s.end*rate));
- const speech=lanes.map(group=>pageAt(wrapPages(group.join(' '),font,width,lines,false),captionFrame,start,end,false)).join('\n');
+ const speech=lanes.map(group=>pageAt(wrapPages(group.join(' '),font,width,lines,false),captionFrame,start,end)).join('\n');
  if(node.textContent!==speech)node.textContent=speech;
 }
 function syncMedia(t){

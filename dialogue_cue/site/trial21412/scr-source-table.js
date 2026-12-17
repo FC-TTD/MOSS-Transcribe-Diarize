@@ -206,23 +206,46 @@
     select.onchange=apply;select.dispatchEvent(new Event('change'));
     return select;
   }
+  // Capture only bracketed clocks. Stage directions and ordinary numbers are text.
+  const clock=/[（(]\s*(?:(\d{1,2})[:：])?([0-5]?\d)[:：]([0-5]\d)(?:[;:：](\d{2}))?\s*[）)]/gu;
   function filterSource(root,header,bind){
     if(projections.has(root))centralCells(root,header,projections.get(root),bind);
-    // A soft break keeps the text offsets used for selection and comments.
-    for(const cell of root.querySelectorAll('.sourceDialogueCell,[data-cue],[data-cue-index]')){
-      const walk=document.createTreeWalker(cell,NodeFilter.SHOW_TEXT),parts=[];
-      while(walk.nextNode())parts.push(walk.currentNode);
-      for(const part of parts){
-        for(const match of [...part.data.matchAll(/[（(]\s*(?:\d{1,2}[:：])?\d{1,2}[:：][0-5]\d\s*[）)]/g)].reverse()){
-          if(!match.index||!part.data.slice(0,match.index).trim())continue;
-          const br=document.createElement('br');br.className='inlineTimeBreak';
-          part.splitText(match.index).before(br);
+    // Preserve original text and offsets for annotations, even when a cue spans multiple marks.
+    const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),parts=[];
+    while(walk.nextNode()){
+      const part=walk.currentNode;
+      if(part.parentElement.closest('.sourceDialogueCell,[data-cue],[data-cue-index]')&&
+         !part.parentElement.closest('.inlineSentence'))parts.push(part);
+    }
+    for(const part of parts){
+      const cell=part.parentElement.closest('[data-cue],[data-cue-index],.sourceDialogueCell');
+      const matches=Array.from(part.data.matchAll(clock));
+      if(!matches.length)continue;
+      const fragment=document.createDocumentFragment();
+      fragment.append(part.data.slice(0,matches[0].index));
+      for(const [n,match] of matches.entries()){
+        if(n||part.data.slice(0,match.index).trim()||part.previousSibling||cell.previousSibling?.matches?.('[data-cue],[data-cue-index]')){
+          const br=document.createElement('br');br.className='inlineTimeBreak';fragment.append(br);
         }
+        const span=document.createElement('span');
+        span.className='inlineSentence';span.dataset.clock=match[0];
+        span.textContent=part.data.slice(match.index,matches[n+1]?.index);
+        fragment.append(span);
+      }
+      part.replaceWith(fragment);
+      if(!cell.dataset.sentenceEvents){
+        cell.dataset.sentenceEvents='1';
+        cell.addEventListener('click',event=>{
+          const token=event.target.closest('.inlineSentence')?.dataset.clock;
+          if(!token||event.shiftKey||event.metaKey||event.ctrlKey||!getSelection().isCollapsed)return;
+          if(cell.hasAttribute('data-cue')&&parent!==window)parent.seekInlineSentence?.(Number(cell.dataset.cue),token,true);
+          else if(cell.hasAttribute('data-cue-index'))window.seekInlineSentence?.(Number(cell.dataset.cueIndex),token,false);
+        });
       }
     }
     if(!header)return;
     const nodes=[...root.querySelectorAll('.sourceSheetRow')],head=nodes.find(n=>n.classList.contains('sourceSheetHeader'));
     if(head)return filterRoles(root,roleCell(head,header),nodes.filter(n=>n!==head&&roleCell(n,header)).map(n=>[n,n.dataset.filterRole||roleCell(n,header).textContent.trim()]));
   }
-  window.scrSourceTable={setup,positions,cells,roleCell,roleLabel,roleFilter,filterSource,filterRoles};
+  window.scrSourceTable={clock,setup,positions,cells,roleCell,roleLabel,roleFilter,filterSource,filterRoles};
 })();
