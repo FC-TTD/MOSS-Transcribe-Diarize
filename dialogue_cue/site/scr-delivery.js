@@ -204,6 +204,8 @@ window.ScrDelivery = (() => {
     .reviewExport .cast-actions{display:flex;gap:6px;flex-wrap:wrap}
     .reviewExport p{overflow-wrap:anywhere}
     .reviewExport p:empty{display:none}
+    #signedFiles:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+    #signedFiles :is(select,button){font:inherit}
     .reviewExport .exportResult{border-top:1px solid #839a8c80;margin-top:8px;padding-top:8px}
   `;
   document.head.append(css);
@@ -395,6 +397,12 @@ window.ScrDelivery = (() => {
         <div class="exportResult">
           <button id="signFinal" class="primary" type="button" hidden>确认并更新台本版本</button>
           <p id="signStatus"></p>
+          <div id="signedFiles" hidden>
+            <label>交付内容 <select id="signedScope"><option value="script">最终台词本</option><option value="combined">台本与演职员表</option><option value="all">分文件打包</option><option value="cast">配音演员表</option><option value="crew">录音职员表</option></select></label>
+            <label>表头 <select id="signedLanguage"><option value="zh">中文</option><option value="en">英文</option></select></label>
+            <button type="button" data-kind="docx">导出 Word</button>
+            <button type="button" data-kind="xlsx">导出 Excel</button>
+          </div>
 
         </div>
       </div>`;
@@ -904,6 +912,7 @@ window.ScrDelivery = (() => {
       if(updateCredits)el('creditTables').replaceChildren(creditsSection(desk,'cast'),creditsSection(desk,'crew'));
       el('signFinal').hidden=!desk.scope.director||!desk.scope.job||!reference||Boolean(desk.final?.task_revision);
       const pending=issues({findings:findings||[]},desk.decisions).filter(x=>!x.choice||x.choice.action==='retake').length;
+      el('signedFiles').hidden=!desk.final?.task_revision||desk.final.reference!==reference?.id;
       el('signFinal').disabled=!findings||Boolean(pending||retakes);
       el('signStatus').textContent=desk.final?.task_revision?'已更新原任务台本 · v'+desk.final.task_revision:retakes?retakes+' 句需补录':pending?pending+' 项差异待处理':!reference?'导入对白轨后可确认并更新台本版本。':'';
 
@@ -930,6 +939,20 @@ window.ScrDelivery = (() => {
       return writes;
     }
     el('receiveRecording').onclick=()=>{if(finalDesk)void finalChange(finalDesk,'/receive',{version:finalDesk.scope.submitted},el('receiveRecording'));};
+    for(const button of el('signedFiles').querySelectorAll('button'))button.onclick=async()=>{
+      const signed=finalDesk?.final;if(!signed)return;
+      const format=button.dataset.kind,part=el('signedScope').value;
+      button.disabled=true;
+      try{
+        const response=await fetch(finalPath(project,'/export'),post({format,part,language:el('signedLanguage').value,
+          reference:signed.reference,task_revision:signed.task_revision}));
+        if(!response.ok)throw Error((await response.json()).detail||'交付文件未生成');
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(await response.blob());
+        link.download=finalDesk.name+'_'+el('signedScope').selectedOptions[0].textContent+'_v'+signed.task_revision+'.'+(part==='all'?'zip':format);
+        link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      }catch(e){finalMessage(e.message)}finally{button.disabled=false}
+    };
     el('signFinal').onclick=()=>{if(finalDesk)void finalChange(finalDesk,'/sign',{task_revision:finalDesk.task_revision},el('signFinal'));};
     el('submitRetake').onclick=()=>{if(finalDesk)void finalChange(finalDesk,'/retake',{},el('submitRetake'));};
     finalMessage('正在读取复核结果…');

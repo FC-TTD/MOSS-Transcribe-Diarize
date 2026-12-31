@@ -1,0 +1,17 @@
+# Mount only the SCR cache subtree. Keep all business state and media mounts unchanged.
+services:
+  scr:
+    environment:
+      CUE_SCR_ANALYSIS_CACHE: /scr-analysis-cache
+    volumes:
+      - type: bind
+        source: /mnt/TTD/05_工具/11_AAX_TTD Audio Post/运行数据/项目资源缓存/SCR
+        target: /scr-analysis-cache
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/TTD/04_应用/TTD-honeywave_app
+        target: /shared/TTD/04_应用/TTD-honeywave_app
+        read_only: true
+        bind:
+          create_host_path: false

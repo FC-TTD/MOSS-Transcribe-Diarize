@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>台本审校 · 项目管理</title>
+  <link rel="stylesheet" href="./scr-workspace.css">
+  <script src="./scr-review-settings.js" defer></script>
+  <script src="./scr-workspace.js" defer></script>
+  <link rel="stylesheet" href="./scr-source-table.css">
+  <script src="./cue-tools.js" defer></script>
+  <script src="./scr-delivery.js" defer></script>
+<style>
+#scriptSubtask #importRuns{margin:0;min-width:0}
+#episodes{margin-bottom:10px}
+#tasks small{font-size:13px;font-weight:400}
+#candidateReview{width:min(720px,94vw);padding:18px;color:var(--ink);background:var(--white);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+#candidateReview::backdrop{background:#07100b99}
+#candidateReview h2{font-size:19px;margin:0}
+#candidateReview footer{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#candidateReview p{font-size:15px;margin:10px 0}
+#candidateList{border-block:1px solid var(--line)}
+#candidateList p+p{border-top:1px solid var(--line);padding-top:10px}
+#candidateMessage,#candidateTitle{color:var(--muted)}
+#episodeDialog{width:min(760px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:clamp(14px,3vw,22px);color:var(--ink);background:var(--white);border:1px solid var(--line);border-radius:12px}
+#episodeDialog[open]{display:flex;flex-direction:column}
+#episodeDialog::backdrop{background:#07100b99}
+#episodeDialog :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#episodeDialog h2{margin:0;font-size:19px}
+#episodeHint{margin:10px 0;font-size:14px;color:var(--muted)}
+#episodeList{overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line)}
+#episodeList article{display:grid;gap:3px;padding:8px 2px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+#episodeList article+article{border-top:1px solid var(--line)}
+#episodeDialog label{display:flex;align-items:center;gap:8px}
+#episodeDialog input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent)}
+#episodeList :is(select,span){font-size:14px;color:var(--muted);margin-left:24px;min-width:0}
+#episodeList select{width:calc(100% - 24px);color:var(--ink)}
+#episodeDialog footer{padding-top:14px;font-size:14px}
+#taskMessage{flex:1 1 210px}
+#taskAction{padding:5px 10px;font:inherit;color:inherit;background:transparent;border-color:currentColor}
+#taskProgress{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 12px;padding:9px 12px;border-radius:7px;background:#e9f3ef;color:#21543e;font:14px/1.55 system-ui;overflow-wrap:anywhere}
+#taskProgress[data-attention]{background:#fff3db;color:#774c08}
+@media(prefers-color-scheme:dark){
+ #taskProgress{background:#263f34;color:#caebdd}
+ #taskProgress[data-attention]{background:#403522;color:#ffe0a2}
+}
+#taskBoard:not([hidden]){margin-top:14px;border-top:1px solid var(--task-stage-line);padding-top:12px}
+.taskAnnouncementHead{display:flex;align-items:center;gap:8px}.taskAnnouncementHead #taskNotify{flex:none;font-size:14px;padding:7px 10px}
+#viewBoard{min-width:0;flex:1;display:flex;align-items:center;justify-content:space-between;background:var(--task-stage-heading);border:0;color:var(--ink);padding:7px 10px;font-size:15px}
+#viewBoard span{font-weight:400;font-size:14px}
+#taskBoardSummary{padding:0 10px;overflow-wrap:anywhere;font-size:14px}
+#taskBoardSummary p{margin:8px 0 0}
+#boardRows .mediaGroup{font-size:14px;padding:7px 10px;margin:8px 0 0;background:color-mix(in srgb,currentColor 7%,transparent);border-radius:5px}
+#taskBoardSummary .summaryVersion,#boardRows .workingAssets .latest{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px;min-width:0}
+#boardRows .workingAssets{display:grid;gap:6px;margin:8px 0;padding:8px 10px;border:1px solid var(--rule);border-radius:8px}
+.boardVersionName,.workingVersion{overflow-wrap:anywhere;min-width:0}
+.workingVersion{display:block;flex-basis:100%;font-size:12px;color:var(--muted)}
+#taskBoardSummary .summaryVersion .chip{font-size:12px;white-space:nowrap}
+#taskBoardSummary .summaryVersion .chip.scr{background:var(--panel-strong,#dcebe3);color:var(--text,#25362e);padding:1px 5px;border-radius:4px}
+#taskBoardSummary .fileSummary button{flex:none;font-size:12px}
+#taskBoardSummary .fileSummary{overflow-wrap:anywhere;display:flex;gap:10px;align-items:baseline}
+#taskBoardSummary .fileSummary>span:first-child{flex:none;color:var(--muted)}
+.localAction:has(a[hidden]){display:none}
+.localAction{display:flex;gap:4px;align-items:center}
+.localAction button{padding:3px 6px;font-size:18px;border:none}
+#sheetField:not([hidden]){display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+#sheetField select{width:100%}
+#sheetField [hidden]{display:none}
+#taskReviewExportDialog{box-sizing:border-box;width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid #4a6053;border-radius:12px;background:#1b2520;color:#f2f7f3;color-scheme:dark}
+#taskReviewExportDialog::backdrop{background:#07100bb8}
+#projectBoard{--paper:#fff;--sub:#f5f8f7;--rule:#e0e8e5;--ink:#1d3531;--muted:#566c68;--green:#166558;--mint:#e3f3ec;--amber:#905511;--sand:#fff4db;--blue:#315f87;--ice:#e5effa;--violet:#6e538b;--lilac:#f1eaf9;
+ box-sizing:border-box;width:min(810px,calc(100% - 24px));max-height:92dvh;overflow:auto;background:var(--paper);color:var(--ink);padding:0;border:1px solid var(--rule);border-radius:15px;font-size:14px;box-shadow:0 20px 70px #081d1930;overscroll-behavior:contain}
+#projectBoard::backdrop{background:#0c241f63;backdrop-filter:blur(2px)}
+#projectBoard :is(.bar,.tools,.item,.chip,.history,.badge,.latest,.foot,.callout,button:not([hidden])){display:flex;align-items:center;gap:8px}
+#projectBoard :is(.bar,.foot){padding:17px 24px;justify-content:space-between;background:var(--paper);position:sticky;z-index:1}
+#projectBoard .bar{top:0;border-bottom:1px solid var(--rule)}
+#projectBoard .foot{bottom:0;border-top:1px solid var(--rule);color:var(--muted);font-size:13px}
+#projectBoard h2{margin:0;color:var(--ink);font-size:20px;font-weight:700;letter-spacing:.03em}
+#projectBoard #boardStatus{font-size:13px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+#projectBoard .tools{flex:none}
+#projectBoard button{justify-content:center;background:var(--paper);border:1px solid var(--rule);min-height:34px;padding:6px 12px;font-size:14px;border-radius:7px;color:var(--ink);white-space:nowrap}
+#projectBoard button:hover{background:var(--sub)}
+#projectBoard button:disabled{opacity:.72}
+#projectBoard #boardClose{border-color:transparent;padding-inline:7px}
+#projectBoard #boardNotify{background:var(--green);color:var(--paper);border-color:transparent}
+#projectBoard #boardCheck{color:var(--green);background:var(--mint);border-color:transparent}
+#projectBoard svg{height:17px;width:17px;flex:none}
+#boardRows{padding:0 24px 6px}
+#projectBoard .callout{margin:16px 0 4px;padding:11px 14px;background:var(--sand);color:var(--amber);border-radius:7px;gap:10px}
+#projectBoard .callout span{font-size:13px}
+#projectBoard :is(.head,summary){display:grid;grid-template-columns:1.1fr 1.6fr 1fr 76px;align-items:center;gap:12px}
+#projectBoard .head{padding:14px 6px 9px;color:var(--muted);font-size:13px;font-weight:500}
+#projectBoard .head span:last-child{text-align:right}
+#projectBoard details{border-top:1px solid var(--rule)}
+#projectBoard summary{list-style:none;padding:13px 6px;cursor:pointer;overflow-wrap:anywhere}
+#projectBoard summary::-webkit-details-marker{display:none}
+#projectBoard summary:hover{background:var(--sub)}
+#projectBoard .item{font-size:15px;font-weight:600}
+#projectBoard .badge{width:32px;height:32px;flex:none;justify-content:center;border-radius:8px}
+#projectBoard .latest{flex-wrap:wrap;gap:6px;min-width:0}
+#projectBoard .latest span:not(.chip){min-width:0;overflow-wrap:anywhere}
+#projectBoard .announcementText{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;margin:6px 0 12px}
+#projectBoard .editAnnouncement{white-space:nowrap}
+#projectBoard .modeBar>span{margin-left:auto}
+#projectBoard .latest b{font-size:15px;color:#838c94;font-weight:400;font-variant-numeric:tabular-nums}
+#projectBoard .chip{padding:2px 7px;border-radius:5px;font-weight:550;font-size:12px;white-space:nowrap}
+#projectBoard .history{justify-content:flex-end;color:var(--muted);font-size:13px;gap:3px}
+#projectBoard details[open] .history svg{transform:rotate(90deg)}
+#projectBoard .scr{background:var(--mint);color:var(--green)}
+#projectBoard .rec{background:var(--ice);color:var(--blue)}
+#projectBoard .mix{background:var(--lilac);color:var(--violet)}
+#projectBoard .qc{background:var(--sand);color:var(--amber)}
+#projectBoard .neutral{background:var(--sub);color:var(--muted)}
+#projectBoard .trail{background:var(--sub);margin:0 6px 12px 45px;border-radius:9px;padding:5px 16px}
+#projectBoard .past{position:relative;padding:6px 0 6px 21px;font-size:13px;overflow-wrap:anywhere}
+#projectBoard .past:before{position:absolute;content:"";top:12px;left:1px;border-radius:50%;width:8px;height:8px;background:var(--muted)}
+#projectBoard .past.used:before{background:var(--green)}
+#projectBoard .past.pending:before{background:var(--amber)}
+#projectBoard .past:not(:last-child):after{content:"";position:absolute;left:4px;width:2px;top:23px;bottom:-8px;background:var(--rule)}
+#projectBoard .past small{font-size:13px;color:var(--muted)}
+#projectBoard .past strong{margin-right:14px}
+@media(max-width:680px){
+ #projectBoard :is(.bar,.foot){padding:12px 14px}
+ #projectBoard .bar{align-items:flex-start;flex-wrap:wrap}
+ #projectBoard h2{font-size:18px}
+ #projectBoard button{font-size:13px;padding-inline:8px}
+ #projectBoard #boardClose{position:absolute;top:10px;right:10px}
+ #projectBoard .bar>div:first-child{width:calc(100% - 40px)}
+ #projectBoard .callout{align-items:flex-start;flex-wrap:wrap;gap:4px 8px}
+ #projectBoard .head{display:none}
+ #boardRows{padding:0 12px 6px}
+ #projectBoard #boardRows summary{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px 3px}
+ #projectBoard .item{grid-column:1;grid-row:1}
+ #projectBoard .history{grid-column:2;grid-row:1}
+ #projectBoard .latest{grid-column:1;grid-row:2}
+ #projectBoard .latest:nth-child(3){grid-column:2;max-width:103px;justify-content:flex-end}
+ #projectBoard .latest span{min-width:0;overflow-wrap:anywhere}
+ #projectBoard .item{font-size:14px}
+ #projectBoard .trail{margin:0 0 10px;padding:2px 10px}
+ #projectBoard .past small{display:block}
+ #projectBoard .card{margin:12px}
+ #projectBoard .callout{margin:12px 0}
+}
+@media(prefers-color-scheme:dark){
+ #projectBoard{--paper:#182421;--ink:#ecf5f1;--sub:#21302c;--muted:#afc3bc;--rule:#364640;--green:#97d8bc;--mint:#24463d;--amber:#efc885;--sand:#413526;--blue:#abcfef;--ice:#273b50;--violet:#d3b9ec;--lilac:#392e47}
+}
+#projectBoard:has(#boardCard:not([hidden])){width:min(462px,calc(100% - 22px))}
+#projectBoard:has(#boardCard:not([hidden])) :is(#boardRefresh,#boardRows,.foot){display:none}
+#projectBoard .card{margin:0;background:var(--sub);padding:20px 24px 18px;border:0;border-radius:0;overflow-wrap:anywhere}
+#projectBoard .card .imBox{border-radius:13px;border:1px solid var(--rule);background:var(--paper);overflow:hidden;box-shadow:0 4px 12px #0b272107}
+#projectBoard .imBody{padding:19px 20px 16px}
+#projectBoard .imBrand,#projectBoard .imMeta,#projectBoard .imTarget,#projectBoard .imCompare,#projectBoard .imAction{display:flex;align-items:center;gap:8px}
+#projectBoard .imBrand{font-size:13px;font-weight:600;color:var(--muted)}
+#projectBoard .imMark{width:23px;height:23px;object-fit:contain;flex:none}
+/* Light App bulletin headers, StudioTheme.blue / projectAccent / teal at 10% on white. */
+#projectBoard{
+  --folder-INPUT:#2971b7;--folder-INPUT-fill:#eaf1f8;
+  --folder-internal:#574591;--folder-internal-fill:#efedf5;
+  --folder-OUTPUT:#106d72;--folder-OUTPUT-fill:#e8f1f1;
+}
+@media not all and (prefers-color-scheme:dark){
+  #projectBoard :is(.flowTitle,.imFile).rec{color:var(--folder-INPUT);background:var(--folder-INPUT-fill)}
+  #projectBoard :is(.flowTitle,.imFile).mix{color:var(--folder-internal);background:var(--folder-internal-fill)}
+  #projectBoard :is(.flowTitle,.imFile).scr{color:var(--folder-OUTPUT);background:var(--folder-OUTPUT-fill)}
+}
+#projectBoard .imBrand .chip.scr{background:#faeacd;color:#74501c}
+#projectBoard .imBrand time{margin-left:auto;font-weight:400;font-size:12px}
+#projectBoard .imName{font-weight:680;font-size:19px;line-height:1.4;margin:17px 0 4px}
+#projectBoard .imMeta{font-size:14px;color:var(--muted);flex-wrap:wrap}
+#projectBoard .imCompare{margin:17px 0;gap:0;align-items:stretch;position:relative}
+#projectBoard .imCompare>div{flex:1;min-width:0;text-align:center;padding:11px 6px}
+#projectBoard .imCompare{border-radius:9px;overflow:hidden}
+#projectBoard .imAction{color:var(--green)}
+#projectBoard .card>.imNotice{display:block}
+#projectBoard button.imCopy{margin:10px auto 0;font-size:14px;color:var(--paper);background:var(--green);border-color:transparent;padding:8px 18px}
+#projectBoard button.imCopy:hover{background:color-mix(in srgb,var(--green) 86%,var(--ink))}
+#projectBoard:has(#boardCard:not([hidden])) #boardNotify svg{transform:rotate(180deg)}
+#projectBoard:has(#boardCard:not([hidden])) #boardNotify{background:transparent;color:var(--green)}
+#projectBoard:has(#boardCard:not([hidden])) .bar{align-items:center;flex-wrap:nowrap;padding-block:12px}
+#projectBoard:has(#boardCard:not([hidden])) .bar>div:first-child{width:auto}
+#projectBoard:has(#boardCard:not([hidden])) #boardClose{position:static}
+#projectBoard .imMeta{gap:5px}
+#projectBoard .imCompare strong{display:block;font-variant-numeric:tabular-nums;font-size:24px;line-height:1.3}
+#projectBoard .imCompare small{font-size:13px;display:block;margin:0;color:inherit}
+#projectBoard .imCompare svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--muted);border-radius:50%;padding:4px;width:24px;height:24px;background:var(--paper)}
+#projectBoard .imTarget{font-size:14px;align-items:flex-start;line-height:1.65;margin-top:13px}
+#projectBoard .imAction{justify-content:space-between;border-top:1px solid var(--rule);padding:13px 20px;font-size:14px;font-weight:600;text-decoration:none}
+#projectBoard .imAction:hover{background:var(--sub)}
+#projectBoard .card>.imNotice{margin:14px 0 0;text-align:center;color:var(--muted);font-size:13px}
+@media(max-width:500px){#projectBoard .card{padding:14px 10px}#projectBoard .imBody{padding:16px 15px}#projectBoard .imAction{padding-inline:15px}}
+#projectBoard :is(.modeBar,.modes,.flowTitle){display:flex;align-items:center}
+#projectBoard .modeBar{justify-content:space-between;gap:8px;margin:15px 0;color:var(--muted);font-size:13px;flex-wrap:wrap}
+#projectBoard .modes{background:var(--sub);border-radius:9px;padding:3px;gap:2px}
+#projectBoard .modes button{border:0;background:transparent;color:var(--muted);min-height:29px;padding:4px 14px}
+#projectBoard .modes button[aria-pressed=true]{color:var(--green);background:var(--paper);box-shadow:0 1px 4px #123e3521}
+#projectBoard .flowTitle{padding:9px 12px;gap:9px;font-size:15px;margin:0;border-radius:7px;font-weight:600}
+#projectBoard .flowTitle b{letter-spacing:.045em}
+#projectBoard .flowTitle small{margin-left:auto;font-size:13px;font-weight:500}
+#projectBoard .flow+.flow{margin-top:9px}
+#projectBoard .flow .head{padding:9px 9px 6px}
+#projectBoard .flow :is(.head,summary){grid-template-columns:minmax(76px,.65fr) minmax(0,1.33fr) minmax(0,1.62fr) 80px 62px}
+#projectBoard .flow .head span:nth-child(4){text-align:right}
+#projectBoard .flow summary{padding:10px 9px}
+#projectBoard .flow .latest{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;align-items:baseline}
+#projectBoard .flow .latest.boardVersion{display:flex;flex-wrap:wrap;gap:3px 6px}
+#projectBoard button.snapshot{background:transparent;color:var(--green);gap:5px}
+#projectBoard button.snapshot svg{width:18px;height:18px;stroke-width:1.5;color:var(--folder-OUTPUT)}
+@media(prefers-color-scheme:dark){#projectBoard button.snapshot svg{color:#75cfd4}}
+#projectBoard button.snapshot:hover{background:var(--mint)}
+#projectBoard .snapshotPreview{width:min(510px,95vw);box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);font-size:14px}
+#projectBoard .snapshotPreview img{width:100%}
+#projectBoard .snapshotPreview button{margin:6px auto}
+#projectBoard .flow .versionAge{justify-self:end;white-space:nowrap;color:var(--muted);font-size:12px;font-weight:400;line-height:1.45;font-variant-numeric:tabular-nums}
+#projectBoard .flow .item{flex-wrap:wrap;gap:3px 8px}
+#projectBoard .flow .item small{font-size:13px;font-weight:400;color:var(--muted)}
+#projectBoard .flow .trail{margin:0 8px 10px}
+#projectBoard .flowNote,#projectBoard .emptyFolders{font-size:13px;color:var(--muted);margin:8px 0}
+#projectBoard .emptyFolders{padding:24px 10px}
+#projectBoard .flow .fileNote{min-width:0;display:flex;justify-content:space-between;gap:5px;align-items:center;text-align:left;font-size:14px;font-weight:400;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;background:transparent;border:0;padding:4px 0}
+#projectBoard .flow .blankNote{color:var(--muted)}
+#projectBoard .flow button.fileNote:hover{color:var(--green);background:var(--sub)}
+#projectBoard .fileNote svg{color:var(--muted);height:14px;width:14px}
+#projectBoard .pastNote{line-height:1.5;margin-top:4px;white-space:pre-wrap}
+#projectBoard .imHeadline{font-size:21px;line-height:1.4;font-weight:700;letter-spacing:.035em;margin-top:14px}
+#projectBoard .imName{margin:3px 0 4px;font-size:17px}
+#projectBoard :is(.shareControls,.shareActions){display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+#projectBoard .shareControls{justify-content:flex-start}
+#projectBoard .shareActions .imCopy{margin:0}
+#projectBoard .shareBoard,#projectBoard .shareInclude{display:flex;align-items:center;width:100%;justify-content:center;margin:10px 0;gap:6px;font-size:14px}
+#projectBoard .shareBoard{color:var(--green);background:var(--sub)}
+#projectBoard :is(.shareToggle,.shareToggleDesk){width:17px;height:17px;flex:none;accent-color:var(--green);margin:0}
+#projectBoard .unshared{opacity:.65}
+#projectBoard .shareNote,#projectBoard .shareExtra{border:1px solid var(--rule);border-radius:5px;padding:5px;background:var(--paper);color:var(--ink);min-width:0;font-size:14px}
+#projectBoard .shareNote:empty::before{content:'添加备注';color:var(--muted)}
+#projectBoard .shareExtra{margin-top:10px;box-sizing:border-box;width:100%;resize:vertical}
+#projectBoard :is(.imFileNote,.imBlank){display:grid;grid-template-columns:31px minmax(0,1fr);gap:5px;margin-top:7px;padding-top:7px;border-top:1px solid color-mix(in srgb,currentColor 17%,transparent);font-size:14px;line-height:1.5;white-space:pre-wrap}
+#projectBoard .imFileNote span{font-weight:550;color:var(--ink)}
+#noteDialog{width:min(420px,calc(100% - 32px));padding:20px;box-sizing:border-box;background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-radius:12px}
+#noteDialog::backdrop{background:#102b264a}
+#noteDialog h3{font-size:18px;margin:0}
+#noteFile,#noteMessage{font-size:13px;line-height:1.5;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}
+#noteDialog textarea{display:block;box-sizing:border-box;resize:vertical;min-height:96px;background:var(--sub);color:var(--ink);border:1px solid var(--rule);width:100%;font:inherit;line-height:1.6;padding:9px;border-radius:6px;outline-color:var(--green)}
+#noteDialog:has(.noteAsset){width:min(560px,calc(100% - 24px));max-height:88vh;overflow:auto}
+#noteFiles{margin:0;padding:0;border:0;min-width:0}
+#noteDialog .noteAsset{display:grid;grid-template-columns:minmax(0,1fr) 144px;gap:6px 10px;align-items:center;margin:14px 0;font-size:14px}
+#noteDialog .noteAsset span{overflow-wrap:anywhere}
+#noteDialog .noteAsset select{color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:5px;padding:4px;font:inherit;width:100%;min-width:0}
+#noteDialog .noteAsset textarea{grid-column:1/-1;min-height:36px;padding:6px 9px}
+@media(max-width:520px){#noteDialog .noteAsset{grid-template-columns:minmax(0,1fr)}}
+#noteDialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#noteDialog #noteSave{color:var(--paper);background:var(--green)}
+#noteDialog #noteSave:disabled{opacity:.5}
+#projectBoard .imFiles{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:14px 0}
+#projectBoard .imFile{border-radius:9px;padding:11px 13px;line-height:1.45;font-size:14px;overflow-wrap:anywhere}
+#projectBoard .imFolder{cursor:pointer;display:flex;align-items:center;gap:6px;margin-bottom:6px}
+#projectBoard .imFolder b{min-width:0}
+#projectBoard .imFolder small{font-size:12px;color:inherit;margin:0 0 0 auto;white-space:nowrap}
+#projectBoard .imCurrent{display:grid;grid-template-columns:31px minmax(0,1fr);gap:5px;font-variant-numeric:tabular-nums;white-space:pre-wrap}
+#projectBoard .imCurrent{font-size:15px;font-weight:650;color:var(--ink)}
+#projectBoard .imCurrent span:first-child{font-size:13px;line-height:21px}
+#projectBoard .imStatus{display:block;margin:4px 0 0 36px;font-size:12px}
+@media(max-width:360px){#projectBoard .imFolder{flex-wrap:wrap}#projectBoard .imFile{padding:10px}}
+@media(min-width:681px) and (max-width:795px){
+ #boardRows{padding-inline:12px}
+ #projectBoard .flow :is(.head,summary){grid-template-columns:64px minmax(0,1fr) minmax(0,1.15fr) 69px 54px;gap:7px;padding-inline:4px}
+}
+@media(min-width:681px) and (max-width:795px){
+ #projectBoard .flow .latest{column-gap:4px}
+}
+@media(max-width:680px){
+ #projectBoard #boardRows .flow summary{grid-template-columns:minmax(0,1fr) auto auto;gap:6px 12px;padding:10px 4px}
+ #projectBoard button.snapshot{background:transparent;color:var(--green);gap:5px}
+#projectBoard button.snapshot:hover{background:var(--mint)}
+#projectBoard .snapshotPreview{width:min(510px,95vw);box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);font-size:14px}
+#projectBoard .snapshotPreview img{width:100%}
+#projectBoard .snapshotPreview button{margin:6px auto}
+#projectBoard .flow .versionAge{grid-column:2;grid-row:1}
+ #projectBoard .flow .history{grid-column:3;grid-row:1}
+ #projectBoard .flow .latest:nth-child(2){grid-column:1/-1;grid-row:2}
+ #projectBoard .flow .fileNote{grid-row:3;grid-column:1/-1}
+ #projectBoard .flow .trail{margin:0 0 8px}
+ #projectBoard .modeBar{margin:10px 0;font-size:12px}
+ #projectBoard .modes button{padding-inline:9px}
+}
+#projectBoard .flow{position:relative}
+#projectBoard .flow .folderTree{position:absolute;top:0;left:0;width:44px;height:100%;pointer-events:none}
+#projectBoard .flow .folderTree path{fill:none;stroke:var(--muted);stroke-opacity:.3;stroke-width:1}
+#projectBoard .flow details{border-top-color:transparent;position:relative}
+#projectBoard .flow details:before{content:"";position:absolute;top:-1px;left:47px;right:0;border-top:1px solid var(--rule)}
+#projectBoard .flow :is(.item,.head>span:first-child){margin-left:38px}
+#projectBoard .flow .trail{margin-left:47px}
+#localPlayback{display:inline-block;border:1px solid var(--line);color:var(--ink);text-decoration:none;padding:6px 10px;border-radius:7px}
+.playback-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px}
+.playback-actions:has(a:not([hidden])){margin-top:10px}
+#manageReels{color:var(--accent)}
+#closePlayback{margin:0}
+#localPlayback[hidden]{display:none}
+#localPlayback:hover{background:var(--selection)}
+@media(min-width:681px){
+ #projectBoard .flow :is(.head,summary){grid-template-columns:minmax(104px,.65fr) minmax(0,1.33fr) minmax(0,1.62fr) 80px 62px}
+}
+@media(min-width:681px) and (max-width:795px){
+ #projectBoard .flow :is(.head,summary){grid-template-columns:102px minmax(0,1fr) minmax(0,1.43fr) 69px 54px}
+ #projectBoard .flow :is(.item,.head>span:first-child){margin-left:43px}
+}
+@media(max-width:680px){
+ #projectBoard #boardRows .flow summary{padding-left:47px}
+ #projectBoard #boardRows .flow .item{margin-left:0}
+}
+</style>
+<style>
+.material-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#managePins{padding:5px 9px;font-size:14px}
+#pinDialog{box-sizing:border-box;width:min(530px,calc(100% - 24px));max-height:90dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--white);color:var(--ink)}
+#pinDialog::backdrop{background:#07100b88}
+#pinDialog h2{margin:0;font-size:18px}
+#pinDialog label[hidden]{display:none}
+#pinMessage[aria-busy=true]{color:#865500}
+@media(prefers-color-scheme:dark){#pinMessage[aria-busy=true]{color:#fbd56b}}
+#pinDialog label{display:grid;gap:6px;margin-top:12px;font-size:14px}
+#pinDialog select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font-size:14px}
+#pinDialog p{overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5;margin:8px 0}
+#pinDialog footer{display:flex;justify-content:end;gap:8px;flex-wrap:wrap;margin-top:16px}
+#pinTarget{font-size:14px}
+#pinDialog [data-warning]{color:var(--ink);font-weight:600}
+#importScriptName small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.trial-mark{font-size:12px;font-weight:400;margin-left:6px}
+#singleImport .material-name button.allocated{font-size:14px;text-align:left;border:none;background:none;color:var(--accent);padding:3px 0;white-space:normal;text-decoration:underline;text-underline-offset:3px}
+#singleImport .material-name button.allocated:disabled{color:var(--muted);text-decoration:none}
+#sharedMediaPanel{padding:4px 0 10px;border-bottom:1px solid var(--line)}
+.pool-header{display:flex;align-items:center;gap:8px}
+#refreshPool{font-size:13px;margin-left:auto;padding:4px 10px}
+#sharedMediaChoices{max-height:min(25dvh,185px);overflow:auto}
+#sharedMediaChoices label{align-items:center;cursor:pointer;line-height:1.45;padding:7px 4px;border-radius:5px}
+#sharedMediaChoices label:has(:checked){background:color-mix(in srgb,currentColor 8%,transparent)}
+#sharedMediaChoices input{width:16px;height:16px;accent-color:#277455}
+#sharedMediaChoices span{min-width:0;overflow-wrap:anywhere}
+#sharedMediaChoices input{flex-shrink:0}
+#sharedMediaChoices small{display:block;font-size:12px;color:var(--muted)}
+#sharedMediaStatus:empty{display:none}
+#importMaterials .material-name{white-space:normal;overflow-wrap:anywhere;font-weight:400;padding:5px 0}
+#importMaterials .material-name[data-pending=true]{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<header class="header">
+  <strong>台本审校 <span class="trial-mark">0.10.36</span></strong>
+  <div class="session"><span id="account"></span><button id="logout" hidden>退出登录</button></div>
+</header>
+<main>
+  <section id="login" class="sign-in" hidden>
+    <h1>登录台本审校</h1>
+    <a class="primary" id="company" hidden>企业微信扫码登录</a>
+    <a id="legacy" href="/" hidden>返回字幕工作台</a>
+    <button id="demo" hidden>使用演示账号</button>
+    <form id="stageLogin" hidden>
+      <p>隔离测试账号</p>
+      <label>账号<input name="username" autocomplete="username" required maxlength="120"></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+      <button class="primary">登录</button>
+    </form>
+    <p id="loginStatus" role="alert"></p>
+  </section>
+  <section id="workspace" hidden>
+    <div class="heading"><h1>项目管理</h1><div><a id="otherTools" href="/" hidden>字幕工作台</a> <button id="refresh">刷新</button></div></div>
+    <div class="panes">
+      <section aria-labelledby="projectsHeading">
+        <h2 id="projectsHeading">项目 <button type="button" id="addprojects" aria-label="新建项目">＋</button></h2>
+        <input id="query" type="search" placeholder="搜索项目或任务" aria-label="搜索项目或任务">
+        <div id="projects" class="items"></div>
+      </section>
+      <section aria-labelledby="tasksHeading">
+        <h2 id="tasksHeading">任务 <button type="button" id="addtasks" aria-label="新建任务">＋</button></h2>
+        <button type="button" id="episodes" hidden>批量分析</button>
+        <div id="tasks" class="items"></div>
+        <button id="batch" hidden>批量导入台本</button>
+      </section>
+      <section id="taskDetail" aria-labelledby="title">
+        <h2 id="title">任务详情</h2>
+        <section id="scriptSubtask" class="task-stage" aria-labelledby="scriptSubtaskTitle">
+          <h3 id="scriptSubtaskTitle" class="task-stage-title"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M11 21H5a2.5 2.5 0 0 1-2.5-2.5v-14A2.5 2.5 0 0 1 5 2h9l5 5v4M14 2v5h5M6.5 10H14m-7.5 4H11"/><path d="m13.5 21.5.7-3.4 6-6a1.9 1.9 0 0 1 2.7 2.7l-6 6-3.4.7ZM19 13.3l2.7 2.7"/></svg>台本审校</h3>
+          <div class="task-stage-body">
+            <p class="muted" id="permission"></p>
+            <div id="importRuns" hidden>
+              <div id="taskProgress" hidden><span id="taskMessage" role="status"></span>
+                <button type="button" id="taskAction" hidden></button>
+              </div>
+            </div>
+            <p id="delivery" class="muted"></p>
+            <a class="primary" id="open" hidden>开始审校</a>
+            <button type="button" class="primary" id="openSharedScript" hidden>开始审校</button>
+            <button type="button" id="editScrSettings" hidden>素材管理</button>
+            <button type="button" id="mediaEntry" hidden>导入素材</button>
+            <button type="button" id="taskReviewExport" hidden>导出</button>
+
+            <form id="import" hidden>
+              <label>选择批量导入文件<input id="files" name="script" type="file" required multiple accept=".mp4,.mov,.mkv,.m4v,.webm,.avi,.wav,.mp3,.aac,.ogg,.flac,.txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md"></label>
+              <details class="importInfo"><summary aria-label="查看素材导入说明">ⓘ</summary><p id="importHelp"></p></details>
+              <div id="fileSettings"></div>
+              <button class="primary" id="submitImport" disabled>确认批量导入</button>
+              <button type="button" id="cancelBatch" hidden>返回任务详情</button>
+            </form>
+            <p class="muted" id="scopeStatus" role="status"></p>
+          </div>
+        </section>
+        <section id="reviewSubtask" class="task-stage" hidden aria-labelledby="reviewSubtaskTitle">
+          <h3 id="reviewSubtaskTitle" class="task-stage-title"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><circle cx="3.5" cy="4" r="1.95"/><circle cx="20.5" cy="20" r="1.95"/><path d="M3.5 4v12a4.5 4.5 0 0 0 4.5 4.5h3.5m9-0.5V8A4.5 4.5 0 0 0 16 3.5h-3.5M8.5 10h7m-7 4H13"/></svg>对白录音复核</h3>
+          <div class="task-stage-body">
+            <p id="reviewSummary" class="muted" role="status"></p>
+            <button type="button" id="enterReview" class="primary" hidden>开始复核</button>
+            <button type="button" id="reviewSettings" hidden>素材设置</button>
+            <dialog id="reviewSettingsDialog" aria-labelledby="reviewSettingsTitle">
+              <h2 id="reviewSettingsTitle">对白录音复核设置</h2>
+              <div id="reviewInputs"></div>
+            </dialog>
+          </div>
+        </section>
+        <section id="taskBoard" hidden aria-labelledby="viewBoard">
+          <div class="taskAnnouncementHead"><button type="button" id="viewBoard" aria-label="项目公告" aria-haspopup="dialog">项目公告<span>展开 ↗</span></button><button type="button" class="primary" id="taskNotify" hidden>通知协作者</button></div>
+          <div id="taskBoardSummary"></div>
+        </section>
+      </section>
+    </div>
+  </section>
+  <dialog id="taskReviewExportDialog" class="taskImportDialog" aria-labelledby="taskReviewExportTitle">
+    <div class="heading"><h2 id="taskReviewExportTitle">对白复核</h2><button id="closeTaskReviewExport" type="button">关闭</button></div>
+    <div id="taskReviewExportBody"></div>
+  </dialog>
+  <dialog id="episodeDialog" aria-labelledby="episodeTitle">
+    <header><h2 id="episodeTitle">批量分析</h2><button id="closeEpisodes">关闭</button></header>
+    <p id="episodeHint">核对每集台本和音视频。只分析勾选的任务，保留人工修改。</p>
+    <div id="episodeList"></div>
+    <footer><label><input type="checkbox" id="allEpisodes">全选可处理项</label>
+      <button id="submitEpisodes" class="primary" disabled>提交后台分析</button></footer>
+  </dialog>
+  <dialog id="taskImportDialog" aria-labelledby="taskImportTitle">
+    <div class="material-heading">
+      <h2 id="taskImportTitle">导入审校素材</h2>
+      <button type="button" id="managePins" hidden>公告指定版本</button>
+    </div>
+    <div class="playback-actions">
+      <a id="manageReels" hidden>播放列表与首帧时间码</a>
+      <div class="localAction"><a id="localPlayback" hidden>关联本地视频</a><button type="button" aria-label="关联本地视频说明" title="远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。" popovertarget="playbackHelp">ⓘ</button><span popover id="playbackHelp" style="max-width:min(300px,80vw);padding:14px;border:1px solid #84988e;border-radius:8px;font-size:14px;line-height:1.65">远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。</span></div>
+      <form method="dialog" id="closePlayback" hidden><button>关闭</button></form>
+    </div>
+    <form id="singleImport">
+      <label id="importScenarioField" class="import-mode">项目类型
+        <select id="importScenario" required autofocus>
+          <option value="">请选择项目类型</option>
+          <option value="original">中文片配音</option>
+          <option value="foreign">外语片译制</option>
+        </select>
+      </label>
+      <fieldset class="import-materials" id="importMaterials" disabled>
+        <legend>素材</legend>
+        <p id="currentScrMedia" class="import-hint" hidden></p>
+        <div class="shared-media" id="sharedMediaPanel" hidden>
+          <div class="pool-header">
+            <strong id="sharedMediaCaption">项目素材库</strong>
+            <span class="import-hint">服务器直读 NAS</span>
+            <button type="button" id="refreshPool" aria-label="刷新项目素材库">刷新</button>
+          </div>
+          <div id="sharedMediaChoices" aria-labelledby="sharedMediaCaption" role="group"></div>
+          <p class="import-hint" id="sharedMediaStatus" role="status"></p>
+        </div>
+        <div class="material-row" id="importScriptRow">
+          <label for="importScript">台本</label><span id="importScriptName" class="material-name">未选择</span>
+          <input id="importScript" type="file" aria-label="选择台本" accept=".txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md">
+          <button type="button" data-pick="importScript" aria-label="选择台本">选台本</button>
+        </div>
+        <div class="material-row">
+          <label for="importVideo">原片视频</label><span id="importVideoName" class="material-name">未选择</span>
+          <input id="importVideo" type="file" aria-label="选择原片视频" accept=".mp4,.mov,.mkv,.m4v,.webm,.avi">
+          <button type="button" data-pick="importVideo" aria-label="选择原片视频">选视频</button>
+        </div>
+        <div class="material-row">
+          <label for="importAudio">原声音频</label><span id="importAudioName" class="material-name">未选择</span>
+          <input id="importAudio" type="file" aria-label="选择原声音频" accept=".wav,.mp3,.m4a,.flac,.aac,.ogg">
+          <button type="button" data-pick="importAudio" aria-label="选择原声音频">选音频</button>
+        </div>
+        <p class="import-hint" id="mediaRoute" role="status"></p>
+        <div id="keepCutRow" hidden><label><input type="checkbox" id="keepCut"> 我确认仅更换水印等画面，剪辑与原声完全一致，保留现有匹配</label></div>
+        <p class="import-hint" id="importMaterialHint">视频和音频任选其一，至少选择一份素材。</p>
+      </fieldset>
+      <div class="settings-grid" id="singleSettings" hidden>
+        <label id="singleModeField" class="destination">对本方式
+          <select id="singleMode" aria-describedby="singleModeHint">
+            <option value="auto">保留台本时间</option>
+            <option value="untimed">按原声语义对本</option>
+          </select>
+        </label>
+        <p class="destination import-hint" id="singleModeHint" hidden></p>
+        <label class="checkbox" id="singleAnalysisField"><input type="checkbox" id="singleAnalysis">识别原声对白</label>
+        <label class="checkbox" id="singleOverrideField"><input type="checkbox" id="singleOverride">手动指定帧率和起点</label>
+        <label id="singleRateField">帧率<select id="singleRate"></select></label>
+        <label id="singleStartField">画面首帧时间码<input id="singleStart" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}"></label>
+        <div id="sheetField" class="destination" hidden>
+          <label>台本时间依据
+            <select id="clockMode">
+              <option value="picture">画面烧录时间码（绝对）</option>
+              <option value="playback">视频播放时间（相对）</option>
+              <option value="offset">手动对点（时间码偏移）</option>
+            </select>
+          </label>
+          <label id="offsetField" hidden>视频第 0 秒对应的台本时间码<input id="sheetZero" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}" placeholder="00:00:00:00"></label>
+        </div>
+      </div>
+      <p class="import-hint" id="timecodeHint" hidden></p>
+      <div class="import-dialog-footer">
+        <div class="single-import-feedback">
+          <p class="muted" id="singleFeedback" role="status"></p>
+          <button type="button" id="reanalyzeTask" hidden>重新分析任务</button>
+          <button type="button" id="singleRetry" hidden>重试预检</button>
+        </div>
+        <button type="button" id="closeTaskImport">取消</button>
+        <button class="primary" id="singleSubmit" disabled>导入并打开</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="pinDialog" aria-labelledby="pinTitle">
+    <h2 id="pinTitle">公告指定版本</h2>
+    <p id="pinTask" class="import-hint"></p>
+    <div id="pinOptions" hidden>
+      <label>公告分项<select id="pinSection"></select></label>
+      <p class="import-hint" id="pinCurrent"></p>
+      <label>指定版本<select id="pinVersion"></select></label>
+      <p id="pinTarget"></p>
+    </div>
+    <p class="import-hint" id="pinMessage" role="status"></p>
+    <footer>
+      <button id="pinCancel" type="button">关闭</button>
+      <button id="pinApply" type="button" class="primary" hidden>更换公告版本</button>
+    </footer>
+  </dialog>
+  <dialog id="candidateReview" style="max-width:min(740px,94vw);max-height:85vh;overflow:auto">
+    <h2>核对候选稿</h2><p id="candidateTitle"></p>
+    <div id="candidateList" style="max-height:46vh;overflow:auto;overflow-wrap:anywhere;line-height:1.6"></div>
+    <p id="candidateMessage" role="status"></p>
+    <footer><button id="closeCandidate">稍后处理</button><button id="discardCandidate">保留原稿</button>
+    <button id="adoptCandidate" class="primary">确认采用候选稿</button></footer>
+  </dialog>
+  <dialog id="reanalyzeConfirm" aria-labelledby="reanalyzeTitle" aria-describedby="reanalyzeSummary reanalyzeImpact">
+    <h2 id="reanalyzeTitle">重新分析任务？</h2>
+    <p id="reanalyzeSummary"></p>
+    <label hidden id="forceField"><input type="checkbox" id="forceTranscribe">重新识别原声</label><p id="reanalyzeImpact">将使用已保存的素材重新识别原声、对照台本。未确认的匹配结果可能会改变。</p>
+    <footer>
+      <button type="button" id="cancelReanalysis" autofocus>取消</button>
+      <button type="button" id="confirmReanalysis" class="primary">确认重新分析</button>
+    </footer>
+  </dialog>
+  <p role="status" id="status">正在检查登录状态…</p>
+</main><div id="newUnit" hidden><form><label id="unitLabel" for="unitName"></label><input id="unitName" maxlength="120" required aria-describedby="unitError"><button class="primary" value="create">创建</button><button value="cancel" formnovalidate>取消</button></form><p id="unitError" role="status"></p></div>
+<dialog id="projectBoard" aria-labelledby="boardTitle">
+  <div class="bar">
+    <div><h2 id="boardTitle">项目公告</h2><div id="boardStatus" role="status"></div></div>
+    <div class="tools">
+      <button id="boardRefresh">刷新</button>
+      <button id="boardNotify">通知协作者</button>
+      <button id="boardClose" aria-label="关闭"></button>
+    </div>
+  </div>
+  <div id="boardCard" class="card" hidden></div>
+  <div id="boardRows"></div>
+  <dialog id="noteDialog" aria-labelledby="noteTitle">
+    <h3 id="noteTitle">版本备注</h3>
+    <p id="noteFile"></p>
+    <textarea id="noteText" aria-label="版本备注" maxlength="500" placeholder="这版改了哪里？使用时要注意什么？"></textarea>
+    <fieldset id="noteFiles"></fieldset>
+    <div id="noteMessage" role="status"></div>
+    <footer><button id="noteCancel">取消</button><button id="noteSave">保存备注</button></footer>
+  </dialog>
+  <div class="foot"><span id="checkNote" role="status"></span><button id="boardCheck">我已核对</button></div>
+</dialog>
+
+</body>
+</html>
