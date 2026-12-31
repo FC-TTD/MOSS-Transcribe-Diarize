@@ -568,6 +568,45 @@
  .taskHeadingBar #addtasks{width:18px}
  .taskHeadingBar #batch{padding-inline:5px;font-size:13px}
 }
+/* C 松石主题。现有布局与播放器区域沿用原尺寸。 */
+:root{
+  --bg:#e7eeea;--white:#fffefa;--ink:#183e36;--muted:#556e66;
+  --line:#d9e2da;--accent:#126352;--selection:#daeee5;--header-bg:#133d36;
+  --scr-label-bg:#faebcd;--scr-label-fg:#805516;
+  --rec-label-bg:#dff1fa;--rec-label-fg:#266489;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#182623;--white:#24332e;--ink:#e6f1ec;--muted:#a9c5ba;
+    --line:#425b50;--accent:#a4d9c2;--selection:#334c41;--header-bg:#17392f;
+    --scr-label-bg:#4b3b23;--scr-label-fg:#ffce83;
+    --rec-label-bg:#254353;--rec-label-fg:#a5daf7;
+  }
+}
+body:has(#workspace:not([hidden])) > .header{color:#eff8f2}
+body:has(#workspace:not([hidden])) > .header #logout{
+  color:#eff8f2;background:#28534a;border-color:#50766a;
+}
+#taskDetail #scriptSubtaskTitle{background:var(--scr-label-bg);color:var(--scr-label-fg)}
+#taskDetail #reviewSubtaskTitle{background:var(--rec-label-bg);color:var(--rec-label-fg)}
+#projectActions{position:relative;display:inline-block;vertical-align:middle}
+#projectActions[hidden]{display:none}
+#projectActionsToggle{width:40px;height:40px;padding:0;display:grid;place-items:center}
+#projectActionsToggle svg{width:18px;height:18px}
+#projectActionsPanel{
+  position:absolute;z-index:6;inset-block-start:calc(100% + 6px);inset-inline-end:0;min-width:132px;
+  padding:4px;background:var(--white);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 20px #15292026;
+}
+#projectActionsPanel button{width:100%;text-align:start;border-color:transparent;background:none;color:#9b382d}
+#projectActionsPanel button:is(:hover,:focus-visible){background:var(--selection)}
+@media(prefers-color-scheme:dark){#projectActionsPanel button{color:#ffb9ab}}
+#projectDeleteDialog{box-sizing:border-box;width:min(430px,calc(100% - 24px));background:var(--white);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:18px}
+#projectDeleteDialog::backdrop{background:#18252199}
+#projectDeleteDialog h2{margin:0 0 9px}
+#projectDeleteDialog footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:12px}
+#projectDeleteConfirm{background:#9b382d;border-color:#9b382d;color:white}
+#projectDeleteError:not(:empty){color:#a53225}
+@media(prefers-color-scheme:dark){#projectDeleteError:not(:empty){color:#ffb9ab}}
 </style>
 </head>
 <body>
@@ -590,7 +629,24 @@
     <p id="loginStatus" role="alert"></p>
   </section>
   <section id="workspace" hidden>
-    <div class="heading"><h1>项目管理</h1><div><a id="otherTools" href="/" hidden>字幕工作台</a> <button id="refresh">刷新</button></div></div>
+    <div class="heading">
+      <h1>项目管理</h1>
+      <div>
+        <a id="otherTools" href="/" hidden>字幕工作台</a>
+        <div id="projectActions" hidden>
+          <button id="projectActionsToggle" type="button" aria-label="设置与操作" title="设置与操作" aria-expanded="false" aria-controls="projectActionsPanel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.5 3h5l.5 2.3 1.4.8 2.2-.7 2.5 4.3-1.7 1.6v1.4l1.7 1.6-2.5 4.3-2.2-.7-1.4.8-.5 2.3h-5L9 18.7l-1.4-.8-2.2.7-2.5-4.3 1.7-1.6v-1.4L2.9 9.7l2.5-4.3 2.2.7 1.4-.8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+          <div id="projectActionsPanel" role="group" aria-label="项目与任务操作" hidden>
+            <button id="deleteProject" type="button" hidden>删除项目</button>
+            <button id="deleteTask" type="button" hidden>删除任务</button>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="panes">
       <section aria-labelledby="projectsHeading">
         <h2 id="projectsHeading">项目 <button type="button" id="addprojects" aria-label="新建项目">＋</button></h2>
@@ -662,6 +718,15 @@
   <dialog id="taskReviewExportDialog" class="taskImportDialog" aria-labelledby="taskReviewExportTitle">
     <div class="heading"><h2 id="taskReviewExportTitle">对白复核</h2><button id="closeTaskReviewExport" type="button">关闭</button></div>
     <div id="taskReviewExportBody"></div>
+  </dialog>
+  <dialog id="projectDeleteDialog" aria-labelledby="projectDeleteTitle">
+    <h2 id="projectDeleteTitle"></h2>
+    <p id="projectDeleteDescription"></p>
+    <p id="projectDeleteError" role="alert"></p>
+    <footer>
+      <button type="button" id="projectDeleteCancel">取消</button>
+      <button type="button" id="projectDeleteConfirm">确认删除</button>
+    </footer>
   </dialog>
   <dialog id="batchDialog" aria-labelledby="batchDialogTitle">
     <h2 id="batchDialogTitle">批量导入</h2>

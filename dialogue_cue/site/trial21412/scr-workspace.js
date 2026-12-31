@@ -75,6 +75,7 @@ function empty(message) {
 }
 function choose(task, parent) {
   el('newUnit').hidden=true;
+  showProjectActions(false);
   closeBatchDialog();
   selected = task;
   project = parent;
@@ -531,6 +532,13 @@ function draw() {
     return button;
   }) : [empty('暂无获授权的任务')]));
   const task = lookup(selected);
+  el('deleteProject').hidden=!(root?.can_delete);
+  el('deleteTask').hidden=!(task?.can_delete && task.id!==root?.id);
+  el('projectActions').hidden=el('deleteProject').hidden&&el('deleteTask').hidden;
+  if(el('projectActions').hidden)showProjectActions(false);
+  el('projectActionsToggle').disabled=busy;
+  el('deleteProject').disabled=busy;
+  el('deleteTask').disabled=busy;
   const importing = [...importRuns.values()].some(run => run.pending);
   el('open').target = importing ? '_blank' : '_self';
   el('episodes').hidden=!batch||!project||imports.some(item=>!item.done)||!tasks.some(item=>(item.ready||item.source_available)&&item.role!=='reader');
@@ -1212,7 +1220,7 @@ function renderFiles() {
 }
 function setBusy(value) {
   busy = value;
-  for (const control of document.querySelectorAll('#projects button,#tasks button,#addprojects,#episodes,#refresh,#logout,#files,.batchColumnAdd,.batchPosition,.batchRemoveRow,[data-batch-clock],#cancelBatch,#openSharedScript')) control.disabled = value;
+  for (const control of document.querySelectorAll('#projects button,#tasks button,#addprojects,#episodes,#projectActionsToggle,#logout,#files,.batchColumnAdd,.batchPosition,.batchRemoveRow,[data-batch-clock],#cancelBatch,#openSharedScript,#deleteProject,#deleteTask')) control.disabled = value;
   for (const item of imports) item.box.disabled = value || item.done;
   updateImportButton();
 }
@@ -2880,10 +2888,66 @@ el('logout').onclick = async () => {
   } catch (error) { el('status').textContent = error.message; }
 };
 el('taskReviewExport').onclick=()=>{if(selected)void openTaskReviewExport(selected);};
-el('refresh').onclick = async () => {
-  for(const [id,run] of importRuns)if(!run.pending)importRuns.delete(id);
-  await load({keepImport: true});
-  if (!batch&&isTask(lookup(selected))) renderProjectReview(selected,true);
+const projectActions=el('projectActions'), projectActionsToggle=el('projectActionsToggle'), projectActionsPanel=el('projectActionsPanel');
+function showProjectActions(open){
+  projectActionsPanel.hidden=!open;
+  projectActionsToggle.setAttribute('aria-expanded', String(open));
+}
+projectActionsToggle.onclick=()=>showProjectActions(projectActionsPanel.hidden);
+document.addEventListener('pointerdown',event=>{
+  if(!projectActions.contains(event.target))showProjectActions(false);
+});
+projectActions.addEventListener('focusout',event=>{
+  if(!projectActions.contains(event.relatedTarget))showProjectActions(false);
+});
+projectActions.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||projectActionsPanel.hidden)return;
+  event.preventDefault();
+  event.stopPropagation();
+  showProjectActions(false);
+  projectActionsToggle.focus();
+});
+const projectDeleteDialog=el('projectDeleteDialog');
+let deleteTarget=null;
+function confirmProjectDeletion(item,isProject){
+  if(busy||!item?.can_delete)return;
+  deleteTarget=item.id;
+  el('projectDeleteTitle').textContent=isProject?'删除项目':'删除任务';
+  el('projectDeleteDescription').textContent=isProject
+    ? '删除「'+item.name+'」及其下任务？原始素材会保留。'
+    : '删除「'+item.name+'」？原始素材会保留。';
+  el('projectDeleteError').textContent='';
+  showProjectActions(false);
+  projectActionsToggle.focus();
+  projectDeleteDialog.showModal();
+  el('projectDeleteCancel').focus();
+}
+el('deleteProject').onclick=()=>confirmProjectDeletion(lookup(project),true);
+el('deleteTask').onclick=()=>confirmProjectDeletion(lookup(selected),false);
+el('projectDeleteCancel').onclick=()=>projectDeleteDialog.close();
+projectDeleteDialog.oncancel=event=>{if(busy)event.preventDefault();};
+el('projectDeleteConfirm').onclick=async()=>{
+  const target=lookup(deleteTarget);
+  if(busy||!target?.can_delete)return;
+  const cancel=el('projectDeleteCancel'),confirm=el('projectDeleteConfirm');
+  setBusy(true);
+  cancel.disabled=confirm.disabled=true;
+  try{
+    const {deleted}=await web('projects/'+target.id+'/delete',post({}));
+    const removed=new Set(deleted);
+    rows=rows.filter(item=>!removed.has(item.id));
+    for(const id of removed)importRuns.delete(id);
+    projectDeleteDialog.close();
+    if(removed.has(project))choose(null,null);
+    else if(removed.has(selected))choose(null,project);
+    await load({keepImport:true});
+    el('status').textContent='已删除「'+target.name+'」。';
+  }catch(error){el('projectDeleteError').textContent=error.message;}
+  finally{
+    cancel.disabled=confirm.disabled=false;
+    setBusy(false);
+    draw();
+  }
 };
 el('query').oninput = draw;
 for(const kind of ['projects','tasks']){

@@ -579,6 +579,27 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #workspace #stage.withCaptions #locateCaption{font-size:max(12px,calc(clamp(14px,1.5vw,24px) * var(--overlay-size,1)))}
 #workspace #stage.withCaptions #actorRole{grid-column:1;grid-row:1;margin:0;line-height:1.12;padding:1px 4px;font-size:max(12px,calc(12px * var(--overlay-size,1)));max-width:22cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 #workspace #stage.withCaptions .videoCaptions:not(:has(#subtitle:not(:empty),#parallelCues:not(:empty),#actorNote:not(:empty))){display:none}
+/* C 松石配色。保留播放器的画面尺寸与现有控件布局。 */
+.cue-video-popover{
+  position:fixed;z-index:9999;pointer-events:none;overflow:hidden;border-radius:8px;
+  background:#111614;outline:3px solid #1b5147;box-shadow:0 8px 32px #0005;
+}
+.cue-video-popover canvas{display:block;width:100%;height:auto}
+body.scrEditor{--scr-paper:#fffefa;--scr-chrome-text:#183e36;--scr-chrome-line:#cbdad2;background:#e7eeea}
+body.scrEditor main>header{background:#133d36;color:#eff8f2}
+body.scrEditor .panel{background:var(--scr-paper)}
+body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.timelineTransport #videoControls){
+  background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line);
+}
+body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.timelineTransport #videoControls) :is(button,select){
+  background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line);
+}
+body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine{color:var(--scr-chrome-text)}
+body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine::before{border-top-color:currentColor}
+@media(prefers-color-scheme:dark){
+  body.scrEditor{--scr-paper:#263530;--scr-chrome-text:#e4f0e9;--scr-chrome-line:#486257;background:#192823}
+  body.scrEditor main>header{background:#17392f}
+}
 </style>
 <main><header><h1 id="name">文稿排时</h1><span id="recDeskTitle" hidden>REC 对白录音复核</span><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
 <div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div><label id="reelLine" hidden><span id="reelText" aria-hidden="true"></span><select id="reelPlaylist" hidden aria-label="切换卷本"></select></label></div><div id="pictureNotice" hidden><span id="pictureReason" role="status"></span><button type="button" id="pictureRetry" hidden>重试</button><button type="button" id="pictureTools" hidden>打开素材管理</button></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span id="speechOverlay"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
@@ -2572,8 +2593,8 @@ window.previewDialogue=(source,x,y,control)=>{
  cuePopover?.();
  const pop=document.createElement('div'),canvas=document.createElement('canvas');
  const width=Math.min(336,innerWidth-16,Math.max(72,(y-24)*16/9));
- canvas.width=672;canvas.height=378;canvas.style.cssText='display:block;width:100%;height:auto';
- pop.style.cssText='position:fixed;z-index:9999;pointer-events:none;background:#14382f;color:white;border-radius:8px;overflow:hidden;box-shadow:0 8px 32px #0005';
+ canvas.width=672;canvas.height=378;
+ pop.className='cue-video-popover';
  pop.style.width=width+'px';pop.style.left=Math.min(innerWidth-width-8,Math.max(8,x-width/2))+'px';
  pop.style.bottom=Math.min(innerHeight-width*9/16-6,innerHeight-y+10)+'px';
  pop.append(canvas);document.body.append(pop);
@@ -2594,6 +2615,7 @@ window.previewDialogue=(source,x,y,control)=>{
   if(media.videoWidth&&media.readyState>=2){
    const scale=Math.min(canvas.width/media.videoWidth,canvas.height/media.videoHeight);
    const w=media.videoWidth*scale,h=media.videoHeight*scale;
+   ctx.clearRect(0,0,canvas.width,canvas.height);
    ctx.drawImage(media,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
   }else{
    const elapsed=Math.max(0,Math.min(pair[1]-pair[0],playerFrame()-pair[0]));

@@ -311,6 +311,18 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         assert page.locator('#qcReelStarts input').input_value()=='01:00:00:00'
         assert not writes
         page.locator('#qcImportDialog').screenshot(path=D/'local-equal.png')
+        page.locator("#closeQC").click()
+        page.set_viewport_size(dict(width=1300, height=900))
+        page.evaluate("switchView('source')")
+        page.wait_for_function("media.readyState>=2 && !media.seeking")
+        page.evaluate("d.rows[0].source=0")
+        assert page.evaluate("reviewOpen && hasPlayback()")
+        page.evaluate("previewDialogue(d.rows[0].source, 720, 620, document.getElementById('play'))")
+        popup = page.locator(".cue-video-popover")
+        popup.wait_for()
+        assert popup.evaluate("e => getComputedStyle(e).outlineColor") == "rgb(27, 81, 71)"
+        assert popup.bounding_box()["y"] + popup.bounding_box()["height"] < 620
+        popup.wait_for(state="detached")
         del data['media'],data['duration']
         # Without video SCR uses its own paper and inline annotations instead of the iframe.
         page.unroute("**/*", assigned)

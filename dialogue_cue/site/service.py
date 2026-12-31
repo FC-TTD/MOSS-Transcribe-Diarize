@@ -1179,6 +1179,13 @@ def project_activity(request:Request,project:str=''):
     return {'items':result}
 
 
+@app.post('/api/scr/projects/{project}/delete')
+def delete_owned_scr_project(project: str, request: Request):
+    if not scr_trial(request) and not scr_workspace.preview():
+        raise HTTPException(404)
+    return scr_workspace.iam(request,scr_import_scope(project)+'/delete','POST',{})
+
+
 @app.get('/api/scr/projects')
 def scr_projects(request: Request):
     if not scr_workspace.enabled():
