@@ -75,6 +75,13 @@ def test_episode_queue(tmp_path):
         def status(text):
             page.locator('#taskMessage').filter(has_text=text).wait_for()
         status('第 3 / 31 段')
+        queued,stalled=page.evaluate('''()=>{
+          const state={job:'wait-case',media:true,scr_scenario:'video',scr_analysis_at:Date.now()/1000-130};
+          return [taskSummary({...state,scr_analysis:'queued'}),
+                  taskSummary({...state,scr_analysis:'transcribing',scr_analysis_phase:'transcribe'})];
+        }''')
+        assert '已排队' in queued and '可关闭页面' in queued and '分钟' in queued
+        assert '歌词' in stalled and '已等待' in stalled and '无需重复提交' in stalled and '预计' not in stalled
         assert page.locator('#scriptSubtask #taskProgress:visible').count()==1
         assert page.locator('.import-run').count()==0
         assert '预计还需' in page.evaluate("""()=>{
@@ -88,6 +95,8 @@ def test_episode_queue(tmp_path):
             return message;
           } finally {Date.now=saved}
         }""")
+        assert page.locator('#episodes').is_hidden()
+        page.locator('#batch').click()
         page.locator('#episodes').click()
         page.locator('#allEpisodes:enabled').wait_for()
         assert not writes
@@ -160,6 +169,8 @@ def test_dispatched_progress_and_review(tmp_path):
         page.set_default_timeout(4000)
         page.route('**/*',serve)
         page.goto('https://fixture.test/?task='+tasks[0]['id'])
+        assert page.locator('#episodes').is_hidden()
+        page.locator('#batch').click()
         page.locator('#episodes').click()
         page.locator('#allEpisodes:enabled').wait_for()
         assert page.locator('#episodeList input:checked').count()==3
@@ -167,7 +178,9 @@ def test_dispatched_progress_and_review(tmp_path):
         page.locator('#submitEpisodes').click()
         page.get_by_text('后台已接收，排队中',exact=False).first.wait_for()
         assert len(sent)==3
+        assert '3 集' in page.locator('#batchProgressSummary').inner_text()
         page.reload()
+        page.locator('#batchProgressSummary').filter(has_text='3 集').wait_for()
         page.locator('#dispatchFirst').wait_for()
         state.pop('dispatch')
         state.update(candidate=dict(state='ready'))

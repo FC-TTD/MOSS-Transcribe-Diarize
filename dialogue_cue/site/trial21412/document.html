@@ -503,6 +503,8 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #qcImportDialog #closeQC{width:36px;flex:none;padding:0;background:transparent;border-color:transparent;color:var(--qc-muted);font-size:22px;line-height:1}
 #scrAnalysisBanner{color:#765400;font-size:14px;font-weight:650;overflow-wrap:anywhere}
 #scrAnalysisBanner>span{white-space:normal}
+#recDeskTitle{font-size:14px;font-weight:600;color:#22617e;padding:4px 8px;background:#dbedf8;border-radius:4px}
+#recDeskTitle:not([hidden]) + #scrAnalysisBanner[data-done]{display:none}
 #scrAnalysisBanner{min-width:0;line-height:1.45}
 #scrAnalysisBanner[data-done]{color:inherit;font-weight:400}
 @media(max-width:900px){.scrEditor main>header{flex-wrap:wrap;height:auto}.scrEditor #scrAnalysisBanner{order:3;flex-basis:100%}}
@@ -578,7 +580,7 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #workspace #stage.withCaptions #actorRole{grid-column:1;grid-row:1;margin:0;line-height:1.12;padding:1px 4px;font-size:max(12px,calc(12px * var(--overlay-size,1)));max-width:22cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 #workspace #stage.withCaptions .videoCaptions:not(:has(#subtitle:not(:empty),#parallelCues:not(:empty),#actorNote:not(:empty))){display:none}
 </style>
-<main><header><h1 id="name">文稿排时</h1><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
+<main><header><h1 id="name">文稿排时</h1><span id="recDeskTitle" hidden>REC 对白录音复核</span><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
 <div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div><label id="reelLine" hidden><span id="reelText" aria-hidden="true"></span><select id="reelPlaylist" hidden aria-label="切换卷本"></select></label></div><div id="pictureNotice" hidden><span id="pictureReason" role="status"></span><button type="button" id="pictureRetry" hidden>重试</button><button type="button" id="pictureTools" hidden>打开素材管理</button></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span id="speechOverlay"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
 <div id="lowerPane"><div class="settings timelinePanel">
 <button id="exitCandidate" type="button" hidden title="退出待定位预览（Esc）">退出定位</button><p id="locationError" role="alert"></p><p id="locationResult" role="status"></p>
@@ -1555,11 +1557,12 @@ function syncSubmission(){
  const confirmed=needsConfirmation&&d.scr_confirmed?.revision===d.revision;
  const scope=$('scrRecordingScope');
  scope.hidden=!needsConfirmation||d.scr_role==='reader';
+ scope.querySelector('summary').textContent=d.scr_scenario==='video'?'交接范围 · 未署名行保留空角色':'交接台词范围';
  const picker=$('scrSelectedCues');
  if(picker.dataset.revision!==String(d.revision)){
   const chosen=new Set(confirmed?d.scr_confirmed.cues||[]:[]);
   picker.replaceChildren(...d.rows.filter(row=>row.cue_id&&(!needsConfirmation||deliveryEligible(row))).map(row=>
-   new Option([row.section,row.role,(row.screen_hint||CueTools.pendingCandidate(row))?videoHint(row):row.corrected_text??d.lines[row.line]].filter(Boolean).join(' · '),
+   new Option([row.section,row.role,(row.screen_hint||CueTools.pendingCandidate(row)&&!anonymousTranscript(row))?videoHint(row):row.corrected_text??d.lines[row.line]].filter(Boolean).join(' · '),
     row.cue_id,false,chosen.has(row.cue_id))));
   picker.dataset.revision=String(d.revision);
  }
@@ -1608,7 +1611,7 @@ function updateAnalysis(state){
  const ready=state.scr_analysis==='ready'&&count>0;
  const matched=state.matched??d.rows.filter(row=>row.status==='ready'&&row.ids?.length).length;
  const pending=state.pending??d.rows.filter(row=>row.status==='review').length;
- const unmatched=ready&&!matched&&pending>0;
+ const unmatched=ready&&d.scr_scenario!=='video'&&!matched&&pending>0;
  const canStart=state.scr_analysis==='failed'||state.scr_analysis==='off'||empty||unmatched;
  retry.hidden=d.scr_role==='reader'||!canStart||d.scr_confirmed?.revision===d.revision;
  retry.textContent=unmatched?'重新匹配':state.scr_analysis==='off'?'识别原声':'重试';
@@ -1631,9 +1634,11 @@ function updateAnalysis(state){
  const message=CueTools.recognitionLabel(state.scr_analysis_message||label);
  status.textContent=message;
  if(!banner.hidden){
-  const text=state.scr_analysis==='failed'?'对白分析失败 · '+(state.scr_analysis_message||'请核对音轨')
-   :empty?'未识别到对白，请核对音轨'
+  const transcript=d.scr_scenario==='video';
+  const text=state.scr_analysis==='failed'?(transcript?'转写失败 · ':'对白分析失败 · ')+(state.scr_analysis_message||'请核对音轨')
+   :empty?(transcript?'未识别到台词或歌词，请核对音轨':'未识别到对白，请核对音轨')
    :state.scr_analysis==='off'?'素材已导入 · 未启动对白分析'
+   :ready&&transcript?'音视频转文档 · '+(matched+pending)+' 句 · 角色可留空'
    :unmatched?'已识别 '+count+' 段原声 · 未匹配到台词，请核对片源和项目类型'
    :ready&&matched+pending?'已匹配 '+matched+' 句 · 待核对 '+pending+' 句'
    :ready?'已识别 '+count+' 段原声'
@@ -1659,6 +1664,7 @@ function updateAnalysis(state){
    const percent=Math.floor(completed*100/total);
    summary=phase+' · '+percent+'%（'+completed+'/'+total+unit+'）';
   }else analysisSample=null;
+  if(transcript)summary=summary.replace('对白识别','识别台词或歌词').replace('正在分析对白','正在转写原声').replace('保存对照结果','保存逐句时间码');
   const stagedSummary=(['queued','transcribing'].includes(state.scr_analysis)?CueTools.analysisStage(state):'')+summary;
   if(progress.textContent!==stagedSummary)progress.textContent=stagedSummary;
   banner.title=message;
@@ -1666,11 +1672,14 @@ function updateAnalysis(state){
    const seconds=Math.ceil(((analysisSample?.finishAt||0)-performance.now())/1000);
    const elapsed=state.scr_analysis_at && Date.now()/1000-state.scr_analysis_at;
    let countdown='';
-   if(state.scr_analysis==='transcribing'&&elapsed>=120)countdown=' · 正在等待当前批次返回';
+   const age=elapsed>=1?Math.floor(elapsed/60)+'分'+Math.floor(elapsed%60)+'秒':'';
+   if(state.scr_analysis==='queued')countdown=(age?' · 已排队 '+age:'')+' · 后台自动处理，可关闭页面';
+   else if(state.scr_analysis==='transcribing'&&elapsed>=120)countdown=' · 当前步骤已等待 '+age+'，正在等待当前批次返回';
    else if(seconds>0)countdown=' · 预计剩余 '+Math.floor(seconds/60)+'分'+seconds%60+'秒';
+   else if(state.scr_analysis==='transcribing')countdown=(age?' · 本步已用 '+age:'')+' · 可切换任务';
    if(eta.textContent!==countdown)eta.textContent=countdown;
   };
-  if(state.scr_analysis==='transcribing')analysisCountdown=setInterval(updateETA,1000);
+  if(['queued','transcribing'].includes(state.scr_analysis))analysisCountdown=setInterval(updateETA,1000);
   updateETA();
  }
  const summary=bar.querySelector('summary');
@@ -1681,7 +1690,7 @@ function updateAnalysis(state){
  button.textContent=unmatched?'重新匹配':canReviewAgain?'重新对照台本':state.scr_analysis==='failed'?'继续识别':'识别原声';
  CueTools.refreshExport();
  if(['queued','transcribing'].includes(state.scr_analysis))analysisTimer=setTimeout(async()=>{
-   try{const next=await(await request(url+'/dialogue-analysis')).json();
+   try{const next=await(await request(url+'/dialogue-analysis',{signal:AbortSignal.timeout?.(15000)})).json();
     for(const field of ['scr_analysis','scr_analysis_message','scr_analysis_at','scr_analysis_phase','scr_analysis_steps'])d[field]=next[field];
     updateAnalysis(next);
     if(['ready','failed'].includes(next.scr_analysis)&&d.revision!==next.revision&&await clean()){await reload();if(reviewOpen)await frame.contentWindow?.refreshSourceReview?.()}
@@ -1716,6 +1725,7 @@ $('analysisRetry').onclick=async()=>{
  const again=d.scr_analysis==='ready'&&d.rows.length>0;
  const dialog=CueTools.modal($('analysisRetry').textContent),scene=document.createElement('select');scene.setAttribute('aria-label','项目类型');
  scene.add(new Option('外语片译制','foreign'));scene.add(new Option('中文片配音','original'));scene.value=d.recommended_scenario||d.scr_scenario||'foreign';
+ if(d.scr_scenario==='video'){scene.replaceChildren(new Option('音视频转文档','video'));scene.disabled=true}
  const submit=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('output');
  submit.textContent=again?'开始对照':'开始识别';submit.className='primary';cancel.textContent='取消';cancel.onclick=()=>dialog.close();
  submit.onclick=async()=>{submit.disabled=true;try{const state=await(await request(url+'/dialogue-analysis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:d.revision,scenario:scene.value})})).json();Object.assign(d,state);updateAnalysis(state);dialog.close()}catch(e){msg.textContent=e.message;submit.disabled=false}};
@@ -2412,7 +2422,15 @@ async function fetchChapters(method='GET'){
  try{
   const data=await(await request(url+'/chapters',{method})).json();
   chapterItems=data.items.filter(x=>x.summary);activeChapter=-1;
-  $('chapterItems').replaceChildren(...chapterItems.map(x=>{const b=document.createElement('button'),tc=document.createElement('time');tc.textContent=stamp(Math.round(x.start*rate));b.append(tc,x.brief||x.summary);b.onclick=()=>seekWorkspace(Math.round(x.start*rate));return b}));
+  $('chapterItems').replaceChildren(...chapterItems.map(x=>{const b=document.createElement('button'),tc=document.createElement('time');tc.textContent=stamp(Math.round(x.start*rate));b.append(tc,x.brief||x.summary);
+  if(x.related?.length){
+   const note=document.createElement('span');
+   b.style.flexWrap='wrap';
+   note.style.cssText='flex:0 0 100%;text-align:left;white-space:normal;font-size:12px;line-height:1.55;opacity:.85';
+   note.textContent='关联事件 · '+x.related.map(item=>item.episode+' · '+item.text).join(' ／ ');
+   b.append(note);
+  }
+  b.onclick=()=>seekWorkspace(Math.round(x.start*rate));return b}));
   $('chapState').textContent=data.status==='running'?'生成中':chapterItems.length?chapterItems.length+' 段':'';
   $('makeChapters').hidden=['done','running'].includes(data.status);if(data.status==='running')setTimeout(fetchChapters,3500);
  }catch{$('chapState').textContent='暂时无法读取'}
@@ -2545,6 +2563,61 @@ window.previewSpeechSegment=k=>{
  });
 };
 window.selectSourceRow=source=>{if($('docRange').pointerEditing||!reviewOpen||locked()||opened!==null||punch)return;const i=d.rows.findIndex(r=>r.source===source);if(i>=0)setSelected(i)};
+// Draw the active player only. This keeps its reel, local file and playback-source selection.
+let cuePopover=null;
+window.previewDialogue=(source,x,y,control)=>{
+ if(!reviewOpen||punch||opened!==null||!hasPlayback())return;
+ const i=d.rows.findIndex(r=>r.source===source),pair=intervals[i];
+ if(!pair||pair[0]<0||pair[1]<=pair[0]||pair[1]>maxFrame())return;
+ cuePopover?.();
+ const pop=document.createElement('div'),canvas=document.createElement('canvas');
+ const width=Math.min(336,innerWidth-16,Math.max(72,(y-24)*16/9));
+ canvas.width=672;canvas.height=378;canvas.style.cssText='display:block;width:100%;height:auto';
+ pop.style.cssText='position:fixed;z-index:9999;pointer-events:none;background:#14382f;color:white;border-radius:8px;overflow:hidden;box-shadow:0 8px 32px #0005';
+ pop.style.width=width+'px';pop.style.left=Math.min(innerWidth-width-8,Math.max(8,x-width/2))+'px';
+ pop.style.bottom=Math.min(innerHeight-width*9/16-6,innerHeight-y+10)+'px';
+ pop.append(canvas);document.body.append(pop);
+ const ctx=canvas.getContext('2d');
+ const esc=e=>{if(e.key==='Escape'){pause();previewEnd=null;close()}};
+ function close(){
+  if(!pop.isConnected)return;
+  pop.remove();cuePopover=null;
+  document.removeEventListener('keydown',esc);control.ownerDocument.removeEventListener('keydown',esc);
+  if(control.isConnected)control.focus({preventScroll:true});
+ }
+ cuePopover=close;
+ document.addEventListener('keydown',esc);control.ownerDocument.addEventListener('keydown',esc);
+ window.listenForeignReview(source,pair[0],pair[1],true);
+ function paint(){
+  if(!pop.isConnected)return;
+  if(anchor===null||previewEnd!==pair[1]||!reviewOpen){close();return}
+  if(media.videoWidth&&media.readyState>=2){
+   const scale=Math.min(canvas.width/media.videoWidth,canvas.height/media.videoHeight);
+   const w=media.videoWidth*scale,h=media.videoHeight*scale;
+   ctx.drawImage(media,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+  }else{
+   const elapsed=Math.max(0,Math.min(pair[1]-pair[0],playerFrame()-pair[0]));
+   ctx.fillStyle='#122f30';ctx.fillRect(0,0,672,378);
+   ctx.font='bold 28px system-ui';ctx.fillStyle='#9cdecc';ctx.fillText('原声回听',40,64);
+   ctx.font='25px ui-monospace, monospace';
+   ctx.fillText((elapsed/rate).toFixed(1)+'s / '+((pair[1]-pair[0])/rate).toFixed(1)+'s',385,64);
+   ctx.fillStyle='#fff';ctx.font='34px system-ui';
+   const text=Array.from(words(i));let line='',y=143;
+   for(const c of text){
+    if(ctx.measureText(line+c).width>575){
+     if(y>=243){line+='…';break}
+     ctx.fillText(line,40,y);y+=50;line='';
+    }
+    line+=c;
+   }
+   ctx.fillText(line,40,y);
+   ctx.fillStyle='#486261';ctx.fillRect(40,310,592,8);
+   ctx.fillStyle='#77d7ae';ctx.fillRect(40,310,592*elapsed/(pair[1]-pair[0]),8);
+  }
+  requestAnimationFrame(paint);
+ }
+ paint();
+};
 window.listenForeignReview=(source,start,end,play)=>{
  if(!reviewOpen||punch||opened!==null||!Number.isInteger(start)||!Number.isInteger(end)||start<0||start>=end||end>maxFrame())return;
  const i=d.rows.findIndex(r=>r.source===source);
@@ -3069,7 +3142,11 @@ async function editRecordingCell(data,index,column,field,visible){
 }
 let paperTimeline=[],currentPaperLine=null,paperRequest=0,paperContent='delivery';
 const centerPaperRow=CueTools.centeredFollow($('paperFollow'),$('scheduleDelivery'),()=>currentPaperLine,'cue-paper-center-follow');
+function anonymousTranscript(row){
+ return d.scr_scenario==='video'&&!row.role&&row.ids?.length&&row.in&&row.out&&(row.transcript_line||row.reason==='MOSS 原声转写，待导演核对');
+}
 function deliveryEligible(row){
+ if(anonymousTranscript(row)&&row.status==='review'&&!row.screen_hint)return true;
  return ['ready','review'].includes(row.status)&&((!row.screen_hint&&!CueTools.pendingCandidate(row))||Boolean(videoHint(row)));
 }
 function clientPaper(){return reviewRoute||Boolean(Object.keys(d.scr_review_versions||{}).length)}
@@ -3459,6 +3536,7 @@ async function switchView(target,initial=false){
   if(!activeQC)selectQC('saved');
  }
  $('workspace').dataset.scrDesk=next;
+ $('recDeskTitle').hidden=next!=='dubbing';
  $('workspace').toggleAttribute('data-review-preview',reviewRoute&&next==='delivery');
  $('reviewView').textContent=new URLSearchParams(location.search).get('track')==='review'?'复核原文':'原文对照';
  $('reviewView').setAttribute('aria-pressed',String(next==='source'||next==='dubbing'));

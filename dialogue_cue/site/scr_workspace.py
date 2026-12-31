@@ -120,6 +120,16 @@ def preview_session(request, revoke=False):
         return row
 
 
+def active_preview_token(user):
+    # Queued work in the fictional preview uses a live session for this actor.
+    # The IAM service still checks the current task grant at each operation.
+    with connect() as conn:
+        row = conn.execute(
+            'SELECT token FROM sessions WHERE user=? AND until>? ORDER BY until DESC LIMIT 1',
+            (user, time.time())).fetchone()
+    return row[0] if row else ''
+
+
 async def authorize_scope(request, call_next):
     if not enabled():
         return await call_next(request)

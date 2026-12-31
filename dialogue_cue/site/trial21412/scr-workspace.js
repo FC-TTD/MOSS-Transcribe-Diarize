@@ -46,9 +46,15 @@ const byTaskTime = (left, right) => createdAt(left) - createdAt(right) || edited
 const isTask = item => item && (item.unit_kind || !item.has_units || item.job || item.submitted != null);
 const writable = item => item && item.role !== 'reader' && !item.ready && item.submitted == null;
 const mountedTask = item => item.parent_id || (item.unit_kind ? 'direct' : item.id);
+let independentSupported = false;
 const rates = [['24000/1001', '23.976'], ['24', '24'], ['25', '25'], ['30000/1001', '29.97'], ['30', '30']];
 let rows = [], project = null, selected = null, batch = false, busy = false;
 let imports = [];
+let batchFiles = [];
+const batchPositions = new Map();
+const batchRemovedRows = new Set();
+const batchZero = '00:00:00:00';
+const batchTiming = {origin:batchZero,hourly:false};
 const importRuns = new Map();
 
 function itemButton(name, active, action) {
@@ -69,11 +75,13 @@ function empty(message) {
 }
 function choose(task, parent) {
   el('newUnit').hidden=true;
+  closeBatchDialog();
   selected = task;
   project = parent;
   batch = false;
   clearImport();
   const url = new URL(location.href);
+  url.searchParams.delete('usage');
   if (task) url.searchParams.set('task', task);
   else url.searchParams.delete('task');
   history.replaceState(null, '', url);
@@ -103,10 +111,11 @@ async function controlDispatch(task,ticket,action){
   catch(error){if(selected===task.id)reportTask(error.message,true)}
 }
 function noMatches(state){
-  return state.scr_analysis==='ready'&&state.segments>0&&state.matched===0&&state.pending>0;
+  return state.scr_scenario!=='video'&&state.scr_analysis==='ready'&&state.segments>0&&state.matched===0&&state.pending>0;
 }
 function matchSummary(state){
-  if(!state.segments)return '未识别到对白，请核对音轨后重试';
+  if(!state.segments)return state.scr_scenario==='video'?'未识别到台词或歌词，请核对音轨后重试':'未识别到对白，请核对音轨后重试';
+  if(state.scr_scenario==='video')return '已生成 '+(state.cues??state.segments)+' 句 · 可逐句核对时间码，角色可留空';
   if(noMatches(state))return '已识别 '+state.segments+' 段原声 · 未匹配到台词，请核对片源和项目类型';
   if(Number.isInteger(state.matched)&&state.matched+state.pending>0){
     return '已匹配 '+state.matched+' 句 · 待核对 '+state.pending+' 句';
@@ -121,13 +130,15 @@ function markEpisode(task,state){
 }
 const samples=new Map();
 function duration(seconds) {
-  if(seconds<60)return Math.max(1,Math.ceil(seconds))+' 秒';
-  return Math.ceil(seconds/60)+' 分钟';
+  const whole=Math.max(1,Math.floor(seconds));
+  if(whole<60)return whole+' 秒';
+  return Math.floor(whole/60)+' 分钟'+(whole%60?' '+whole%60+' 秒':'');
 }
 function waiting(start, estimate) {
   const elapsed=(Date.now()-start)/1000;
+  if(!Number.isFinite(elapsed))return '等待进度更新';
   if(estimate>elapsed+2)return '这一步预计还需 '+duration(estimate-elapsed);
-  return elapsed>=10?'已等待 '+duration(elapsed):'正在估算用时';
+  return elapsed>=1?'已等待 '+duration(elapsed):'正在处理';
 }
 function analysisProgress(state) {
   if(state.scr_analysis_message?.includes('转写进度已超过')){
@@ -135,7 +146,7 @@ function analysisProgress(state) {
     return state.scr_analysis_message.replace('MOSS 识别原声','对白识别');
   }
   const phase=state.scr_analysis_phase;
-  const name={transcribe:'正在识别对白',translate:'正在翻译原声',match:'正在对照台本',save:'正在保存对照结果'}[phase]||'正在分析对白';
+  const name={transcribe:state.scr_scenario==='video'?'正在识别台词或歌词':'正在识别对白',translate:'正在翻译原声',match:'正在对照台本',save:state.scr_scenario==='video'?'正在保存逐句时间码':'正在保存对照结果'}[phase]||'正在分析对白';
   const match=/(\d+)(?:[–-]\d+)?\s*\/\s*(\d+)\s*([段句])/.exec(state.scr_analysis_message||'');
   const current=Number(match?.[1]||0), total=Number(match?.[2]||0);
   const reel=/第 \d+\/\d+ 卷/.exec(state.scr_analysis_message||'')?.[0]||'';
@@ -155,16 +166,22 @@ function analysisProgress(state) {
     sample.last=current;
   }
   const progress=match?' · 第 '+current+' / '+total+' '+match[3]:'';
-  return (reel?reel+' · ':'')+name+progress+' · '+waiting(sample.start,sample.estimate);
+  const age=Math.max(0,Date.now()/1000-state.scr_analysis_at);
+  const wait=age>=120?'当前步骤已等待 '+duration(age)+' · 自动更新，无需重复提交':waiting(sample.start,sample.estimate);
+  const detail=wait==='正在处理'?(age>=1?'本步已用 '+duration(age):''):wait;
+  return (reel?reel+' · ':'')+name+progress+(detail?' · '+detail:'')+' · 可切换任务';
 }
 function taskSummary(state) {
   if(state.scr_analysis!=='transcribing')samples.delete(state.job);
   const count=state.cues ? '台本 '+state.cues+' 条' : '暂无台词';
   if(!state.media)return count+' · 未附分析音视频';
   switch(state.scr_analysis){
-    case 'queued': return '已排队，轮到本集后自动识别对白';
+    case 'queued': {
+      const elapsed=Math.max(0,Date.now()/1000-state.scr_analysis_at);
+      return '后台已接收 · 已排队'+(elapsed>=1?' '+duration(elapsed):'')+' · 将自动开始识别，可关闭页面';
+    }
     case 'transcribing': return analysisProgress(state);
-    case 'failed': return '对白分析失败 · '+(state.scr_analysis_message||'可在审校页重试');
+    case 'failed': return (state.scr_scenario==='video'?'转写失败 · ':'对白分析失败 · ')+(state.scr_analysis_message||'可在审校页重试');
     case 'ready': return matchSummary(state);
     case 'off': return count+' · 未启动对白分析';
     default: return count+' · 暂无分析状态，请在素材管理中核对';
@@ -173,7 +190,7 @@ function taskSummary(state) {
 // Observe only visible active siblings, at most three requests per tick.
 let siblingIndex=0;
 setInterval(()=>{
-  if(document.hidden||busy||batch||el('workspace').hidden||episodeDialog.open)return;
+  if(seriesEnabled||document.hidden||busy||batch||el('workspace').hidden||episodeDialog.open)return;
   const active=rows.filter(task=>task.parent_id===project&&task.id!==selected&&!importRuns.has(task.id)
     &&['排队中','分析中'].includes(episodeStates.get(task.id)));
   for(let i=0;i<Math.min(3,active.length);i++){
@@ -231,7 +248,7 @@ async function showTaskProgress(task) {
   let activeSince,previousPhase,attempted=false;
   async function check(){
     try{
-      const state=await web('projects/'+task.id+'/processing',{cache:'no-store'});
+      const state=await web('projects/'+task.id+'/processing',{cache:'no-store',signal:AbortSignal.timeout?.(15000)});
       if(generation!==statusGeneration)return;
       task.dispatch=state.dispatch;
       if(state.auto_match && !attempted && task.role!=='reader' && task.submitted==null && !state.dispatch && !state.candidate){
@@ -306,15 +323,182 @@ async function showTaskProgress(task) {
         task.submitted!=null ? '已有交接记录，请恢复审校稿' : '尚未导入素材，暂无分析任务';
       reportTask(previous ? previous+' · '+detail : detail,!!previous||(!task.ready&&!task.source_available)||['queued','transcribing','failed'].includes(state.scr_analysis)||noMatches(state)||(state.media&&!state.segments));
       if(['queued','transcribing'].includes(state.scr_analysis))statusTimer=setTimeout(check,5000);
-    }catch{
+    }catch(error){
       if(generation!==statusGeneration)return;
-      reportTask('暂时无法核对导入进度，请刷新后再导入',true);
+      if([401,403].includes(error.status)){
+        reportTask('登录或授权已变化，请重新登录查看进度',true);
+        guardImport(true);return;
+      }
+      reportTask('进度暂不可用 · 10 秒后自动重试查询，请勿重复导入',true);
       guardImport(true);
       statusTimer=setTimeout(check,10000);
     }
   }
   await check();
 }
+
+// Reuse the original task, import and review controls, including their permission and busy states.
+// One read-only poll across accessible jobs. No polling operation submits work.
+let seriesEnabled=false,activityRequest=0;
+const activityLabel={transcribe:'正在转写',translate:'正在翻译',match:'正在对照',save:'正在保存'};
+function describeActivity(entry){
+ const state=entry.state;
+ if(['failed','unavailable'].includes(state))return ['error',state==='failed'?'处理失败 · 查看原因':'状态暂不可用'];
+ if(['queued','waiting','reading','committing','transcribing'].includes(state))
+  return ['busy',state==='transcribing'?(activityLabel[entry.phase]||'分析中'):(dispatchLabel[state]||'排队中')];
+ if(state==='cancelled')return ['muted','已取消'];
+ if(entry.summary==='running')return ['busy','正在整理段落'];
+ if(entry.summary==='failed')return ['error','段落总结未完成 · 可继续审校'];
+ if(state==='ready')return entry.count?['done','已完成 · '+entry.count+' 句']:['error','未识别到台词'];
+ return entry.summary==='done'?['done','段落总结已完成']:['muted',entry.job?'已有台本':'待导入'];
+}
+// Only task identifiers and progress are retained in this browser.
+const batchActivity=new Map();
+let batchStatusUnavailable=false;
+function batchStorageKey(){
+  const account=el('workspace').dataset.account;
+  return account&&project?'scr.latest-batch.'+account+'.'+project:'';
+}
+function rememberBatch(accepted){
+  const key=batchStorageKey();
+  if(!key)return;
+  try{localStorage.setItem(key,JSON.stringify([...new Set(accepted.map(item=>item.project))]))}catch{}
+  renderBatchProgress();
+}
+function renderBatchProgress(){
+  const box=el('batchProgress'),key=batchStorageKey();
+  let ids=[];
+  try{ids=key?JSON.parse(localStorage.getItem(key)||'[]'):[]}catch{}
+  if(!Array.isArray(ids))ids=[];
+  const tasks=ids.map(lookup).filter(task=>task&&(task.id===project||task.parent_id===project));
+  box.hidden=!tasks.length;
+  if(!tasks.length){el('batchProgressItems').replaceChildren();return}
+  const counts={waiting:0,running:0,done:0,error:0,unknown:0};
+  const list=tasks.map(task=>{
+    const entry=batchActivity.get(task.id);
+    let kind='unknown',label='等待状态更新';
+    if(entry){
+      [kind,label]=describeActivity(entry);
+      if(entry.state==='ready'&&entry.count){
+        kind='done';
+        label='可审校 · '+entry.count+' 句'+(entry.summary==='running'?' · 正在整理段落':entry.summary==='failed'?' · 段落总结未完成':'');
+      }
+      if(kind==='busy')kind=['queued','waiting'].includes(entry.state)?'waiting':'running';
+      else if(kind==='muted')kind='unknown';
+    }
+    counts[kind]++;
+    const row=document.createElement('li');
+    const jump=document.createElement('button');
+    jump.type='button';jump.textContent=taskName(task);jump.onclick=()=>choose(task.id,project);
+    const status=document.createElement('span');
+    status.textContent=label+(entry?.progress?' '+entry.progress:'');
+    row.append(jump,status);
+    return row;
+  });
+  const heading='最近一批 · '+tasks.length+' 集 · 排队 '+counts.waiting+' · 处理中 '+counts.running+' · 已完成 '+counts.done+' · 异常 '+counts.error+
+    (counts.unknown?' · 待更新 '+counts.unknown:'')+(batchStatusUnavailable?' · 正在重试查询':'');
+  if(el('batchProgressSummary').textContent!==heading)el('batchProgressSummary').textContent=heading;
+  // Refresh the expanded rows without interrupting a focused task button.
+  if(!el('batchProgressItems').contains(document.activeElement))el('batchProgressItems').replaceChildren(...list);
+}
+// Refresh the existing task markers, including siblings that finished off-screen.
+async function pollActivity(){
+ if(!seriesEnabled||document.hidden||el('workspace').hidden)return;
+ const token=++activityRequest;
+ try{
+  const data=await web('activity',{cache:'no-store'});
+  if(token!==activityRequest||!seriesEnabled)return;
+  batchStatusUnavailable=false;
+  batchActivity.clear();
+  for(const entry of data.items)batchActivity.set(entry.id,entry);
+  renderBatchProgress();
+  const markers=new Map([...el('tasks').querySelectorAll('[data-task]')].map(m=>[m.dataset.task,m]));
+  for(const entry of data.items){
+   const marker=markers.get(entry.id);
+   if(!marker||importRuns.has(entry.id))continue;
+   const [kind,status]=describeActivity(entry);
+   const label=status+(entry.progress?' '+entry.progress:'');
+   if(kind==='muted'&&entry.state!=='cancelled')continue;
+   episodeStates.set(entry.id,label);
+   const value=entry.id===selected?'':' · '+label;
+   if(marker.textContent!==value)marker.textContent=value;
+  }
+ }catch(error){
+  if(token!==activityRequest)return;
+  if([401,403].includes(error.status))resetSeries();
+  else {batchStatusUnavailable=true;renderBatchProgress()}
+ }
+}
+function resetSeries(){
+ ++activityRequest;seriesEnabled=false;episodeStates.clear();batchActivity.clear();batchStatusUnavailable=false;
+ el('batchProgress').hidden=true;el('batchProgressItems').replaceChildren();
+}
+setInterval(pollActivity,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pollActivity()});
+
+const flowNames={original:'中文片配音',foreign:'外语片译制',video:'音视频转文档'};
+function activeFlow(task){
+  return task?.workflow?.type||lookup(task?.parent_id)?.workflow?.type||'';
+}
+let flowTarget=null;
+function editFlow(item){
+  flowTarget=item;
+  el('flowTitle').textContent=item.name+(item.parent_id?' · 修改任务类型':' · 项目默认类型');
+  el('followFlow').hidden=!item.parent_id;
+  el('flowMessage').textContent='用于后续导入，保留当前稿件和录音记录。';
+  for(const button of el('flowOptions').querySelectorAll('[data-kind]')){
+    button.setAttribute('aria-pressed',String(button.dataset.kind===activeFlow(item)));
+  }
+  el('flowDialog').showModal();
+}
+async function saveFlow(item,type){
+  if(!item||busy||el('flowDialog').dataset.saving)return;
+  const message=el('flowDialog').open?el('flowMessage'):el('scopeStatus');
+  el('flowDialog').dataset.saving='1';
+  try{
+    const next=await web('projects/'+item.id+'/workflow',post({type,revision:item.workflow?.revision||0}));
+    item.workflow=next;
+    if(el('flowDialog').open&&flowTarget===item)el('flowDialog').close();
+    if(item.id===project||item.id===selected)draw();
+  }catch(error){message.textContent=error.message}
+  finally{delete el('flowDialog').dataset.saving}
+}
+el('flowEdit').onclick=()=>editFlow(lookup(selected)||lookup(project));
+el('flowDefault').onclick=()=>editFlow(lookup(project));
+el('flowClose').onclick=()=>el('flowDialog').close();
+el('followFlow').onclick=()=>saveFlow(flowTarget,'');
+for(const group of [el('flowChoices'),el('flowOptions')]){
+  group.onclick=event=>{
+    const value=event.target.closest('[data-kind]')?.dataset.kind;
+    if(value)void saveFlow(group.id==='flowChoices'?lookup(project):flowTarget,value);
+  };
+}
+function renderFlow(root,task){
+  const target=task||root,kind=activeFlow(target);
+  const choose=!batch&&root?.role==='owner'&&!root.workflow?.type&&!task?.workflow?.type&&!task?.ready&&!task?.source_available&&!task?.job;
+  el('flowChoices').hidden=!choose;
+  el('flowEdit').hidden=!target||target.role==='reader'||(!target.parent_id&&target.role!=='owner');
+  el('flowDefault').hidden=!task?.parent_id||!root||root.role!=='owner';
+  el('flowEdit').textContent=target?.parent_id?'修改类型':'项目类型';
+  el('flowName').textContent=flowNames[kind]||'未设置类型';
+  const tile=el('flowChoices').querySelector('[data-kind="'+(kind||'original')+'"]');
+  const mode=target?.parent_id?(target.workflow?.type?'单独设置':'跟随项目'):'项目默认';
+  el('flowMode').textContent=kind?mode:'';
+  el('flowSubtitle').textContent=kind?tile.querySelector('small').textContent:mode;
+  el('flowEdit').title=mode+' · 修改当前类型';
+  el('flowStrip').dataset.kind=kind||'original';
+  el('flowIcon').replaceChildren(tile.querySelector('svg').cloneNode(true));
+  el('flowProgress').textContent=task?.ready?'台本审校':task?.source_available?'已有分配台本':task?'待导入':'请选择或新建任务';
+  el('flowStrip').hidden=!!batch||!target||!!(choose&&!importRuns.has(task?.id));
+  // Move the live action, preserving its upload state, listeners and permissions.
+  const go=el('open').parentElement;
+  const entry=el('mediaEntry');
+  if(!el('flowStrip').hidden&&!task?.ready&&!task?.source_available&&!entry.hidden){
+    if(entry.parentElement!==go)go.append(entry);
+  }else if(entry.parentElement===go)el('editScrSettings').after(entry);
+  if(!batch&&task?.ready&&task.role!=='reader'&&kind)el('open').textContent='进入审校';
+}
+
 function draw() {
   const filter = el('query').value.trim().toLocaleLowerCase();
   const matches = item => item.name.toLocaleLowerCase().includes(filter);
@@ -340,6 +524,7 @@ function draw() {
     const button=itemButton(taskName(item), !batch && item.id === selected, () => choose(item.id, project));
     const marker=document.createElement('small');
     marker.dataset.task=item.id;
+    marker.setAttribute('aria-live','polite');
     marker.textContent=label&&item.id!==selected?' · '+label:'';
     marker.className='muted';
     button.append(marker);
@@ -348,12 +533,18 @@ function draw() {
   const task = lookup(selected);
   const importing = [...importRuns.values()].some(run => run.pending);
   el('open').target = importing ? '_blank' : '_self';
-  el('episodes').hidden=batch||!project||project==='direct'||children(project).length<2||!children(project).some(item=>(item.ready||item.source_available)&&item.role!=='reader');
+  el('episodes').hidden=!batch||!project||imports.some(item=>!item.done)||!tasks.some(item=>(item.ready||item.source_available)&&item.role!=='reader');
+  el('submitImport').hidden=!el('episodes').hidden;
+  el('batchTypeField').hidden=root?.role!=='owner';
+  el('batchNameField').hidden=root?.role!=='owner';
+  if(batch)el('batchType').value=root?.workflow?.type||'';
+  el('batchCount').textContent=batch&&imports.length?'已导入 '+imports.filter(item=>item.done).length+' / '+imports.length+' 份':'';
+
   el('episodes').disabled=busy;
   const destinations = tasks.filter(writable);
   el('batch').hidden = !project || (!destinations.length && root?.role !== 'owner') || batch;
   el('batch').disabled = busy;
-  el('title').textContent = batch ? '批量导入台本' : task ? taskName(task) : '任务详情';
+  el('title').textContent = batch ? '批量导入与处理' : task ? taskName(task) : '任务详情';
   el('permission').textContent = batch ? (root?.name || '直接分配的任务') : task ? (task.role === 'reader' ? '仅查看' : '可编辑') : '请从任务栏选择任务。';
   const {submitted, adopted} = task || {};
   el('delivery').textContent = !batch && submitted != null ?
@@ -370,17 +561,23 @@ function draw() {
     el('open').textContent = task.role === 'reader' ? '查看台本' : '开始审校';
   }
   updateBoardSummary(!batch && isTask(task) ? task : null);
-  el('mediaEntry').textContent=task?.source_available&&!task.ready?'选配素材':'导入素材';
+  renderBatchProgress();
+  el('mediaEntry').textContent=task?.source_available&&!task.ready?'选配素材':activeFlow(task)==='video'?'导入音视频':'导入素材';
   el('mediaEntry').hidden=batch||!isTask(task)||!writable(task);
   el('mediaEntry').disabled = importRuns.get(task?.id)?.pending || false;
   el('import').hidden = !batch;
+  renderFlow(root,task);
   void showTaskProgress(task);
-  el('importHelp').textContent = '文件名中的 01、02 对应第一本、第二本。请在导入前核对每份素材所属的任务。';
+  el('importHelp').textContent = '按 EP01、02 或第 1 集等字段对齐素材。点文件名可以检查导入目标、帧率和起始时间码。';
   if (!batch && submitted != null && !task.ready) el('scopeStatus').textContent = '已有中央交接记录，原审校稿恢复后可继续编辑。';
 }
 
 function clearImport() {
   imports = [];
+  batchFiles = [];
+  batchPositions.clear();
+  batchRemovedRows.clear();
+  Object.assign(batchTiming,{origin:batchZero,hourly:false});
   el('import').reset();
   el('fileSettings').replaceChildren();
   el('submitImport').disabled = true;
@@ -411,6 +608,253 @@ function episodeNumber(name) {
   const tokens = Array.from(stem.matchAll(/(?:^|[\s_.（(《-])(\d{2})(?=$|[\s_.）)》-]|[^\x00-\x7F])/g));
   return tokens.length === 1 ? Number(tokens[0][1]) : 0;
 }
+const batchColumns = [
+  {label:'文档',accept:'.txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md'},
+  {label:'视频',media:true,accept:'.mp4,.mov,.mkv,.m4v,.webm,.avi'},
+  {label:'音频',media:true,accept:'.wav,.mp3,.aac,.ogg,.flac,.m4a'}
+].map(column=>({...column,extensions:new Set(column.accept.split(','))}));
+function batchColumn(file) {
+  const extension=file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+  return batchColumns.findIndex(column=>column.extensions.has(extension));
+}
+function batchGroups(files) {
+  const ordered = [...files].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true,sensitivity:'base'}));
+  const groups = new Map();
+  for (const file of ordered) {
+    const number = episodeNumber(file.name), season = seriesID(file.name).season;
+    const key = number ? season+':'+number : file;
+    if (!groups.has(key)) groups.set(key,{key,number,season,files:[]});
+  }
+  for(const file of ordered){
+    const number=episodeNumber(file.name), season=seriesID(file.name).season;
+    const origin=number ? season+':'+number : file;
+    const assigned=batchPositions.get(file);
+    const key=assigned?.key??origin;
+    if(!groups.has(key))groups.set(key,{...assigned,files:[]});
+    const group=groups.get(key);
+    group.files.push({file,column:batchColumn(file),origin,group});
+  }
+  const result=[...groups.values()].filter(group=>group.files.length||!batchRemovedRows.has(group.key)).sort((a,b)=>
+    Number(!a.number)-Number(!b.number)||a.season-b.season||a.number-b.number);
+  const occupied = new Set(result.filter(group=>!group.season).map(group=>group.number));
+  let next = 1;
+  let hourOffset=0;
+  for(const group of result){
+    while(occupied.has(next))next++;
+    const number=group.number||next++;
+    const episode=String(number).padStart(2,'0');
+    const season=group.season?'S'+String(group.season).padStart(2,'0'):'';
+    group.label=group.number?(season?season+' · ':'')+'EP'+episode:'未识别 · '+episode;
+    group.hourOffset=hourOffset;
+    const counts=batchColumns.map((_,column)=>group.files.filter(entry=>entry.column===column).length);
+    const used=[0,0,0];
+    for(const entry of group.files){
+      const type=group.files.length>1?' '+batchColumns[entry.column].label:'';
+      const occurrence=counts[entry.column]>1?' '+String(++used[entry.column]).padStart(2,'0'):'';
+      entry.suffix=(season?season+' EP':'')+episode+type+occurrence;
+      entry.hourOffset=hourOffset;
+    }
+    if(group.files.length)hourOffset++;
+  }
+  return result;
+}
+function batchPositionPicker(groups, group, column, entry) {
+  if(entry?.item.done)return null;
+  const moves=[];
+  for(const other of groups){
+    if(other===group)continue;
+    const entries=other.files.filter(candidate=>candidate.column===column);
+    if(entry&&!entries.length)moves.push({group:other});
+    for(const candidate of entries){
+      if(!candidate.item.done)moves.push({group:other,entry:candidate});
+    }
+  }
+  if(!moves.length)return null;
+  const picker=document.createElement('select');
+  picker.className='batchPosition';
+  const label='调整绑定 · '+group.label+' '+batchColumns[column].label;
+  picker.setAttribute('aria-label',entry ? label+' · '+entry.file.name : label);
+  picker.title=label;
+  picker.add(option('调整绑定',''));
+  moves.forEach((move,index)=>{
+    const position=entry ? (move.entry?'交换 ':'移至 ')+move.group.label : '从 '+move.group.label+' 移入';
+    const name=move.entry ? ' · '+move.entry.file.name : ' · 空位';
+    picker.add(option(position+name,String(index)));
+  });
+  picker.onchange=()=>{
+    if(busy||!picker.value)return;
+    const move=moves[Number(picker.value)];
+    const place=(fileEntry,destination)=>{
+      if(fileEntry.origin===destination.key)batchPositions.delete(fileEntry.file);
+      else {
+        const {key,number,season}=destination;
+        batchPositions.set(fileEntry.file,{key,number,season});
+      }
+    };
+    if(entry)place(entry,move.group);
+    if(move.entry)place(move.entry,group);
+    el('scopeStatus').textContent=entry&&move.entry?'已交换同列素材。':'已调整素材位置。';
+    renderFiles();
+    const current=imports.find(item=>item.file===(entry||move.entry).file);
+    current?.cellContent.querySelector('.batchPosition')?.focus();
+  };
+  return picker;
+}
+function refreshBatchColumnType(){
+  const name=flowNames[lookup(project)?.workflow?.type]||'跟随任务';
+  for(const label of el('fileSettings').querySelectorAll('.batchColumnType'))label.textContent=name;
+}
+function batchTimingControls(){
+  const panel=document.createElement('div');
+  panel.className='batchColumnSettings';
+  const base=document.createElement('input');
+  base.setAttribute('aria-label','起始时间码');
+  base.maxLength=11;
+  base.value=batchTiming.origin;
+  const hourly=document.createElement('input');
+  hourly.type='checkbox';
+  hourly.checked=batchTiming.hourly;
+  hourly.setAttribute('aria-label','小时递增');
+  panel.append(base,field('小时递增',hourly,'batchHourToggle'));
+  const showTimes=()=>{
+    for(const cell of el('fileSettings').querySelectorAll('[data-batch-time-offset]')){
+      cell.textContent=startForBatchGroup(Number(cell.dataset.batchTimeOffset))||'请核对时间码';
+    }
+  };
+  const update=()=>{
+    batchTiming.hourly=hourly.checked;
+    batchTiming.origin=base.value;
+    showTimes();
+    for(const item of imports){
+      if(!item.done){item.updateMedia();void previewImport(item);}
+    }
+    updateImportButton();
+  };
+  hourly.onchange=base.onchange=update;
+  base.oninput=()=>{
+    batchTiming.origin=base.value;
+    showTimes();
+    updateImportButton();
+  };
+  hourly.dataset.batchClock=base.dataset.batchClock='';
+  return panel;
+}
+function startForBatchGroup(offset,drop){
+  const match=/^(\d{2})(:[0-5]\d:[0-5]\d[:;]\d{2})$/.exec(batchTiming.origin);
+  if(!match)return '';
+  const hour=Number(match[1])+(batchTiming.hourly?offset:0);
+  if(hour>=24)return '';
+  return String(hour).padStart(2,'0')+(drop?match[2].replace(/:(\d{2})$/,';$1'):match[2]);
+}
+function removeBatchRow(group,button){
+  if(busy)return;
+  const rowIndex=[...el('fileSettings').querySelectorAll('.batchRemoveRow')].indexOf(button);
+  const removed=new Set(group.files.filter(entry=>!entry.item.done).map(entry=>entry.file));
+  for(const item of imports){
+    if(!removed.has(item.file))continue;
+    item.pendingPreview?.abort();
+    batchPositions.delete(item.file);
+  }
+  batchRemovedRows.add(group.key);
+  batchFiles=batchFiles.filter(file=>!removed.has(file));
+  el('scopeStatus').textContent=removed.size?'已从本批移除 '+removed.size+' 份素材。':'已移除空行。';
+  renderFiles();
+  draw();
+  const remaining=el('fileSettings').querySelectorAll('.batchRemoveRow');
+  const next=remaining[Math.min(rowIndex,remaining.length-1)]||el('fileSettings').querySelector('.batchColumnAdd');
+  next?.focus({preventScroll:true});
+}
+function batchFileTable(groups) {
+  const table=document.createElement('table');
+  table.className='batchFileTable';
+  table.setAttribute('aria-label','按集数核对素材');
+  const header=table.createTHead().insertRow();
+  batchColumns.forEach(({label,accept},column)=>{
+    const heading=document.createElement('th');
+    heading.scope='col';
+    const top=document.createElement('div');
+    top.className='batchMaterialTitle';
+    const title=document.createElement('span');
+    title.className='batchColumnTitle';
+    title.textContent=label;
+    const add=document.createElement('button');
+    add.type='button';
+    add.className='batchColumnAdd';
+    add.setAttribute('aria-label','添加'+label);
+    add.textContent='添加';
+    const input=document.createElement('input');
+    input.type='file';
+    input.multiple=true;
+    input.accept=accept;
+    input.hidden=true;
+    input.dataset.batchColumn=column;
+    add.onclick=()=>input.click();
+    input.onchange=()=>{
+      const files=Array.from(input.files);
+      input.value='';
+      if(importBatchFiles(files,column)){
+        el('fileSettings').querySelectorAll('.batchColumnAdd')[column].focus();
+      }
+    };
+    const type=document.createElement('span');
+    type.className='batchColumnType';
+    top.append(title,add);
+    heading.append(top,input,type);
+    header.append(heading);
+  });
+  const timeHeading=document.createElement('th');
+  timeHeading.scope='col';
+  timeHeading.className='batchTimeHeading';
+  const timeTitle=document.createElement('span');
+  timeTitle.className='batchColumnTitle';
+  timeTitle.textContent='起始时间码';
+  timeHeading.append(timeTitle,batchTimingControls());
+  header.append(timeHeading);
+  for(const group of groups){
+    const body=table.createTBody();
+    const band=body.insertRow();
+    const heading=document.createElement('th');
+    heading.scope='rowgroup';
+    heading.colSpan=batchColumns.length+1;
+    const bandContents=document.createElement('div');
+    bandContents.className='batchGroupBand';
+    bandContents.append(group.label);
+    if(!group.files.length||group.files.some(entry=>!entry.item.done)){
+      const remove=document.createElement('button');
+      remove.type='button';
+      remove.className='batchRemoveRow';
+      remove.textContent=group.files.some(entry=>entry.item.done)?'移除待导入':'移除';
+      remove.setAttribute('aria-label',remove.textContent+' '+group.label+' 行');
+      remove.onclick=()=>removeBatchRow(group,remove);
+      bandContents.append(remove);
+    }
+    heading.append(bandContents);
+    band.append(heading);
+    const row=body.insertRow();
+    batchColumns.forEach((_,column)=>{
+      const cell=row.insertCell();
+      const entries=group.files.filter(entry=>entry.column===column);
+      if(!entries.length){
+        cell.append('—');
+        const picker=batchPositionPicker(groups,group,column);
+        if(picker)cell.append(picker);
+      }
+      for(const entry of entries){
+        entry.item.cellContent.querySelector('.batchPosition')?.remove();
+        const picker=batchPositionPicker(groups,group,column,entry);
+        if(picker)entry.item.cellContent.append(picker);
+        cell.append(entry.item.cellContent);
+      }
+    });
+    const time=row.insertCell();
+    time.className='batchRowTime';
+    if(group.files.length){
+      time.dataset.batchTimeOffset=group.hourOffset;
+      time.textContent=startForBatchGroup(group.hourOffset)||'请核对时间码';
+    }else time.textContent='—';
+  }
+  return table;
+}
 function defaults(rate, start, task, index) {
   const base = task?.time_base;
   const value = base && (base.denominator === 1 ? String(base.numerator) : base.numerator + '/' + base.denominator);
@@ -438,6 +882,7 @@ async function previewImport(item) {
   const sequence = ++item.sequence;
   item.previewError.textContent = '';
   item.retryPreview.hidden = true;
+  item.cellStatus.textContent = '';
   if(item.mediaFirst&&!item.media.files.length){
     item.previewStatus.textContent='媒体已就绪';item.valid=true;
     if(!item.analysisTouched)item.analysis.checked=true;
@@ -449,6 +894,7 @@ async function previewImport(item) {
   })) form.append(key, value);
   item.previewStatus.textContent = '';
   item.previewError.textContent = '正在检查台本…';
+  item.cellStatus.textContent = '正在检查';
   item.valid = false;
   updateImportButton();
   const controller = item.pendingPreview = new AbortController();
@@ -467,7 +913,11 @@ async function previewImport(item) {
     }
   } finally {
     clearTimeout(deadline);
-    if (item.sequence === sequence) {item.pendingPreview = null; updateImportButton();}
+    if (item.sequence === sequence) {
+      item.pendingPreview = null;
+      item.cellStatus.textContent = item.valid ? '' : '请检查文件设置';
+      updateImportButton();
+    }
   }
 }
 // A browser File has no absolute path. Only resolve among this task's SCR references.
@@ -497,23 +947,71 @@ function waitingForImport(item) {
 }
 function updateImportButton() {
   const pending = imports.filter(item => !item.done);
-  el('submitImport').disabled = busy || !pending.length || pending.some(waitingForImport);
+  el('submitImport').disabled = busy || !pending.length || pending.some(item=>waitingForImport(item)||!item.validColumnTime())||(!el('batchTypeField').hidden&&!lookup(project)?.workflow?.type);
+}
+function suggestedBatchTarget(entry, tasks, root) {
+  const {file,group,origin}=entry;
+  const adjusted=group.key!==origin;
+  const id=adjusted ? {episode:group.number,season:group.season} : seriesID(file.name);
+  const episode=adjusted ? group.number : episodeNumber(file.name);
+  if(episode){
+    const matches=tasks.filter(task=>{
+      if(!writable(task))return false;
+      const other=seriesID(task.name);
+      if(id.season&&other.season&&id.season!==other.season)return false;
+      if(id.client&&other.client&&id.client!==other.client)return false;
+      if(id.episode&&other.episode)return id.episode===other.episode;
+      if(id.client&&other.client)return true;
+      return episodeNumber(task.name)===episode;
+    });
+    if(matches.length===1)return matches[0].id;
+    return !matches.length&&root?.role==='owner' ? 'new' : '';
+  }
+  // A reel-only file can belong to the current project.
+  if(!adjusted&&id.reel&&root&&!root.has_units&&writable(root)&&batchFiles.length===1&&!root.ready)return root.id;
+  return root?.role==='owner' ? 'new' : '';
 }
 function renderFiles() {
   const root = lookup(project);
   const tasks = project === 'direct' ? rows.filter(item => item.unit_kind && !item.parent_id) : [
     ...(root && !root.has_units ? [root] : []), ...children(project)
   ];
-  if (el('files').files.length > 23) {
-    clearImport();
-    el('scopeStatus').textContent = '每批最多导入 23 份文稿。';
-    return;
-  }
-  imports = Array.from(el('files').files, (file, index) => {
+  const groups=batchGroups(batchFiles);
+  const previous=new Map(imports.map(item=>[item.file,item]));
+  const retarget=[];
+  const retime=[];
+  imports = groups.flatMap(group=>group.files).map(entry => {
+    const {file,column,suffix}=entry;
+    const existing=previous.get(file);
+    if(existing){
+      if(!existing.done){
+        existing.suffix=suffix;
+        existing.taskNameForFile=batchTaskName(existing.stem,suffix);
+        const create=existing.target.querySelector('[value=new]');
+        if(create)create.textContent='新建任务 · '+existing.taskNameForFile;
+        if(existing.hourOffset!==entry.hourOffset){
+          existing.hourOffset=entry.hourOffset;
+          existing.updateMedia();
+          retime.push(existing);
+        }
+        if(existing.groupKey!==entry.group.key){
+          existing.groupKey=entry.group.key;
+          existing.originalTarget=suggestedBatchTarget(entry,tasks,root);
+          if(!existing.manualTarget&&!(el('batchName').value.trim()&&create)){
+            retarget.push(existing);
+          }
+        }
+      }
+      entry.item=existing;
+      return existing;
+    }
     const box = document.createElement('fieldset');
     box.className = 'file-settings';
-    const name = document.createElement('legend');
-    name.textContent = file.name;
+    const details=document.createElement('details');
+    const name=document.createElement('summary');
+    name.textContent=file.name;
+    name.title=file.name;
+    details.append(name,box);
     const grid = document.createElement('div');
     grid.className = 'settings-grid';
     const rate = document.createElement('select');
@@ -523,56 +1021,38 @@ function renderFiles() {
     start.maxLength = 11;
     start.pattern = '[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}';
     const target = document.createElement('select');
-    const episode = episodeNumber(file.name);
     const stem = file.name.replace(/\.[^.]+$/, '');
-    const taskNameForFile = episode && !/第\s*\d+\s*[集本]/.test(stem) ? '第' + String(episode).padStart(2, '0') + '集 · ' + stem : stem;
+    const taskNameForFile=batchTaskName(stem,suffix);
     const scenario = document.createElement('select');
-    scenario.add(option('中文片配音', 'original'));
-    scenario.add(option('外语片译制', 'foreign'));
-    function inferScenario(name) { return /译制|翻译|中文配音|外语|dubbed/i.test(name) ? 'foreign' : 'original'; }
-    scenario.value = inferScenario(file.name);
-    let sceneChosen = false;
+    for(const kind of ['foreign','original','video'])scenario.add(option(flowNames[kind],kind));
+    const inheritType=()=>activeFlow(lookup(target.value))||lookup(project)?.workflow?.type||'original';
     const mode = document.createElement('select');
     mode.add(option('保留台本时间', 'auto'));
     mode.add(option('按原声语义对本', 'untimed'));
     const media = document.createElement('input');
     media.type = 'file';
     media.accept = '.mp4,.m4v,.mov,.webm,.mkv,.avi,.wav,.mp3,.m4a,.flac,.aac,.ogg';
-    const mediaFirst=/\.(mp4|mov|mkv|m4v|webm|avi|wav|mp3|aac|ogg|m4a|flac)$/i.test(file.name);
+    const mediaFirst=batchColumns[column].media===true;
     if(mediaFirst)media.accept='.txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.md';
     const analysis = document.createElement('input');
     analysis.type = 'checkbox';
     const override = document.createElement('input');
     override.type = 'checkbox';
-    const overrideField = field('手动指定帧率和起点', override, 'checkbox');
+    const overrideField = field('手动指定帧率', override, 'checkbox');
     overrideField.hidden = true;
     target.add(option('选择任务', ''));
     tasks.filter(writable).forEach(task => target.add(option(taskName(task), task.id)));
     if (root?.role === 'owner') target.add(option('新建任务 · ' + taskNameForFile, 'new'));
-    if (episode) {
-      const id=seriesID(file.name);
-      const matches=tasks.filter(task=>{
-        if(!writable(task))return false;
-        const other=seriesID(task.name);
-        if(id.season&&other.season&&id.season!==other.season)return false;
-        if(id.client&&other.client&&id.client!==other.client)return false;
-        if(id.episode&&other.episode)return id.episode===other.episode;
-        if(id.client&&other.client)return true;
-        return episodeNumber(task.name)===episode;
-      });
-      if (matches.length === 1) target.value = matches[0].id;
-      else if (!matches.length && root?.role === 'owner') target.value = 'new';
-    }
-    // A reel-only file can belong to the current project. Never infer its episode from R.
-    if(!episode && seriesID(file.name).reel && root && !root.has_units && writable(root)
-        && el('files').files.length===1 && !root.ready)target.value=root.id;
+    const originalTarget=suggestedBatchTarget(entry,tasks,root);
+    target.value=el('batchName').value.trim()&&root?.role==='owner' ? 'new' : originalTarget;
     target.required = true;
+    scenario.value=inheritType();
     grid.append(field('导入目标', target, 'destination'));
     const reel=seriesID(file.name).reel;
     const reelIndex = reel>0&&reel<=23 ? reel-1 : 0;
     defaults(rate, start, lookup(target.value), reelIndex);
     const rateField = field('帧率', rate);
-    const startField = field('起始时间码', start);
+    start.hidden=true;
     const modeField = field('对本方式', mode, 'destination');
     const modeHint = document.createElement('small');
     modeHint.className = 'import-hint';
@@ -580,9 +1060,11 @@ function renderFiles() {
     const foreignHint = document.createElement('p');
     foreignHint.className = 'destination import-hint';
     foreignHint.textContent = '沿用原台本时码，按原声核对。缺少出点时给出估算区间。';
-    const analysisField = field('识别原声对白', analysis, 'checkbox');
-    grid.append(field('项目类型', scenario, 'destination'), field(mediaFirst?'配套台本（可选）':'视频或音频（可选）', media, 'destination'),
-      modeField, foreignHint, analysisField, overrideField, rateField, startField);
+
+    const typeField=field('任务类型',scenario,'destination');
+    typeField.hidden=true;
+    grid.append(typeField, field(mediaFirst?'配套台本（可选）':'视频或音频（可选）', media, 'destination'),
+      modeField, foreignHint, overrideField, rateField, start);
     const result = document.createElement('output');
     const previewStatus = document.createElement('output');
     const feedback = document.createElement('div');
@@ -594,7 +1076,10 @@ function renderFiles() {
     retryPreview.textContent = '重试台本预检';
     retryPreview.hidden = true;
     feedback.append(previewError, retryPreview);
-    box.append(name, grid, previewStatus, feedback, result);
+    box.append(grid, previewStatus, feedback);
+    const cellContent=document.createElement('div');
+    const cellStatus=document.createElement('output');
+    cellContent.append(details,cellStatus,result);
     const nas=document.createElement('select');
     const nasField=field('项目素材库 · 服务器直读 NAS',nas,'destination');
     nasField.hidden=true;
@@ -648,7 +1133,8 @@ function renderFiles() {
         }
       }
     }
-    const item = {file, nas, taskNameForFile, scenario, mediaFirst, box, target, rate, start, mode, media, analysis, previewStatus,
+    scenario.disabled=true;
+    const item = {file, column, hourOffset:entry.hourOffset, nas, stem, suffix, details, cellContent, cellStatus, groupKey:entry.group.key, originalTarget, taskNameForFile, scenario, mediaFirst, box, target, rate, start, mode, media, analysis, previewStatus,
       previewError, retryPreview, result, sequence:0, valid:false, done:false, analysisTouched:false};
     retryPreview.onclick = () => previewImport(item);
     function updateMedia(resetMode = false) {
@@ -663,13 +1149,25 @@ function renderFiles() {
       modeHint.textContent = mode.value === 'untimed'
         ? '先保留已有时码，缺少时码的台词可按对白辅助定位。'
         : '沿用台本已有时间码。';
-      analysisField.hidden = !selectedMedia || (canAlign && (foreign || mode.value === 'untimed'));
-      analysis.disabled = analysisField.hidden;
-      overrideField.hidden = !selectedMedia || inheritedBase;
-      const useSettings = !selectedMedia || inheritedBase || override.checked;
-      rateField.hidden = startField.hidden = !useSettings;
-      rate.disabled = start.disabled = !useSettings;
+      media.parentElement.hidden=scenario.value==='video';
+      if(scenario.value==='video'&&mediaFirst)media.value='';
+      const inherited=!selectedMedia||inheritedBase;
+      if(!override.checked)defaults(rate,start,lookup(target.value),reelIndex);
+      const groupStart=startForBatchGroup(item.hourOffset,lookup(target.value)?.time_base?.drop_frame);
+      if(groupStart)start.value=groupStart;
+      overrideField.hidden=false;
+      typeField.hidden=scenario.value===(lookup(project)?.workflow?.type||'original');
+      rateField.hidden=!override.checked;
+      rate.disabled=!(inherited||override.checked);
     }
+    item.validColumnTime=()=>{
+      const code=startForBatchGroup(item.hourOffset,lookup(target.value)?.time_base?.drop_frame);
+      // The server probes media rates that are unavailable until upload.
+      const [numerator,denominator=1]=(rate.disabled?'30':rate.value).split('/').map(Number);
+      return !!code&&Number(code.slice(-2))<Math.ceil(numerator/denominator)&&
+        (!code.includes(';')||rate.disabled||rate.value==='30000/1001');
+    };
+    item.updateMedia=updateMedia;
     void sharedForTarget();
     nas.onchange=()=>{
       if(!mediaFirst&&nas.value)media.value='';
@@ -677,36 +1175,44 @@ function renderFiles() {
       updateMedia(true);previewImport(item);
     };
     updateMedia(true);
-    scenario.onchange = () => { sceneChosen = true; updateMedia(true); previewImport(item); };
-    override.onchange = () => updateMedia();
+    override.onchange = () => { updateMedia(); void previewImport(item); };
     media.onchange = () => {
       if(!mediaFirst)batchRoute(true);
-      if (!sceneChosen) scenario.value = inferScenario(file.name + ' ' + (media.files[0]?.name || ''));
       updateMedia(true);
       previewImport(item);
     };
     analysis.onchange = () => { item.analysisTouched = true; };
-    target.onchange = () => {
+    item.applyTarget = value => {
+      target.value=value;
+      scenario.value=inheritType();
       void sharedForTarget();
-      defaults(rate, start, lookup(target.value), reelIndex);
       updateMedia();
       previewImport(item);
     };
+    target.onchange = () => {
+      item.manualTarget=true;
+      item.applyTarget(target.value);
+    };
     rate.onchange = () => {
-      if (rate.value !== '30000/1001') start.value = start.value.replace(';', ':');
+      updateMedia();
       previewImport(item);
     };
-    start.onchange = () => previewImport(item);
     mode.onchange = () => { updateMedia(); previewImport(item); };
+    entry.item=item;
     return item;
   });
-  el('fileSettings').replaceChildren(...imports.map(item => item.box));
-  imports.forEach(previewImport);
+  el('fileSettings').replaceChildren(batchFileTable(groups));
+  refreshBatchColumnType();
+  for(const item of retime)void previewImport(item);
+  for(const item of retarget){
+    if(item.target.value!==item.originalTarget)item.applyTarget(item.originalTarget);
+  }
+  imports.filter(item=>!previous.has(item.file)).forEach(previewImport);
   updateImportButton();
 }
 function setBusy(value) {
   busy = value;
-  for (const control of document.querySelectorAll('#projects button,#tasks button,#episodes,#refresh,#logout,#files,#cancelBatch,#openSharedScript')) control.disabled = value;
+  for (const control of document.querySelectorAll('#projects button,#tasks button,#addprojects,#episodes,#refresh,#logout,#files,.batchColumnAdd,.batchPosition,.batchRemoveRow,[data-batch-clock],#cancelBatch,#openSharedScript')) control.disabled = value;
   for (const item of imports) item.box.disabled = value || item.done;
   updateImportButton();
 }
@@ -733,17 +1239,129 @@ async function openTaskScript() {
     setBusy(false);
   }
 };
-el('files').onchange = renderFiles;
-el('batch').onclick = () => { batch = true; clearImport(); draw(); };
-el('cancelBatch').onclick = () => { batch = false; clearImport(); draw(); };
+function batchTaskName(stem,suffix){
+  const name=el('batchNameField').hidden?'':el('batchName').value.trim();
+  return name ? name+' '+suffix : stem;
+}
+function importBatchFiles(files,column=null){
+  if(busy||!files.length)return false;
+  const accepted=files.filter(file=>{
+    const kind=batchColumn(file);
+    return kind!==-1&&(column===null||column===kind);
+  });
+  if(!accepted.length){
+    el('scopeStatus').textContent='请选择此入口支持的素材格式。';
+    return false;
+  }
+  const identity=file=>JSON.stringify([file.name,file.size,file.lastModified]);
+  const next=new Map((column===null?[]:batchFiles).map(file=>[identity(file),file]));
+  for(const file of accepted)if(!next.has(identity(file)))next.set(identity(file),file);
+  if(next.size>23){
+    el('scopeStatus').textContent='每批最多导入 23 份素材。';
+    return false;
+  }
+  if(column===null){
+    for(const item of imports)item.pendingPreview?.abort();
+    imports=[];
+    batchPositions.clear();
+    batchRemovedRows.clear();
+  }
+  batchFiles=[...next.values()];
+  el('scopeStatus').textContent=accepted.length<files.length?'已跳过此入口不支持的文件。':'';
+  renderFiles();
+  draw();
+  return true;
+}
+el('files').accept=batchColumns.map(column=>column.accept).join(',');
+el('files').onchange=()=>{
+  importBatchFiles(Array.from(el('files').files));
+  el('files').value='';
+};
+el('batchName').oninput=()=>{
+  const named=!!el('batchName').value.trim();
+  for(const item of imports){
+    if(item.done)continue;
+    item.taskNameForFile=batchTaskName(item.stem,item.suffix);
+    const create=item.target.querySelector('[value=new]');
+    if(!create)continue;
+    create.textContent='新建任务 · '+item.taskNameForFile;
+    const next=named?'new':item.originalTarget;
+    if(!item.manualTarget&&item.target.value!==next)item.applyTarget(next);
+  }
+  updateImportButton();
+};
+const batchDialog=el('batchDialog');
+let batchFilePicker=null, batchPickerTimer;
+batchDialog.addEventListener('click',event=>{
+  if(!event.target.matches('input[type="file"]'))return;
+  clearTimeout(batchPickerTimer);
+  batchFilePicker=event.target;
+},true);
+function settleBatchFilePicker(){
+  clearTimeout(batchPickerTimer);
+  batchPickerTimer=setTimeout(()=>{batchFilePicker=null;},300);
+}
+for(const event of ['cancel','change']){
+  batchDialog.addEventListener(event,evt=>{
+    if(evt.target===batchFilePicker)settleBatchFilePicker();
+  },true);
+}
+window.addEventListener('focus',()=>{
+  if(batchFilePicker)settleBatchFilePicker();
+});
+function closeBatchDialog(){
+  if(!batchDialog.open)return;
+  clearTimeout(batchPickerTimer);
+  batchFilePicker=null;
+  batchDialog.close();
+  el('taskDetail').querySelector('#scriptSubtask .task-stage-body').append(el('scopeStatus'));
+}
+el('batch').onclick=()=>{
+  if(busy||el('batchDialog').open)return;
+  batch=true;clearImport();renderFiles();draw();
+  el('import').querySelector('footer').before(el('scopeStatus'));
+  el('batchDialog').showModal();
+};
+batchDialog.oncancel=event=>{
+  if(event.target!==batchDialog)return;
+  event.preventDefault();
+  if(!busy&&!batchFilePicker)el('cancelBatch').click();
+};
+el('batchType').onchange=async()=>{
+  const root=lookup(project),kind=el('batchType').value;
+  if(!kind||root?.role!=='owner')return;
+  el('batchType').disabled=true;
+  try{
+    root.workflow=await web('projects/'+root.id+'/workflow',post({type:kind,revision:root.workflow?.revision||0}));
+    for(const item of imports){
+      if(item.done)continue;
+      item.scenario.value=activeFlow(lookup(item.target.value))||kind;
+      item.updateMedia(true);
+      void previewImport(item);
+    }
+    refreshBatchColumnType();
+    el('scopeStatus').textContent='';
+  }catch(error){
+    el('batchType').value=root.workflow?.type||'';
+    el('scopeStatus').textContent=error.message;
+  }finally{el('batchType').disabled=false;updateImportButton()}
+};
+el('cancelBatch').onclick = () => { if(!busy){closeBatchDialog();batch=false;clearImport();draw()} };
 el('import').onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
   const pending = imports.filter(item => !item.done);
-  if (!pending.length || pending.some(waitingForImport)) return;
+  if (!pending.length || pending.some(item=>waitingForImport(item)||!item.validColumnTime()) || (!el('batchTypeField').hidden&&!lookup(project)?.workflow?.type)) return;
   const targets = pending.map(item => item.target.value === 'new' ? 'new:' + item.taskNameForFile.normalize('NFKC').toLowerCase() : item.target.value);
-  if (targets.includes('') || new Set(targets).size !== targets.length) {
-    el('scopeStatus').textContent = '请为每份文稿指定不同的任务。';
+  const invalidSettings=pending.find(item=>!item.start.checkValidity()||!item.target.checkValidity());
+  if(invalidSettings){
+    invalidSettings.details.open=true;
+    (invalidSettings.start.validity.valid ? invalidSettings.target : invalidSettings.start).reportValidity();
+    el('scopeStatus').textContent='请核对文件的导入目标和起始时间码。';
+    return;
+  }
+  if (targets.includes('') || new Set(targets).size !== targets.length || pending.some(item=>item.target.value==='new'&&item.taskNameForFile.length>120)) {
+    el('scopeStatus').textContent = '请核对任务名称和导入目标。每份文件对应一个任务，名称最多 120 字。';
     return;
   }
   const uploads=pending.filter(item=>!item.nas.value).map(item=>item.mediaFirst?item.file:item.media.files[0]).filter(Boolean);
@@ -761,11 +1379,12 @@ el('import').onsubmit = async event => {
         form.append('rate', item.rate.disabled ? '' : item.rate.value);
         form.append('origin', item.start.disabled ? '' : item.start.value);
         form.append('mode', item.mode.value);
+        form.append('defer_analysis','true');
         form.append('scenario', item.scenario.value);
         if (media||item.nas.value) {
           if(item.nas.value)form.append('shared_media_id',item.nas.value);
           else form.append('media',media);
-          form.append('analysis', String(item.scenario.value === 'foreign' && !!script || item.mode.value === 'untimed' || (!item.analysis.disabled && item.analysis.checked)));
+          form.append('analysis','false');
         }
         if (target === 'new') {
           form.append('task_name', item.taskNameForFile);
@@ -773,6 +1392,8 @@ el('import').onsubmit = async event => {
         item.result.textContent=item.nas.value?'服务器正在读取 NAS 素材…':media?'正在上传本机素材…':'正在导入台本…';
         const result = await web('projects/' + (target === 'new' ? project : target) + '/import', {method: 'POST', body: form});
         item.done = true;
+        item.importedProject=result.project||target;
+        item.importedJob=result.job;
         item.result.textContent = '已导入 ';
         const link = document.createElement('a');
         link.textContent = '打开台本';
@@ -782,7 +1403,12 @@ el('import').onsubmit = async event => {
     }
     el('scopeStatus').textContent = '已导入 ' + imports.filter(item => item.done).length + ' / ' + imports.length + ' 份。';
     await load({keepImport: true});
-  } finally { setBusy(false); }
+
+  } finally {
+    setBusy(false);
+    renderFiles();
+    if(imports.length&&imports.every(item=>item.done))el('episodes').focus();
+  }
 };
 
 const singleDialog = el('taskImportDialog');
@@ -828,6 +1454,13 @@ function clearSharedSelection() {
   sharedAsset = undefined;
   for (const input of el('sharedMediaChoices').querySelectorAll('input')) input.checked = false;
 }
+function refreshMediaName(){
+  const video=el('importVideoName'),audio=el('importAudioName');
+  const allocated=video.querySelector('.allocated')||audio.querySelector('.allocated');
+  video.hidden=video.textContent==='未选择'&&(audio.textContent!=='未选择');
+  audio.hidden=audio.textContent==='未选择';
+  if(!allocated&&audio.textContent!=='未选择')video.hidden=true;
+}
 function showAssignedLink(id){
   const label=el(id+'Name');
   if(!label||label.textContent!=='未选择'||sharedAsset||pickedMedia())return;
@@ -850,7 +1483,7 @@ function showAssignedLink(id){
   label.replaceChildren(choose);
 }
 function showBookMedia(automatic) {
-  for (const id of ['importVideo','importAudio']) el(id).closest('.material-row').hidden=automatic;
+  el('importMediaRow').hidden=automatic;
   el('importMaterialHint').hidden=automatic||!!sharedAsset;
   for (const label of el('sharedMediaChoices').children) {
     label.hidden=automatic && label.dataset.kind!=='video';
@@ -951,6 +1584,7 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
       }else {
         mediaRoute();
         for(const id of ['importVideo','importAudio'])showAssignedLink(id);
+        refreshMediaName();
       }
     }
   }
@@ -1051,7 +1685,14 @@ el('managePins').onclick = async () => {
 };
 
 
+el('morePlayback').onclick=()=>{
+  const open=el('morePlayback').getAttribute('aria-expanded')==='true';
+  el('morePlayback').setAttribute('aria-expanded',String(!open));
+  el('morePlayback').textContent=open?'播放设置':'收起播放设置';
+};
 function setPlaybackActions(task) {
+  el('morePlayback').setAttribute('aria-expanded','false');
+  el('morePlayback').textContent='播放设置';
   const local = el('localPlayback');
   const reels = el('manageReels');
   const reader = task?.role === 'reader';
@@ -1069,6 +1710,69 @@ function setPlaybackActions(task) {
   }
 }
 
+// Same material controls and upload state for every flow. Never mutate a saved asset on deselect.
+function materialHeading(task,kind,manage){
+  singleDialog.dataset.kind=kind||'original';
+  delete singleDialog.dataset.fixedSource;
+  el('morePlayback').hidden=true;
+  const icon=kind&&el('flowChoices').querySelector('[data-kind="'+kind+'"] svg');
+  el('materialIcon').replaceChildren(...(icon?[icon.cloneNode(true)]:[]));
+  el('taskImportTitle').textContent=(flowNames[kind]?flowNames[kind]+' · ':'')+(manage?'素材管理':'导入素材');
+  el('materialContext').textContent=[lookup(task.parent_id)?.name,taskName(task)].filter(Boolean).join(' / ');
+}
+function materialRows(task,kind,settings){
+  materialHeading(task,kind,!!settings);
+  const video=kind==='video',hasScript=el('importScript').files.length>0;
+  const audio=el('importAudio').files.length||sharedAsset?.kind==='audio'||(!pickedMedia()&&!sharedAsset&&/\.(mp3|m4a|wav|flac|aac|ogg)$/i.test(settings?.media_name||''));
+  el('originCaption').textContent=audio?'音频起始时间码':'画面首帧时间码';
+  el('importScriptRow').hidden=video&&!hasScript;
+  const busy=settings&&['queued','transcribing'].includes(settings.analysis);
+  el('morePlayback').hidden=true;
+  const protectedMedia=video&&settings&&(settings.source_frozen||settings.transcript_rows>0);
+  const mayRelink=protectedMedia&&!settings.source_frozen&&settings.can_keep_cut&&/\.(mp4|mov|mkv|m4v|webm|avi)$/i.test(settings.media_name||'');
+  el('importMedia').accept=mayRelink?el('importVideo').accept:el('importVideo').accept+','+el('importAudio').accept;
+  el('importMedia').disabled=!!(protectedMedia&&!mayRelink);
+  for(const id of ['importMedia','importScript']){
+    const media=id==='importMedia',row=el(id).closest('.material-row'),pick=row.querySelector('[data-pick]');
+    const pending=media?!!(pickedMedia()||sharedAsset):hasScript;
+    const current=settings&&(media?settings.media_name:settings.script_name||settings.script_source);
+    const verb=pending?'重选':current?'更换':'选择';
+    const label=verb+(media?'音视频':'文档');
+    pick.textContent=verb==='更换'?verb:label;
+    pick.setAttribute('aria-label',label);
+    pick.disabled=media?el('importMedia').disabled:video;
+    row.querySelector('.undoPick').hidden=!pending;
+  }
+  for(const [i,id] of singleSlots.entries()){
+    el(id+'Name').dataset.pending=String(!!el(id).files.length||!!(i&&sharedAsset?.kind===(i===1?'video':'audio')));
+  }
+  if(settings&&video){
+    el('importScenarioField').hidden=true;
+    if(protectedMedia){
+      singleDialog.dataset.fixedSource=mayRelink?'picture':audio?'audio':'video';
+      if(audio)el('morePlayback').hidden=false;
+      if(settings.source_frozen)el('reanalyzeTask').hidden=true;
+    }
+  }
+  if(!settings){
+    el('importMaterialHint').textContent=video?'选择一份视频或音频，逐句生成带时间码的台本或歌词。角色可留空。':
+      kind==='foreign'?'可先导入原文或双语台本。配上原声后，按已有时码核对原文与译文。':
+      kind==='original'?'可先导入中文台本。配上原声后，可按对白辅助定位。':'选择任务类型后导入素材，分卷台本可多选。';
+  }else if(!video&&!busy&&!settings.book_count&&!settings.allow_books){
+    el('importMaterialHint').textContent=kind==='foreign'?'可更换译制台本或原声。重新分析时核对原文、译文与原声，保留人工修改。':'可更换中文台本或原声。重新分析时按对白核对时间码，保留人工修改。';
+  }else if(video){
+    el('importMaterialHint').hidden=false;
+    el('importMaterialHint').textContent=busy?'正在转写，完成后可管理素材。':settings.source_frozen?'台本已确认或交接，更换片源请新建任务。':
+      protectedMedia?'已生成 '+settings.transcript_rows+' 行。更换原声请新建任务。'+(mayRelink?' 同剪辑、同原声的视频可保留匹配。':''):'更换转写来源后将重新识别台词或歌词。';
+    if(protectedMedia&&!mayRelink)el('importMaterials').disabled=true;
+    if(!busy&&protectedMedia&&!pickedMedia()&&!sharedAsset)el('timecodeHint').textContent='调整起点只会平移时间码，原声中的位置不变。';
+    if(protectedMedia&&(pickedMedia()||sharedAsset)&&!(mayRelink&&!el('keepCutRow').hidden&&el('keepCut').checked)){
+      el('singleSubmit').disabled=true;
+      el('singleFeedback').textContent=mayRelink&&!el('keepCutRow').hidden?'请确认剪辑与原声一致，再保留匹配。':'已有转写稿，更换原声请新建任务。';
+    }
+  }
+}
+
 function openSingleImport(task, previous) {
   scrSettings = null;
   el('importScript').multiple=true;
@@ -1080,6 +1784,7 @@ function openSingleImport(task, previous) {
   setPlaybackActions(null);
   el('taskImportTitle').textContent = '素材管理';
   el('importScenarioField').hidden = el('importScenario').disabled = false;
+  el('importScenario').querySelector('[value="video"]').disabled=!!task.source_available;
   el('importMaterials').hidden = false;
   el('importScriptRow').hidden = false;
   el('currentScrMedia').hidden = true;
@@ -1105,6 +1810,7 @@ function openSingleImport(task, previous) {
     semanticDefault = previous.settings.importScenario === 'foreign' && !!previous.files[0] &&
       previous.files.slice(1).some(Boolean);
   }
+  if(!previous&&activeFlow(task)&&!(task.source_available&&activeFlow(task)==='video'))el('importScenario').value=activeFlow(task);
   void updateSingleImport();
   singleDialog.showModal();
   void loadSharedMedia(task, previous?.sharedID);
@@ -1121,7 +1827,7 @@ async function openScrSettings(previous) {
   if (task.role === 'reader') {
     if (!task.job) return;
     scrSettings = singleTask = null;
-    el('taskImportTitle').textContent = '素材管理';
+    materialHeading(task,activeFlow(task),true);
     setPlaybackActions(task);
     singleDialog.showModal();
     return;
@@ -1181,9 +1887,12 @@ async function openScrSettings(previous) {
     updateScrSettings();
     if (processing) el('singleSubmit').disabled = true;
     singleDialog.showModal();
-    void loadSharedMedia(task, previous?.sharedID);
-    el('singleStart').focus();
-    el('singleStart').setSelectionRange(0, 2);
+    if(!['audio','video'].includes(singleDialog.dataset.fixedSource))void loadSharedMedia(task, previous?.sharedID);
+    else {++sharedRequest;loadingChoices=false;sharedChoices=[];el('sharedMediaPanel').hidden=true}
+    if(singleDialog.scrollHeight<=singleDialog.clientHeight){
+      el('singleStart').focus({preventScroll:true});
+      el('singleStart').setSelectionRange(0, 2);
+    }
   } catch (error) {
     if (selected === task.id) el('scopeStatus').textContent = error.message;
   } finally {
@@ -1224,7 +1933,7 @@ function updateScrSettings() {
     const pending = !!files[index] || !!shared;
     const label = el(id + 'Name');
     label.dataset.pending=String(pending);
-    label.textContent = !index && books>1 ? books+' 份台本' : !name ? '未选择'
+    label.textContent = !index && books>1 ? books+' 份文档' : !name ? '未选择'
       : (pending ? (shared ? 'NAS · ' : '待更换 · ') : (index && scrSettings.media_share ? scrSettings.media_share+' · ' : '当前 · '))+name;
     if(index && !name)showAssignedLink(id);
     if(!index && name && !pending){
@@ -1237,6 +1946,7 @@ function updateScrSettings() {
     }
     el(id + 'Name').title = name;
   }
+  refreshMediaName();
   const replacing = files.some(Boolean) || !!sharedAsset;
   const processing=['queued','transcribing'].includes(scrSettings.analysis);
   const native = sharedAsset?.relative;
@@ -1258,7 +1968,8 @@ function updateScrSettings() {
   const dirty=startField.value!==scrSettings.origin||(!el('sheetField').hidden&&(el('sheetZero').value!==scrSettings.sheet_zero||clockMode!==scrSettings.savedMode));
   const changeMode=el('importScenario').value!==scrSettings.scenario;
   el('importScenarioField').hidden=!replacing&&!scrSettings.media_name;
-  el('importScenario').disabled=processing||el('importScenarioField').hidden;
+  el('importScenario').querySelector('[value="video"]').disabled=scrSettings.scenario!=='video';
+  el('importScenario').disabled=scrSettings.scenario==='video'||processing||el('importScenarioField').hidden;
   el('singleRate').value=native ? sharedAsset.rate : scrSettings.rate;
   const retry=el('reanalyzeTask');
   retry.disabled=processing || replacing || dirty || !scrSettings.media_name;
@@ -1290,6 +2001,7 @@ function updateScrSettings() {
   if(replacing && !files[0] && scrSettings.media_name && scrSettings.savedMode!=='picture'){
     el('timecodeHint').textContent='旧稿保留原对点。新片源默认按画面时间码定位，请在采用前核对。';
   }
+  materialRows(scrSettings.task,el('importScenario').value,scrSettings);
   if(native){
     el('timecodeHint').textContent='按片源 '+sharedAsset.clockLabel+' 审校，台本时间从首帧起算。'+(sharedAsset.example||'')+'录音工程帧率需另行核对。';
     if(books){
@@ -1336,10 +2048,11 @@ function updateEpisodes(){
   all.disabled=!available.length||episodeRows.some(row=>row.checking);
   all.checked=count>0&&count===available.length;
   all.indeterminate=count>0&&count<available.length;
-  el('episodeHint').textContent=episodeRows.some(row=>row.checking)?'正在核对各集素材…':
+  el('episodeHint').textContent=episodeRows.some(row=>row.checking)?'正在核对 '+episodeRows.length+' 集素材…':
     available.length?(serverQueue?'服务器接收后即可关页。已完成的集数会保留。':'请核对每集片源。提交期间请保留此页，后台接收后可关闭。'):'当前没有可提交的任务，请查看各集状态。';
+  el('episodeTitle').textContent='核对集数 · '+episodeRows.length+' 集';
   const submit=el('submitEpisodes');
-  submit.disabled=!count;
+  submit.disabled=!count||episodeRows.some(row=>row.checking);
   submit.textContent=count?'提交 '+count+' 集分析':'提交后台分析';
 }
 function episodeStatus(row,text){
@@ -1381,7 +2094,7 @@ async function inspectEpisode(row){
     if(settings&&(settings.id!==task.job||settings.revision!==state.revision))return episodeStatus(row,'台本已更新，请刷新');
     if(settings?.media_name&&state.media){
       info.textContent=(state.scr_analysis==='failed'?'上次失败，可重试 · ':'')+
-        (settings.scenario==='foreign'?'外语片译制':'中文片配音')+' · '+settings.media_name;
+        (flowNames[settings.scenario]||'未设置类型')+' · '+settings.media_name;
       tick.disabled=false;
       if(serverQueue&&state.scr_analysis==='off')tick.checked=true;
     }else{
@@ -1430,7 +2143,10 @@ async function inspectEpisode(row){
 el('episodes').onclick=async()=>{
   if(busy||episodeDialog.open)return;
   const generation=++episodeGeneration;
-  const tasks=children(project).sort(byTaskTime);
+  const root=lookup(project);
+  const complete=new Set(imports.filter(item=>item.done).map(item=>item.importedProject));
+  const candidates=[...(root&&!root.has_units?[root]:[]),...children(project)];
+  const tasks=candidates.filter(task=>!complete.size||complete.has(task.id)).sort(byTaskTime);
   const list=el('episodeList');
   list.replaceChildren();
   episodeRows=tasks.map(task=>{
@@ -1526,14 +2242,21 @@ el('submitEpisodes').onclick=async()=>{
       const accepted=reply.items.filter(r=>r.state!=='busy');
       if(!accepted.length)throw Error('任务已更新或正在处理，请重新核对');
       const skipped=items.length-accepted.length;
-      for(const r of accepted)episodeStates.set(r.project,'排队中');
+      for(const r of accepted){
+        episodeStates.set(r.project,'排队中');
+        if(r.state!=='existing')batchActivity.set(r.project,{state:'queued'});
+      }
+      rememberBatch(accepted);
+      void pollActivity();
       if(skipped){
         el('episodeHint').textContent='后台已接收 '+accepted.length+' 集，另 '+skipped+' 集状态变化，请重新核对';
         for(const row of picked)if(accepted.some(r=>r.project===row.task.id)){row.tick.disabled=true;row.tick.checked=false;row.info.textContent='后台已接收'}
         el('submitEpisodes').disabled=true;
         draw();return;
       }
-      episodeDialog.close();choose(accepted[0].project,project);
+      episodeDialog.close();
+      choose(accepted[0].project,project);
+      reportTask('后台已接收 '+accepted.length+' 集 · 可离开，处理完成后再回来审校',true);
     }catch(error){el('episodeHint').textContent=error.message;el('submitEpisodes').disabled=false}
     return;
   }
@@ -1548,6 +2271,7 @@ el('submitEpisodes').onclick=async()=>{
       draw();
     });
   }
+  rememberBatch(picked.map(row=>({project:row.task.id})));
   choose(picked[0].task.id,project);
   // Separate dispatch lanes so NAS verification never delays an already attached episode.
   async function drain(queue){
@@ -1567,9 +2291,9 @@ const reanalyzeConfirm=el('reanalyzeConfirm');
 el('reanalyzeTask').onclick=()=>{
   if(!scrSettings||el('reanalyzeTask').disabled||reanalyzeConfirm.open)return;
   el('reanalyzeSummary').textContent=scrSettings.task.name+' · '+el('importScenario').selectedOptions[0].textContent;
-  el('forceField').hidden=!scrSettings.can_rematch;
+  el('forceField').hidden=!scrSettings.can_rematch||scrSettings.scenario==='video';
   el('forceTranscribe').checked=false;
-  el('reanalyzeImpact').textContent=scrSettings.can_rematch?'默认复用已有转写重新匹配。先核对候选稿，再决定是否采用。':'使用当前素材识别原声并匹配台本。';
+  el('reanalyzeImpact').textContent=scrSettings.scenario==='video'&&scrSettings.can_rematch?'沿用已有原声转写，生成候选稿供核对，保留当前稿。':scrSettings.can_rematch?'默认复用已有转写重新匹配。先核对候选稿，再决定是否采用。':'使用当前素材识别原声并匹配台本。';
   reanalyzeConfirm.showModal();
 };
 el('cancelReanalysis').onclick=()=>reanalyzeConfirm.close();
@@ -1622,15 +2346,42 @@ singleDialog.addEventListener('close', () => {
 });
 
 for (const button of el('importMaterials').querySelectorAll('[data-pick]')) {
-  button.onclick = () => el(button.dataset.pick).click();
+  const id=button.dataset.pick;
+  const actions=document.createElement('div'),undo=document.createElement('button');
+  actions.className='materialActions';
+  undo.type='button';undo.className='undoPick';undo.textContent='撤销';undo.hidden=true;
+  undo.setAttribute('aria-label','撤销本次'+el(id).labels[0].textContent+'选择');
+  button.before(actions);actions.append(undo,button);
+  undo.onclick=()=>{
+    el(id).value='';
+    if(id==='importMedia'){el('importVideo').value=el('importAudio').value='';clearSharedSelection()}
+    if(scrSettings)updateScrSettings();else void updateSingleImport();
+  };
+  button.onclick = () => el(id).click();
 }
+// Route a single selection to the existing validation, NAS matching and upload paths.
+el('importMedia').onchange=()=>{
+  const picker=el('importMedia'),file=picker.files[0];
+  if(!file)return;
+  picker.value='';
+  const ext='.'+file.name.split('.').pop().toLowerCase();
+  const target=['importVideo','importAudio'].map(el).find(field=>field.accept.split(',').includes(ext));
+  if(!target||!picker.accept.split(',').includes(ext)){
+    el('singleFeedback').textContent=singleDialog.dataset.fixedSource==='picture'?'仅可更换同剪辑视频。':'请选择支持的音视频文件。';
+    return;
+  }
+  const transfer=new DataTransfer();
+  transfer.items.add(file);
+  target.files=transfer.files;
+  target.dispatchEvent(new Event('change',{bubbles:true}));
+};
 for (const id of singleSlots) {
   el(id).onchange = () => {
     const accept=el(id).accept.split(',');
     if(Array.from(el(id).files).some(file=>!accept.some(ext=>file.name.toLowerCase().endsWith(ext)))){
       el(id).value='';
       if(scrSettings) updateScrSettings(); else void updateSingleImport();
-      el('singleFeedback').textContent='文件类型不符，请选择'+el(id).labels[0].textContent+'文件。';
+      el('singleFeedback').textContent='文件类型不符，请选择'+(id==='importScript'?'文档':'音视频')+'文件。';
       return;
     }
     if (el(id).files.length && id !== 'importScript') clearSharedSelection();
@@ -1673,6 +2424,7 @@ async function updateSingleImport() {
   const multiple=el('importScript').files.length>1;
   showBookMedia(multiple && !video && !audio && !sharedAsset);
   if(multiple && (video||audio||sharedAsset)){
+    materialRows(singleTask,el('importScenario').value,null);
     el('singleFeedback').textContent='分卷台本使用项目视频，请取消单个素材选择。';
     el('singleSubmit').disabled=true;
     return;
@@ -1680,7 +2432,10 @@ async function updateSingleImport() {
   const hasMedia = !!(video || audio || sharedAsset);
   const scenario = el('importScenario').value;
   const foreign = scenario === 'foreign';
-  const assigned=!!singleTask?.source_available && !script;
+  const fromVideo=scenario==='video';
+  const assigned=!!singleTask?.source_available && !script&&!fromVideo;
+  el('importScriptRow').hidden=fromVideo&&!script;
+  materialRows(singleTask,scenario,null);
   el('importMaterials').disabled=false;
   el('importScenario').required=!assigned;
   el('importScenario').options[0].textContent=assigned?'自动识别（沿用台本设置）':'请选择项目类型';
@@ -1689,11 +2444,12 @@ async function updateSingleImport() {
   singleSlots.forEach((id, index) => {
     const label = el(id + 'Name');
     const shared = index && sharedAsset?.kind === (index === 1 ? 'video' : 'audio') ? sharedAsset.name : '';
-    label.textContent = index===0 && el(id).files.length>1 ? el(id).files.length+' 份台本' : files[index]?.name || shared || '未选择';
+    label.textContent = index===0 && el(id).files.length>1 ? el(id).files.length+' 份文档' : files[index]?.name || shared || '未选择';
     if(index)showAssignedLink(id);
     if(index===0 && assigned)label.textContent=singleTask.assignedScript || singleTask.name+'（任务台本）';
     label.title = label.textContent;
   });
+  refreshMediaName();
   const align = !!script && hasMedia;
   if (!align || foreign || semanticDefault !== (align && foreign)) el('singleMode').value = 'auto';
   semanticDefault = align && foreign;
@@ -1715,6 +2471,15 @@ async function updateSingleImport() {
   el('singleSubmit').disabled = true;
   const feedback = el('singleFeedback');
   feedback.textContent = '';
+  if(fromVideo){
+    el('singleSubmit').textContent='音视频转文档';
+    el('singleAnalysis').checked=true;
+    el('singleAnalysisField').hidden=true;
+    if(script||[audio,video,sharedAsset].filter(Boolean).length>1){
+      feedback.textContent='请只保留一份视频、音频或歌曲。';
+      return;
+    }
+  }
   if(assigned){
     el('importMaterialHint').hidden=true;
     el('singleSettings').hidden=true;
@@ -1754,7 +2519,7 @@ async function updateSingleImport() {
 function displayRun(run) {
   clearTimeout(statusTimer);
   const suffix=run.clock?' · '+waiting(run.clock,run.estimate):'';
-  reportTask(run.message+suffix,true,run.action,run.handler);
+  reportTask(run.message+suffix+(run.pending&&!run.cancelling?' · 请保持此页打开':''),true,run.action,run.handler);
   if(run.clock)statusTimer=setTimeout(()=>displayRun(run),5000);
 }
 function paintImport(run, message, action, callback, clock, estimate) {
@@ -1858,7 +2623,7 @@ async function checkTicket(run,remote){
     if(!run.pending||run.cancelling||importRuns.get(run.task.id)!==run)return;
     if(state.state==='committing'){
       run.preparing=true;
-      paintImport(run,'正在保存素材','',null,Date.now());
+      paintImport(run,'正在保存素材','',null,run.message==='正在保存素材'?run.clock:Date.now());
       return;
     }
     if(state.state==='preparing'&&!run.preparing){
@@ -1882,7 +2647,7 @@ async function runSingleImport(run, form) {
       return;
     }
     form.append('run', ticket.run);
-    paintImport(run, importRoute(form)+'…');
+    paintImport(run, importRoute(form)+'…',undefined,null,Date.now());
     const heartbeat=setInterval(()=>void web(run.path+'/heartbeat',{method:'POST'}).catch(()=>{}),30000);
     let result;
     run.poll=setTimeout(()=>void checkTicket(run,form.has('shared_media_id')),1200);
@@ -1988,7 +2753,7 @@ el('singleImport').onsubmit = event => {
     return;
   }
   if (!singleTask || importRuns.get(singleTask.id)?.pending) return;
-  if(singleTask.source_available&&!script){
+  if(singleTask.source_available&&!script&&el('importScenario').value!=='video'){
     void assignToScript(singleTask,video||audio,video);
     return;
   }
@@ -2000,7 +2765,7 @@ el('singleImport').onsubmit = event => {
   form.append('mode', el('singleMode').value);
   form.append('rate', el('singleRate').disabled ? '' : el('singleRate').value);
   form.append('origin', el('singleStart').disabled ? '' : el('singleStart').value);
-  const analysis = !!(video || audio || sharedAsset) && (el('importScenario').value === 'foreign' && !!script ||
+  const analysis = !!(video || audio || sharedAsset) && (el('importScenario').value === 'video' || el('importScenario').value === 'foreign' && !!script ||
     el('singleMode').value === 'untimed' || (!el('singleAnalysis').disabled && el('singleAnalysis').checked));
   form.append('analysis', String(analysis));
   const settings = Object.fromEntries(['importScenario','singleMode','singleRate','singleStart','singleOverride','singleAnalysis']
@@ -2030,8 +2795,10 @@ async function load({keepImport = false} = {}) {
       if(episodeDialog.open)episodeDialog.close();
       importRuns.clear();samples.clear();episodeStates.clear();clearTimeout(statusTimer);++statusGeneration;reportTask('');
     }
+    if(el('workspace').dataset.account!==state.account)resetSeries();
     rows = state.projects;
     serverQueue=state.server_queue===true;
+    independentSupported=state.series_support===true;
     for(const task of rows)if(dispatchActive(task.dispatch))episodeStates.set(task.id,'排队中');
     const fromLink = lookup(wantedTask());
     if (fromLink && isTask(fromLink)) {
@@ -2048,6 +2815,8 @@ async function load({keepImport = false} = {}) {
     el('status').textContent = wantedTask() && !fromLink ? '该任务尚未授权或已移除。' : '';
     if (!keepImport) clearImport();
     draw();
+    seriesEnabled=!!state.series_support;
+    if(seriesEnabled)void pollActivity();
     const panel=new URL(location.href);
     if(panel.searchParams.get('panel')==='material-settings'&&fromLink?.ready){
       panel.searchParams.delete('panel');
@@ -2076,7 +2845,7 @@ async function load({keepImport = false} = {}) {
       el('login').hidden = false;
       el('workspace').hidden = true;
       el('account').textContent = '';
-      delete el('workspace').dataset.account;
+      resetSeries();delete el('workspace').dataset.account;
 
       el('taskReviewExportDialog').close();
       el('logout').hidden = true;
@@ -2104,6 +2873,7 @@ el('logout').onclick = async () => {
     await web('logout', post({}));
     rows = [];
     project = selected = null;
+    closeBatchDialog();
     batch = false;
     clearImport();
     await load();
@@ -2119,6 +2889,7 @@ el('query').oninput = draw;
 for(const kind of ['projects','tasks']){
   el('add'+kind).onclick=()=>{
     const parent=kind==='tasks'?project:null;
+    const independent=independentSupported&&kind==='projects';
     const bytes=crypto.getRandomValues(new Uint8Array(16));
     bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
     const hex=Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
@@ -2132,14 +2903,16 @@ for(const kind of ['projects','tasks']){
       event.preventDefault();
       const submit=event.submitter;submit.disabled=true;
       try{
-        await web('projects',post({id,parent,name:el('unitName').value.trim()}));
+        await web('projects',post({id,parent,name:el('unitName').value.trim(),...(independent?{independent}: {})}));
         dialog.hidden=true;await load({keepImport:true});
-        if(lookup(id))choose(id,parent||id);
+        if(lookup(id)){choose(parent?id:null,parent||id);if(!parent)el('batch').click()}
         else el('status').textContent='创建已提交，请刷新项目列表确认。';
       }catch(error){el('unitError').textContent=error.message;el('unitName').focus();}
       finally{submit.disabled=false;}
     };
-    el('add'+kind).closest('h2').after(dialog);dialog.hidden=false;el('unitName').focus();
+    const heading=el('add'+kind).closest('h2');
+    (heading.closest('.taskHeadingBar')||heading).after(dialog);
+    dialog.hidden=false;el('unitName').focus();
   };
 }
 document.addEventListener('DOMContentLoaded', () => void load(), {once:true});

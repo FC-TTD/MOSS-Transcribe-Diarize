@@ -56,7 +56,7 @@
 .boardVersionName,.workingVersion{overflow-wrap:anywhere;min-width:0}
 .workingVersion{display:block;flex-basis:100%;font-size:12px;color:var(--muted)}
 #taskBoardSummary .summaryVersion .chip{font-size:12px;white-space:nowrap}
-#taskBoardSummary .summaryVersion .chip.scr{background:var(--panel-strong,#dcebe3);color:var(--text,#25362e);padding:1px 5px;border-radius:4px}
+#taskBoardSummary .summaryVersion .chip.scr{background:var(--scr-role-fill);color:var(--scr-role-text);padding:1px 5px;border-radius:4px}
 #taskBoardSummary .fileSummary button{flex:none;font-size:12px}
 #taskBoardSummary .fileSummary{overflow-wrap:anywhere;display:flex;gap:10px;align-items:baseline}
 #taskBoardSummary .fileSummary>span:first-child{flex:none;color:var(--muted)}
@@ -106,7 +106,7 @@
 #projectBoard .chip{padding:2px 7px;border-radius:5px;font-weight:550;font-size:12px;white-space:nowrap}
 #projectBoard .history{justify-content:flex-end;color:var(--muted);font-size:13px;gap:3px}
 #projectBoard details[open] .history svg{transform:rotate(90deg)}
-#projectBoard .scr{background:var(--mint);color:var(--green)}
+#projectBoard .scr{background:var(--scr-role-fill);color:var(--scr-role-text)}
 #projectBoard .rec{background:var(--ice);color:var(--blue)}
 #projectBoard .mix{background:var(--lilac);color:var(--violet)}
 #projectBoard .qc{background:var(--sand);color:var(--amber)}
@@ -163,7 +163,10 @@
   #projectBoard :is(.flowTitle,.imFile).mix{color:var(--folder-internal);background:var(--folder-internal-fill)}
   #projectBoard :is(.flowTitle,.imFile).scr{color:var(--folder-OUTPUT);background:var(--folder-OUTPUT-fill)}
 }
-#projectBoard .imBrand .chip.scr{background:#faeacd;color:#74501c}
+:root{--scr-role-fill:#e5f7f2;--scr-role-text:#006f65}
+@media(prefers-color-scheme:dark){
+  :root{--scr-role-fill:#1c3230;--scr-role-text:#86f3d4}
+}
 #projectBoard .imBrand time{margin-left:auto;font-weight:400;font-size:12px}
 #projectBoard .imName{font-weight:680;font-size:19px;line-height:1.4;margin:17px 0 4px}
 #projectBoard .imMeta{font-size:14px;color:var(--muted);flex-wrap:wrap}
@@ -341,6 +344,231 @@
 #importMaterials .material-name{white-space:normal;overflow-wrap:anywhere;font-weight:400;padding:5px 0}
 #importMaterials .material-name[data-pending=true]{color:var(--ink);font-weight:600}
 </style>
+<style>
+#taskDetail,#flowDialog{container-type:inline-size}
+#flowDialog{width:min(690px,94vw);color:var(--ink);background:var(--white);border:1px solid var(--line);border-radius:14px;padding:22px}
+#flowDialog::backdrop{background:#102a295c}
+#flowTitle{font-size:19px;margin:0 0 16px;overflow-wrap:anywhere}
+#flowMessage{font-size:15px;color:var(--muted)}
+#taskDetail .task-stage-title{font-size:17px;line-height:24px;padding:8px 12px;border-radius:7px}
+#taskDetail:has(#reviewSubtask:not([hidden])) .task-stage-body{padding:0}
+.flowGroup,.flowStrip{--tone:#126854;--wash:#e1f4eb;--edge:#a7d5c2;--action:#116651}
+.flowGroup [data-kind=foreign],.flowStrip[data-kind=foreign]{--tone:#185f94;--wash:#e3f1fc;--edge:#a7cee9;--action:#1e6296}
+.flowGroup [data-kind=video],.flowStrip[data-kind=video]{--tone:#98530e;--wash:#fff0d9;--edge:#efc892;--action:#914e10}
+#soundStrip{--tone:#176783;--wash:#def2f7;--edge:#9dcfda;--action:#15637d}
+.flowGroup{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 16px}
+.flowGroup button,.flowStrip{position:relative;display:grid;align-items:center;color:var(--ink);background:var(--white);border:1px solid var(--line);border-radius:12px;text-align:left}
+.flowGroup button{grid-template-columns:minmax(0,1fr) auto;row-gap:13px;padding:16px 14px;min-width:0;transition:background .15s,border-color .15s}
+.flowGroup button:hover,.flowGroup button:focus-visible,.flowGroup button[aria-pressed=true]{border-color:var(--tone);background:color-mix(in srgb,var(--wash) 46%,var(--white))}
+.flowGroup button:focus-visible,.flowStrip :is(a,button):focus-visible{outline:3px solid var(--tone);outline-offset:2px}
+.flowSymbol{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;background:var(--wash);color:var(--tone)}
+.flowSymbol svg{width:36px;height:36px;display:block}
+.flowMeta{min-width:0;display:grid;align-content:center;gap:4px}
+.flowGroup .flowMeta{grid-row:2;grid-column:1/-1}
+.flowMeta strong{font-size:18px;font-weight:680;line-height:26px;letter-spacing:.01em}
+.flowMeta small{color:var(--muted);font-size:15px;font-weight:400;line-height:22px}
+.flowGroup button:after,.flowGo :is(a,button):after{content:"";display:block;width:8px;height:8px;transform:rotate(45deg);border:solid currentColor;border-width:2px 2px 0 0;flex:none}
+.flowGroup button:after{grid-area:1/2;margin-right:5px;color:var(--tone)}
+.flowStrip{grid-template-columns:auto minmax(0,1fr) auto;column-gap:14px;margin:12px 0;padding:16px 18px 0}
+.flowStrip .flowSymbol{width:56px;height:56px;border-radius:14px}
+.flowStrip .flowSymbol svg{height:41px;width:41px}
+.flowStrip .flowMeta strong{font-size:20px;line-height:28px}
+#taskDetail .flowGo{display:flex;align-items:center;justify-content:flex-end}
+#taskDetail .flowGo :is(button,a){display:flex;align-items:center;justify-content:center;gap:12px;min-width:132px;min-height:46px;font:650 17px/24px system-ui,sans-serif;white-space:nowrap;color:white;background:var(--action);padding:10px 17px;border-radius:9px;margin:0;border:0}
+#taskDetail .flowGo :is(a,button:enabled):hover{filter:brightness(1.12)}
+.flowStrip .flowStatus{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:7px 12px;align-items:center;margin-top:15px;padding:11px 0;border-top:1px solid var(--line);font-size:15px;line-height:23px;overflow-wrap:anywhere}
+#taskDetail .flowStatus p,#taskDetail .flowStatus button{margin:0;font-size:15px}
+.flowStatus p:empty,.flowGo:empty{display:none}
+.flowStatus .flowTools{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-left:auto}
+.flowStatus .flowTools button{padding:3px 0;color:var(--tone);background:none;border:0;font-weight:550}
+.flowTools button:hover{text-decoration:underline;text-underline-offset:4px}
+#taskDetail .flowStatus #importRuns{order:2;flex:1 0 100%}
+#taskDetail .flowStatus #taskProgress{margin:0;font-size:15px}
+#taskDetail #reviewSummary{color:var(--ink);font-weight:550;min-width:0;flex:1 1 140px}
+#taskDetail .flowStatus #delivery{order:3}
+#taskDetail .flowStatus :is(#permission,#flowMode){font-size:15px;color:var(--muted)}
+#taskDetail .flowStatus #flowMode:not(:empty)+#permission:not(:empty):before{content:"·";margin-right:10px}
+#taskDetail .flowStatus #permission{margin-left:-3px}
+#taskDetail #flowMode:empty{display:none}
+#taskDetail .flowGo:not(:has(>:not([hidden]))){display:none}
+#taskDetail .flowStrip:not(:has(.flowGo>:not([hidden]))) .flowMeta{grid-column:2/-1}
+
+#taskDetail .flowStatus #flowProgress{font-weight:550}
+#taskDetail #flowStrip:has(#open:not([hidden])) #flowProgress{display:none}
+@container (max-width:510px){
+ .flowGroup{grid-template-columns:1fr;gap:9px}
+ .flowGroup button{grid-template-columns:auto minmax(0,1fr) auto;padding:13px 15px;gap:14px}
+ .flowGroup .flowMeta,.flowGroup button:after{grid-area:auto}
+ .flowStrip{padding:14px 14px 0;column-gap:12px}
+ #taskDetail .flowStatus{gap:8px 10px}
+ .flowStrip .flowSymbol{width:48px;height:48px;border-radius:12px}
+ .flowStrip .flowSymbol svg{width:36px;height:36px}
+ .flowStrip .flowMeta strong{font-size:18px;line-height:26px}
+ #taskDetail .flowGo :is(button,a){min-width:110px;padding:10px 12px;font-size:16px;gap:8px}
+}
+@container (max-width:365px){
+ .flowStrip{grid-template-columns:auto minmax(0,1fr)}
+ #taskDetail .flowGo{grid-column:1/-1}
+ #taskDetail .flowGo :is(button,a){width:100%;margin-top:14px}
+ .flowStrip .flowStatus{margin-top:12px}
+ #taskDetail .flowStatus #permission{margin-left:0}
+ #taskDetail .flowStatus #flowMode:not(:empty)+#permission:not(:empty):before{display:none}
+}
+@media(prefers-color-scheme:dark){
+ .flowGroup button[data-kind],.flowStrip[data-kind],#soundStrip{--tone:color-mix(in srgb,var(--edge) 90%,white);--wash:color-mix(in srgb,var(--action) 40%,#1a2628)}
+ .flowSymbol svg [fill=white]{fill:var(--wash)}
+}
+</style>
+<style>
+#taskImportDialog:is([data-fixed-source=audio],[data-fixed-source=video]) :is(#mediaRoute,#sharedMediaPanel,.materialActions){display:none}
+#taskImportDialog[data-fixed-source=audio]:has(#morePlayback[aria-expanded=false]) .playback-actions{display:none}
+#taskImportDialog[data-fixed-source=picture] #sharedMediaChoices [data-kind=audio]{display:none}
+#singleImport .shared-media .pool-header{align-items:center}
+#singleImport .shared-media .pool-header .import-hint{margin:0}
+#singleImport .mediaNames{display:grid;min-width:0;gap:4px}
+#reviewSettingsDialog .docPurpose{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+#reviewSettingsDialog .docPurpose select{font:inherit;font-size:14px;padding:5px;color:var(--ink);background:var(--white);border:1px solid var(--line);border-radius:6px;max-width:100%}
+#reviewSettingsDialog .docPending{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+#reviewSettingsDialog .reviewFileRow b{min-width:0}
+/* Reuse the four entry marks in the existing material dialogs. */
+#taskImportDialog,#reviewSettingsDialog{width:min(680px,calc(100% - 24px));padding:22px 24px;overflow:auto;border-radius:16px}
+.materialHead{display:flex;align-items:center;gap:14px;min-width:0}
+.materialHead>div{min-width:0}
+.materialHead .flowSymbol{flex:none}
+.materialHead .flowSymbol:empty{display:none}
+.materialHead h2{font-size:20px!important;line-height:1.4;border:0;padding:0;overflow-wrap:anywhere}
+.materialHead p{margin:3px 0 0;font-size:15px;color:var(--muted);overflow-wrap:anywhere}
+#taskImportDialog .material-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+#taskImportDialog .playback-actions:has(#localPlayback[hidden]):has(#manageReels[hidden]):has(#closePlayback[hidden]){display:none}
+#singleImport{gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#singleImport .import-mode{font-size:15px;grid-template-columns:100px 1fr}
+#singleImport select{min-width:0;font-size:15px}
+#taskImportDialog,#reviewSettingsDialog{--tone:#126854;--wash:#e1f4eb}
+#taskImportDialog[data-kind=foreign]{--tone:#185f94;--wash:#e3f1fc}
+#taskImportDialog[data-kind=video]{--tone:#914e10;--wash:#fff0d9}
+#reviewSettingsDialog{--tone:#15637d;--wash:#def2f7}
+#singleImport #importMaterials{border:0;padding:0}
+#importMaterials>legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#singleImport .material-row,#reviewSettingsDialog .reviewFileRow{display:grid;grid-template-columns:104px minmax(0,1fr) auto;gap:8px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+#singleImport .material-row label,#reviewSettingsDialog .reviewFileRow b{font-size:16px;line-height:24px;font-weight:650}
+#singleImport .material-row .material-name,#reviewSettingsDialog .reviewFileRow output{font-size:15px;line-height:22px;white-space:normal;overflow-wrap:anywhere;min-width:0}
+#singleImport .material-row .material-name[data-pending=true]{color:var(--ink)}
+#singleImport .materialActions,#reviewSettingsDialog .materialActions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+#singleImport .materialActions button,#reviewSettingsDialog .materialActions button{font-size:15px;padding:7px 12px;margin:0;min-height:38px}
+.materialActions button.undoPick{color:var(--muted);background:transparent;border-color:transparent;font-weight:500}
+#singleImport .materialActions [data-pick],#reviewSettingsDialog .materialActions button:not(.undoPick){min-width:100px;color:var(--tone);border-color:color-mix(in srgb,var(--tone) 35%,var(--white))}
+.materialActions button:enabled:hover{background:var(--wash)}
+#singleImport .import-hint,#singleImport .single-import-feedback,#reviewSettingsDialog :is(.reviewBasis,.reviewFeedback,summary){font-size:14px;line-height:1.55}
+#singleImport .import-hint:empty,#singleFeedback:empty{display:none}
+#singleImport #importMaterialHint,#reviewSettingsDialog .reviewBasis{background:color-mix(in srgb,var(--wash) 63%,var(--white));border-radius:8px;color:var(--ink);margin:12px 0 0;padding:9px 12px}
+#singleImport #mediaRoute{color:var(--muted)}
+#singleImport .import-dialog-footer,#reviewSettingsDialog .reviewFiles footer{align-items:center;gap:10px}
+#singleSubmit,#reviewSettingsDialog button[data-primary]{background:var(--tone);color:white;border-color:var(--tone);font-size:16px}
+#reviewSettingsDialog .reviewFileRow>span{display:contents}
+#reviewSettingsDialog .reviewFileList{margin-top:6px}
+#reviewSettingsDialog .reviewFiles{gap:12px;margin:10px 0 0}
+#reviewSettingsDialog #reviewInputs{min-width:0}
+#reviewSettingsDialog audio{width:100%;margin-top:14px}
+#singleImport #sharedMediaPanel{padding:12px;margin-top:0}
+#taskDetail .assetBar{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#taskDetail .assetBar:has(> :not([hidden])){margin-bottom:10px}
+#taskDetail .assetBar button{font-size:15px;margin:0}
+@media(prefers-color-scheme:dark){
+ #singleImport .materialActions [data-pick],#reviewSettingsDialog .materialActions button:not(.undoPick){color:var(--ink);border-color:var(--line)}
+ #singleImport #importMaterialHint,#reviewSettingsDialog .reviewBasis,.materialActions button:enabled:hover{background:color-mix(in srgb,var(--tone) 23%,var(--white))}
+}
+@media(max-width:560px){
+ #taskImportDialog,#reviewSettingsDialog{padding:16px}
+ #singleImport .material-row,#reviewSettingsDialog .reviewFileRow{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
+ #singleImport .material-row>.material-name,#singleImport .mediaNames,#reviewSettingsDialog .reviewFileRow :is(output,.docPurpose){grid-column:1/-1;grid-row:2}
+ #singleImport .materialActions,#reviewSettingsDialog .materialActions{grid-column:2;grid-row:1;gap:3px}
+ #singleImport .materialActions button,#reviewSettingsDialog .materialActions button{padding:6px;font-size:14px}
+ #singleImport .materialActions [data-pick],#reviewSettingsDialog .materialActions button:not(.undoPick){min-width:80px}
+ #singleImport .import-dialog-footer{grid-template-columns:1fr auto auto}
+ #singleImport .single-import-feedback{grid-column:1/-1}
+ #singleImport .import-mode{grid-template-columns:78px minmax(0,1fr)}
+ #taskImportDialog .materialHead h2,#reviewSettingsDialog .materialHead h2{font-size:18px!important}
+ .materialHead{gap:10px}
+}
+</style>
+<style>
+#batchProgress{margin:0 0 14px;padding:9px 12px;background:var(--selection);border:1px solid var(--line);border-radius:8px;font-size:14px;overflow-wrap:anywhere}
+#batchProgress summary{cursor:pointer;line-height:1.55}
+#batchProgress ul{list-style:none;padding:0;margin:8px 0 0;max-height:240px;overflow:auto}
+#batchProgress li{display:flex;align-items:center;gap:10px;padding:4px 0;flex-wrap:wrap}
+#batchProgress li button{font-size:14px;padding:4px 8px}
+#batchTypeField{display:grid;gap:6px}
+#batchType,#batchName{font:inherit}
+#batchDialog{width:min(760px,calc(100% - 24px));max-height:calc(100dvh - 24px);border:1px solid var(--line);border-radius:14px;background:var(--white);color:var(--ink);padding:16px 20px;overflow:auto}
+#batchDialog::backdrop{background:#07100b99}
+#batchDialog h2{font-size:19px;margin:0 0 10px}
+#batchDialog #import>label{display:grid;gap:5px}
+#batchDialog #import>p{margin:0;font-size:14px}
+#batchDialog :is(input,select,button){max-width:100%}
+#batchDialog #scopeStatus{margin:0}
+#batchDialog .batchDialogActions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px}
+#batchDialog .batchFileTable{table-layout:fixed;width:100%;border-collapse:collapse;font-size:14px}
+.batchFileTable :is(th,td){padding:8px;vertical-align:top;text-align:left;border-bottom:1px solid var(--line)}
+.batchFileTable thead{
+ --batch-header:#e7f0ec;
+ --batch-heading:#193c34;
+ --batch-subheading:#4c6660;
+ --batch-divider:#cbdad4;
+}
+@media(prefers-color-scheme:dark){
+ .batchFileTable thead{
+  --batch-header:#253d36;
+  --batch-heading:#effaf5;
+  --batch-subheading:#aecbc1;
+  --batch-divider:#39564e;
+ }
+}
+.batchFileTable thead th{position:sticky;top:0;z-index:1;background:var(--batch-header);padding-block:9px 8px}
+.batchFileTable thead th+th{border-left:1px solid var(--batch-divider)}
+.batchMaterialTitle{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:30px}
+.batchColumnTitle{display:block;color:var(--batch-heading);font-size:18px;font-weight:700;line-height:1.22}
+.batchTimeHeading .batchColumnTitle{font-size:17px}
+
+.batchColumnSettings{display:grid;grid-template-columns:84px max-content;align-items:center;gap:6px;padding-top:5px;font-size:13px;font-weight:normal}
+.batchColumnSettings input:not([type="checkbox"]){box-sizing:border-box;width:100%;padding:3px;font-size:13px;font-variant-numeric:tabular-nums}
+.batchColumnType{display:block;margin-top:4px;color:var(--batch-subheading);font-size:13px;font-weight:500;line-height:1.3;overflow-wrap:anywhere}
+.batchFileTable .batchTimeHeading{width:170px}
+.batchFileTable .batchRowTime{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.batchHourToggle{display:flex;align-items:center;gap:4px;flex-direction:row-reverse;white-space:nowrap}
+.batchHourToggle input{flex:none;width:14px;height:14px;margin:0;accent-color:var(--accent)}
+@media(max-width:390px){
+  #fileSettings{overflow-x:auto}
+  #batchDialog .batchFileTable{min-width:326px}
+}
+.batchFileTable .batchColumnAdd{flex:none;margin:0;padding:3px 7px;min-height:28px;font-size:13px}
+@media(max-width:520px){
+ .batchMaterialTitle{flex-direction:column;align-items:flex-start;gap:4px}
+ .batchColumnTitle{font-size:16px}
+ .batchTimeHeading .batchColumnTitle{font-size:15px}
+ .batchFileTable .batchColumnAdd{padding-inline:5px}
+}
+.batchFileTable tbody th{font-size:13px;padding-block:5px}
+.batchGroupBand{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.batchFileTable .batchRemoveRow{margin:0;padding:3px 7px;font-size:13px}
+.batchFileTable summary{cursor:pointer;overflow-wrap:anywhere}
+.batchFileTable .batchPosition{display:block;width:min(100%,11ch);margin-top:5px;padding:3px;font-size:13px}
+.batchFileTable output:not(:empty){display:block;font-size:13px;overflow-wrap:anywhere}
+.batchFileTable .file-settings{min-inline-size:0;margin:7px 0;padding:6px}
+.batchFileTable .settings-grid{grid-template-columns:minmax(0,1fr)}
+.batchFileTable .settings-grid>*{grid-column:1}
+.batchFileTable .settings-grid :is(select,input){min-width:0}
+#batchDialog #batchCount{font-size:14px;margin-right:auto}
+#batchDialog .batchFooterButtons{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-left:auto}
+.taskHeadingBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:10px}
+.taskHeadingBar #tasksHeading{border:0;padding:0;margin:0;white-space:nowrap}
+.taskHeadingBar #batch{margin:0 0 0 auto;min-height:34px;padding:5px 9px;font-size:14px;white-space:nowrap}
+@media(max-width:460px){
+ .taskHeadingBar{gap:4px}
+ .taskHeadingBar #tasksHeading{font-size:15px}
+ .taskHeadingBar #addtasks{width:18px}
+ .taskHeadingBar #batch{padding-inline:5px;font-size:13px}
+}
+</style>
 </head>
 <body>
 <header class="header">
@@ -370,47 +598,56 @@
         <div id="projects" class="items"></div>
       </section>
       <section aria-labelledby="tasksHeading">
-        <h2 id="tasksHeading">任务 <button type="button" id="addtasks" aria-label="新建任务">＋</button></h2>
-        <button type="button" id="episodes" hidden>批量分析</button>
+        <div class="taskHeadingBar">
+          <h2 id="tasksHeading">任务 <button type="button" id="addtasks" aria-label="新建任务">＋</button></h2>
+          <button id="batch" hidden>批量导入</button>
+        </div>
         <div id="tasks" class="items"></div>
-        <button id="batch" hidden>批量导入台本</button>
       </section>
       <section id="taskDetail" aria-labelledby="title">
         <h2 id="title">任务详情</h2>
+        <details id="batchProgress" hidden>
+          <summary id="batchProgressSummary" role="status"></summary>
+          <ul id="batchProgressItems"></ul>
+        </details>
         <section id="scriptSubtask" class="task-stage" aria-labelledby="scriptSubtaskTitle">
           <h3 id="scriptSubtaskTitle" class="task-stage-title"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M11 21H5a2.5 2.5 0 0 1-2.5-2.5v-14A2.5 2.5 0 0 1 5 2h9l5 5v4M14 2v5h5M6.5 10H14m-7.5 4H11"/><path d="m13.5 21.5.7-3.4 6-6a1.9 1.9 0 0 1 2.7 2.7l-6 6-3.4.7ZM19 13.3l2.7 2.7"/></svg>台本审校</h3>
           <div class="task-stage-body">
-            <p class="muted" id="permission"></p>
+            <div id="flowChoices" class="flowGroup" role="group" aria-label="选择项目默认类型" hidden><button type="button" data-kind="foreign"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><path fill="white" d="M5 7h23q3 0 3 3v16q0 3-3 3H15l-7 6v-6q-5 0-5-4V10q0-3 2-3Z"/><path d="M10 14h14m-7-4v4m4 0q-1 7-10 11m2-8q2 5 9 7"/><path fill="currentColor" d="M24 20h19q3 0 3 3v14q0 3-3 3h-2v5l-7-5H24q-3 0-3-3V23q0-3 3-3Z"/><path stroke="white" d="M28 36l5-12 5 12m-8-4h6"/></svg></span><span class="flowMeta"><strong>外语片译制</strong><small>原文与译文对照</small></span></button><button type="button" data-kind="original"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><g fill="currentColor" stroke="none"><rect x="18" y="5" width="14" height="26" rx="7"/><path d="M20 42h10v2H20z"/></g><path stroke="white" d="M19 14h4m-4 5h4m-4 5h4"/><path d="M13 23a12 12 0 0 0 24 0M25 35v8M18 43h14M5 18v6m4-10v14m32-12v10m4-8v6"/></svg></span><span class="flowMeta"><strong>中文片配音</strong><small>台本与原声对照</small></span></button><button type="button" data-kind="video"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><rect x="3" y="7" width="36" height="27" rx="4" fill="currentColor"/><path fill="white" stroke="none" d="M15 13v15l12-7.5Z"/><rect x="25" y="22" width="21" height="22" rx="3" fill="white"/><path d="M30 28h11m-11 5h11m-11 5h6M7 39h12"/></svg></span><span class="flowMeta"><strong>音视频转文档</strong><small>生成台本或歌词</small></span></button></div>
+            <dialog id="flowDialog"><h3 id="flowTitle"></h3><div id="flowOptions" class="flowGroup"><button type="button" data-kind="foreign"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><path fill="white" d="M5 7h23q3 0 3 3v16q0 3-3 3H15l-7 6v-6q-5 0-5-4V10q0-3 2-3Z"/><path d="M10 14h14m-7-4v4m4 0q-1 7-10 11m2-8q2 5 9 7"/><path fill="currentColor" d="M24 20h19q3 0 3 3v14q0 3-3 3h-2v5l-7-5H24q-3 0-3-3V23q0-3 3-3Z"/><path stroke="white" d="M28 36l5-12 5 12m-8-4h6"/></svg></span><span class="flowMeta"><strong>外语片译制</strong><small>原文与译文对照</small></span></button><button type="button" data-kind="original"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><g fill="currentColor" stroke="none"><rect x="18" y="5" width="14" height="26" rx="7"/><path d="M20 42h10v2H20z"/></g><path stroke="white" d="M19 14h4m-4 5h4m-4 5h4"/><path d="M13 23a12 12 0 0 0 24 0M25 35v8M18 43h14M5 18v6m4-10v14m32-12v10m4-8v6"/></svg></span><span class="flowMeta"><strong>中文片配音</strong><small>台本与原声对照</small></span></button><button type="button" data-kind="video"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><rect x="3" y="7" width="36" height="27" rx="4" fill="currentColor"/><path fill="white" stroke="none" d="M15 13v15l12-7.5Z"/><rect x="25" y="22" width="21" height="22" rx="3" fill="white"/><path d="M30 28h11m-11 5h11m-11 5h6M7 39h12"/></svg></span><span class="flowMeta"><strong>音视频转文档</strong><small>生成台本或歌词</small></span></button></div>
+              <p id="flowMessage" role="status"></p><button id="followFlow" type="button">恢复项目默认</button> <button id="flowClose" type="button">取消</button></dialog>
+            <div id="flowStrip" class="flowStrip" hidden>
+              <span class="flowSymbol" id="flowIcon"></span>
+              <div class="flowMeta"><strong id="flowName"></strong><small id="flowSubtitle"></small></div>
+              <div class="flowGo"><a class="primary" id="open" hidden>进入审校</a></div>
+              <div class="flowStatus"><strong id="flowProgress"></strong><span id="flowMode"></span><p class="muted" id="permission"></p>
+              <div class="flowTools"><button id="flowEdit" type="button">修改类型</button><button id="flowDefault" type="button">项目默认</button></div>
             <div id="importRuns" hidden>
               <div id="taskProgress" hidden><span id="taskMessage" role="status"></span>
                 <button type="button" id="taskAction" hidden></button>
               </div>
             </div>
             <p id="delivery" class="muted"></p>
-            <a class="primary" id="open" hidden>开始审校</a>
-            <button type="button" class="primary" id="openSharedScript" hidden>开始审校</button>
+            </div></div>
+            <div class="assetBar"><button type="button" class="primary" id="openSharedScript" hidden>开始审校</button>
             <button type="button" id="editScrSettings" hidden>素材管理</button>
             <button type="button" id="mediaEntry" hidden>导入素材</button>
-            <button type="button" id="taskReviewExport" hidden>导出</button>
+            <button type="button" id="taskReviewExport" hidden>导出</button></div>
 
-            <form id="import" hidden>
-              <label>选择批量导入文件<input id="files" name="script" type="file" required multiple accept=".mp4,.mov,.mkv,.m4v,.webm,.avi,.wav,.mp3,.aac,.ogg,.flac,.txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md"></label>
-              <details class="importInfo"><summary aria-label="查看素材导入说明">ⓘ</summary><p id="importHelp"></p></details>
-              <div id="fileSettings"></div>
-              <button class="primary" id="submitImport" disabled>确认批量导入</button>
-              <button type="button" id="cancelBatch" hidden>返回任务详情</button>
-            </form>
             <p class="muted" id="scopeStatus" role="status"></p>
           </div>
         </section>
         <section id="reviewSubtask" class="task-stage" hidden aria-labelledby="reviewSubtaskTitle">
           <h3 id="reviewSubtaskTitle" class="task-stage-title"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><circle cx="3.5" cy="4" r="1.95"/><circle cx="20.5" cy="20" r="1.95"/><path d="M3.5 4v12a4.5 4.5 0 0 0 4.5 4.5h3.5m9-0.5V8A4.5 4.5 0 0 0 16 3.5h-3.5M8.5 10h7m-7 4H13"/></svg>对白录音复核</h3>
           <div class="task-stage-body">
-            <p id="reviewSummary" class="muted" role="status"></p>
-            <button type="button" id="enterReview" class="primary" hidden>开始复核</button>
-            <button type="button" id="reviewSettings" hidden>素材设置</button>
+            <div class="flowStrip" id="soundStrip"><span class="flowSymbol"><svg viewBox="0 0 50 50" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="声音转文字"><path stroke-width="3.5" d="M3 14v6M8.5 9v16M14 4v26M19.5 11v12M25 14v6"/><path stroke-width="2.7" d="M31 9h6q4 0 4 4v4m-4-4 4 4 4-4"/><rect x="22" y="22" width="26" height="25" rx="5" fill="currentColor" stroke="none"/><path stroke="white" stroke-width="2.3" d="M35 26.5v3M26.8 30h16.4M40 30Q38 39 27.5 42.5M30.5 33Q34 40 42.5 42.5"/></svg></span>
+            <div class="flowMeta"><strong>对白录音</strong><small>录音与台本对照</small></div>
+            <div class="flowGo"><button type="button" id="enterReview" class="primary" hidden>进入复核</button></div>
+            <div class="flowStatus"><p id="reviewSummary" class="muted" role="status"></p>
+              <div class="flowTools"><button type="button" id="reviewSettings" hidden>素材设置</button></div>
+            </div></div>
             <dialog id="reviewSettingsDialog" aria-labelledby="reviewSettingsTitle">
-              <h2 id="reviewSettingsTitle">对白录音复核设置</h2>
+              <div class="materialHead"><span class="flowSymbol" id="recMaterialIcon"></span><div><h2 id="reviewSettingsTitle">对白录音复核</h2><p id="recMaterialContext"></p></div></div>
               <div id="reviewInputs"></div>
             </dialog>
           </div>
@@ -426,6 +663,29 @@
     <div class="heading"><h2 id="taskReviewExportTitle">对白复核</h2><button id="closeTaskReviewExport" type="button">关闭</button></div>
     <div id="taskReviewExportBody"></div>
   </dialog>
+  <dialog id="batchDialog" aria-labelledby="batchDialogTitle">
+    <h2 id="batchDialogTitle">批量导入</h2>
+            <form id="import" hidden novalidate>
+              <label id="batchNameField">统一任务名称（选填）<input id="batchName" maxlength="110" placeholder="例如 海岸站"></label>
+              <p class="muted">留空用文件名。填写后沿用已识别的集号。</p>
+              <label id="batchTypeField">项目默认类型
+                <select id="batchType"><option value="">请选择项目类型</option><option value="foreign">外语片译制</option><option value="original">中文片配音</option><option value="video">音视频转文档</option></select>
+              </label>
+              <p class="muted" id="batchTypeHint">任务继承项目类型，可在任务中单独修改。</p>
+              <label>混合选择素材<input id="files" type="file" multiple></label>
+              <details class="importInfo"><summary aria-label="查看素材导入说明">ⓘ</summary><p id="importHelp"></p></details>
+              <div id="fileSettings"></div>
+              <footer class="batchDialogActions">
+                <span id="batchCount" role="status"></span>
+                <div class="batchFooterButtons">
+                  <button type="button" id="cancelBatch">取消</button>
+                  <button type="submit" class="primary" id="submitImport" disabled>确认批量导入</button>
+                  <button type="button" class="primary" id="episodes" hidden>核对集数与分析</button>
+                </div>
+              </footer>
+            </form>
+
+  </dialog>
   <dialog id="episodeDialog" aria-labelledby="episodeTitle">
     <header><h2 id="episodeTitle">批量分析</h2><button id="closeEpisodes">关闭</button></header>
     <p id="episodeHint">核对每集台本和音视频。只分析勾选的任务，保留人工修改。</p>
@@ -435,20 +695,21 @@
   </dialog>
   <dialog id="taskImportDialog" aria-labelledby="taskImportTitle">
     <div class="material-heading">
-      <h2 id="taskImportTitle">导入审校素材</h2>
+      <div class="materialHead"><span class="flowSymbol" id="materialIcon"></span><div><h2 id="taskImportTitle">导入素材</h2><p id="materialContext"></p></div></div>
+      <button type="button" id="morePlayback" aria-expanded="false" aria-controls="playbackActions" hidden>播放设置</button>
       <button type="button" id="managePins" hidden>公告指定版本</button>
     </div>
-    <div class="playback-actions">
+    <div class="playback-actions" id="playbackActions">
       <a id="manageReels" hidden>播放列表与首帧时间码</a>
       <div class="localAction"><a id="localPlayback" hidden>关联本地视频</a><button type="button" aria-label="关联本地视频说明" title="远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。" popovertarget="playbackHelp">ⓘ</button><span popover id="playbackHelp" style="max-width:min(300px,80vw);padding:14px;border:1px solid #84988e;border-radius:8px;font-size:14px;line-height:1.65">远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。</span></div>
       <form method="dialog" id="closePlayback" hidden><button>关闭</button></form>
     </div>
     <form id="singleImport">
-      <label id="importScenarioField" class="import-mode">项目类型
+      <label id="importScenarioField" class="import-mode">任务类型
         <select id="importScenario" required autofocus>
           <option value="">请选择项目类型</option>
-          <option value="original">中文片配音</option>
           <option value="foreign">外语片译制</option>
+          <option value="original">中文片配音</option><option value="video">音视频转文档</option>
         </select>
       </label>
       <fieldset class="import-materials" id="importMaterials" disabled>
@@ -463,20 +724,18 @@
           <div id="sharedMediaChoices" aria-labelledby="sharedMediaCaption" role="group"></div>
           <p class="import-hint" id="sharedMediaStatus" role="status"></p>
         </div>
+        <div class="material-row" id="importMediaRow">
+          <label id="sourceHeading" for="importMedia">音视频</label>
+          <div class="mediaNames"><span id="importVideoName" class="material-name">未选择</span><span id="importAudioName" class="material-name" hidden>未选择</span></div>
+          <input id="importMedia" type="file" aria-label="选择音视频">
+          <input id="importVideo" type="file" hidden accept=".mp4,.mov,.mkv,.m4v,.webm,.avi">
+          <input id="importAudio" type="file" hidden accept=".wav,.mp3,.m4a,.flac,.aac,.ogg">
+          <button type="button" data-pick="importMedia" aria-label="选择音视频">选择音视频</button>
+        </div>
         <div class="material-row" id="importScriptRow">
-          <label for="importScript">台本</label><span id="importScriptName" class="material-name">未选择</span>
-          <input id="importScript" type="file" aria-label="选择台本" accept=".txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md">
-          <button type="button" data-pick="importScript" aria-label="选择台本">选台本</button>
-        </div>
-        <div class="material-row">
-          <label for="importVideo">原片视频</label><span id="importVideoName" class="material-name">未选择</span>
-          <input id="importVideo" type="file" aria-label="选择原片视频" accept=".mp4,.mov,.mkv,.m4v,.webm,.avi">
-          <button type="button" data-pick="importVideo" aria-label="选择原片视频">选视频</button>
-        </div>
-        <div class="material-row">
-          <label for="importAudio">原声音频</label><span id="importAudioName" class="material-name">未选择</span>
-          <input id="importAudio" type="file" aria-label="选择原声音频" accept=".wav,.mp3,.m4a,.flac,.aac,.ogg">
-          <button type="button" data-pick="importAudio" aria-label="选择原声音频">选音频</button>
+          <label for="importScript">文档</label><span id="importScriptName" class="material-name">未选择</span>
+          <input id="importScript" type="file" aria-label="选择文档" accept=".txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md">
+          <button type="button" data-pick="importScript" aria-label="选择文档">选择文档</button>
         </div>
         <p class="import-hint" id="mediaRoute" role="status"></p>
         <div id="keepCutRow" hidden><label><input type="checkbox" id="keepCut"> 我确认仅更换水印等画面，剪辑与原声完全一致，保留现有匹配</label></div>
@@ -493,7 +752,7 @@
         <label class="checkbox" id="singleAnalysisField"><input type="checkbox" id="singleAnalysis">识别原声对白</label>
         <label class="checkbox" id="singleOverrideField"><input type="checkbox" id="singleOverride">手动指定帧率和起点</label>
         <label id="singleRateField">帧率<select id="singleRate"></select></label>
-        <label id="singleStartField">画面首帧时间码<input id="singleStart" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}"></label>
+        <label id="singleStartField"><span id="originCaption">画面首帧时间码</span><input id="singleStart" required maxlength="11" pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}"></label>
         <div id="sheetField" class="destination" hidden>
           <label>台本时间依据
             <select id="clockMode">

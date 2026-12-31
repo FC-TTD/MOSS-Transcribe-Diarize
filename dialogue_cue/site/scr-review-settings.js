@@ -58,6 +58,7 @@ window.ScrReview = (() => {
     return data;
   }
   function mount(host,project,initial,onStart,onSaved=onStart,player=null){
+    const materialDesk=host.id==='reviewInputs'&&!!document.getElementById('recMaterialIcon');
     const form=document.createElement('form');
     form.className='reviewFiles';
     form.innerHTML=`
@@ -84,10 +85,37 @@ window.ScrReview = (() => {
       input.name=name;input.accept=accept;input.setAttribute('aria-label','替换'+title);
       button.setAttribute('aria-label','替换'+title);
       button.onclick=()=>input.click();
+      if(materialDesk){
+        heading.textContent=name==='audio'?'音视频':'文档';
+        const actions=document.createElement('div'),undo=document.createElement('button');
+        actions.className='materialActions';undo.className='undoPick';undo.type='button';
+        undo.textContent='撤销';undo.hidden=true;undo.setAttribute('aria-label','撤销本次'+title+'选择');
+        button.before(actions);actions.append(undo,button);
+        undo.onclick=()=>{input.value='';drawFiles()};
+      }
       list.append(row);
       if(player&&name==='audio')list.append(player.audioTools,player.videoRow,player.documentsTitle);
       return {name,input,button,output:row.querySelector('output')};
     });
+    // One document slot, with independent files for the two overlapping document formats.
+    let purpose,docGroup,docPending;
+    if(materialDesk){
+      purpose=document.createElement('select');
+      purpose.setAttribute('aria-label','文档用途');
+      purpose.add(new Option('对比台本','script',true,true));
+      purpose.add(new Option('演员表（选填）','cast'));
+      docGroup=document.createElement('div');docGroup.className='docPurpose';
+      docPending=document.createElement('p');docPending.className='docPending';docPending.hidden=true;
+      rows[1].output.replaceWith(docGroup);
+      docGroup.append(purpose,rows[1].output,rows[2].output);
+      rows[2].input.closest('.reviewFileRow').hidden=true;
+      list.after(docPending);
+      purpose.onchange=drawFiles;
+      rows[1].button.onclick=()=>form.elements[purpose.value].click();
+      rows[1].button.parentElement.querySelector('.undoPick').onclick=()=>{
+        form.elements[purpose.value].value='';drawFiles();
+      };
+    }
     let state,busy=false;
     const editable=()=>Boolean(state.scope.recorder||state.scope.director);
     const sameVersion=()=>state.return?.version===(state.scope.submitted||0)?state.return:null;
@@ -109,8 +137,31 @@ window.ScrReview = (() => {
         button.hidden=!editable();
         button.disabled=busy;
         button.textContent=name==='audio'?(saved?'替换对白轨':'导入对白轨'):'替换';
+        if(materialDesk){
+          if(name!=='audio'){
+            output.hidden=name!==purpose.value;
+            if(output.hidden)continue;
+          }
+          const action=name==='audio'?button:rows[1].button;
+          const undo=action.parentElement.querySelector('.undoPick');
+          undo.hidden=!file;undo.disabled=busy;
+          if(file)output.textContent=(replacement||name!=='audio'&&version?'待替换 · ':'待导入 · ')+file.name;
+          if(!file&&!version&&!replacement&&name==='cast')output.textContent='可留空';
+          const label=name==='audio'?'音视频':'文档';
+          const verb=file?'重选':replacement||name!=='audio'&&version?'更换':'选择';
+          action.textContent=verb==='更换'?verb:verb+label;
+          action.setAttribute('aria-label',verb+label);
+          undo.setAttribute('aria-label','撤销本次'+label+'选择');
+        }
         if(player&&name==='audio')player.audioOutput(output,file);
-        if(name==='audio')button.setAttribute('aria-label',button.textContent);
+        if(!materialDesk&&name==='audio')button.setAttribute('aria-label',button.textContent);
+      }
+      if(materialDesk){
+        purpose.disabled=busy;
+        const other=purpose.value==='script'?'cast':'script';
+        const file=form.elements[other].files[0];
+        docPending.hidden=!file;
+        docPending.textContent=file?(other==='cast'?'演员表':'对比台本')+'也将提交 · '+file.name:'';
       }
       const needsReview=editable()&&(changed()||!state.return||state.return.status==='failed');
       start.textContent=needsReview?'开始复核':'查看复核';

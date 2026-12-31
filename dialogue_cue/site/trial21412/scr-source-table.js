@@ -19,7 +19,9 @@
   function centralSheet(container,job){
     const rows=new Map();
     for(const row of [...job.rows,...(job.other_rows||[])]){
-      const source=row.source_values;
+      const source=job.scr_scenario==='video'&&!row.spans
+        ? {text:job.lines[row.line],role:row.role||(!row.bound_role?row.video_hint?.name:''),anonymous:!row.role,candidate:!row.role&&!row.bound_role&&!!row.video_hint?.name,in:row.in,out:row.out}
+        :row.source_values;
       if(row.added||!source||rows.has(row.line)||(source.text!==job.lines[row.line]&&!row.inline_time))continue;
       rows.set(row.line,source);
     }
@@ -46,12 +48,13 @@
       wrapper.dataset.sheetRow=String(index+1);
       const at=document.createElement('span'),role=document.createElement('span');
       at.className='sourceSheetCell sourceTimecode';
-      for(const time of [source.in,source.out]){
+      for(const time of [source.in&&source.out?source.in+"-":source.in,source.out]){
         if(!time)continue;
         const part=document.createElement('span');part.style.display='block';part.textContent=time;at.append(part);
       }
       if(!at.childNodes.length)at.textContent='—';
-      role.className='sourceSheetCell';role.textContent=source.role||'未注明角色';
+      role.className='sourceSheetCell';role.textContent=source.role||(source.anonymous?'':'未注明角色');
+      if(source.candidate){role.classList.add('videoHintRole');role.title='候选角色，待确认'}
       line.before(wrapper);
       if(index===first)wrapper.before(labels);
       line.classList.remove('sourceSheetRow');
@@ -80,7 +83,7 @@
   }
   function setup(container,job) {
     projections.delete(container.querySelector('#manuscriptText')||container);
-    if((job.source_format==='project'||job.scr_project_source_revision!=null)&&!job.lines.some(line=>line.includes('\t'))){
+    if((job.scr_scenario==='video'||job.source_format==='project'||job.scr_project_source_revision!=null)&&!job.lines.some(line=>line.includes('\t'))){
       return centralSheet(container,job);
     }
     const table=isTable(job);
@@ -170,6 +173,7 @@
       const separator=document.createElement('span');
       separator.className='sourceSheetDelimiter';
       separator.textContent=match[2];
+      node.classList.add('sourceClockPair');
       const end=document.createElement('span');
       end.style.display='block';end.textContent=match[3];
       text.replaceWith(match[1],separator,end);

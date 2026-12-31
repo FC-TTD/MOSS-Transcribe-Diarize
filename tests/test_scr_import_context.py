@@ -1019,11 +1019,12 @@ def test_auto_nas_selection(tmp_path,monkeypatch):
         assert b'name="media"' not in records[-1] and records[-1].count(b'filename=')==1
         records.pop()
         settings['choices']=choices
-        task.update(ready=False,job=None)
+        task.update(ready=False,job=None,workflow={'type':'original','revision':1})
         page.reload()
         page.locator('#batch').click()
         settings['delay']=True
         page.locator('#files').set_input_files(media)
+        page.locator('.batchFileTable summary').click()
         target=page.locator('.file-settings select').first
         assert target.input_value()==TASK and page.locator('#submitImport').is_disabled()
         target.select_option(other['id'])
@@ -1040,13 +1041,14 @@ def test_auto_nas_selection(tmp_path,monkeypatch):
         nas.select_option(sound['id'])
         page.screenshot(path=tmp_path/'batch.png')
         page.locator('#submitImport').click()
-        page.locator('.file-settings').get_by_text('共享素材已变化',exact=False).first.wait_for()
+        page.locator('.batchFileTable').get_by_text('共享素材已变化',exact=False).first.wait_for()
         assert len(records)==3 and sound['id'].encode() in records[2] and b'filename=' not in records[2]
         page.locator('#files').set_input_files(dict(name='第1集.docx',mimeType='application/octet-stream',buffer=word()[0]))
+        page.locator('.batchFileTable summary').click()
         page.locator('.file-settings input[type=file]').set_input_files(media)
         page.locator('.file-settings p').filter(has_text='已匹配').wait_for()
         page.locator('#submitImport').click()
-        page.locator('.file-settings').get_by_text('共享素材已变化',exact=False).first.wait_for()
+        page.locator('.batchFileTable').get_by_text('共享素材已变化',exact=False).first.wait_for()
         assert len(records)==4 and sound['id'].encode() in records[3] and records[3].count(b'filename=')==1 and b'name="media"' not in records[3]
         assert not errors and not offers
         browser.close()

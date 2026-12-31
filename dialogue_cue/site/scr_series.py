@@ -63,3 +63,59 @@ def match(draft,indices,originals,speech,references,speakers,align):
         for item in result:
             candidates.append({**item,'line':lines[item['line']],'ids':[ids[i] for i in item['ids']]})
     return candidates
+
+
+def identity(text):
+    match = re.match(r'^(?:我是|我叫|大家叫我)([\u3400-\u9fff]{2,4})(?=[，。！？、\s]|$)', text.strip())
+    return match[1] if match else None
+
+
+def event_terms(text):
+    # A name on its own is not evidence that two events are related.
+    return {word[i:i+3] for word in re.findall(r'[\u3400-\u9fffA-Za-z0-9]+', text)
+            for i in range(len(word)-2)} - {'我知道','不知道','怎么了','为什么','没关系','怎么办','对不起','没想到'}
+
+
+class Continuity:
+    """One authorised snapshot. Speaker numbers never cross a media boundary."""
+    def __init__(self):
+        self.names = {}
+        self.events = {}
+
+    def add(self, episode, info, scenes):
+        for name, clock in info['roles'].items():
+            for alias in (name, *info['aliases'].get(name, ())):
+                self.names.setdefault(alias, {}).setdefault(name, (episode, clock))
+        for scene in scenes:
+            item = (episode, scene['start'], scene['text'])
+            for term in event_terms(scene['text']):
+                self.events.setdefault(term, []).append(item)
+
+    def related(self, summary):
+        scores = {}
+        for term in sorted(event_terms(summary) - self.names.keys()):
+            hits = self.events.get(term, ())
+            for item in hits:
+                if item[2] != summary:
+                    scores[item] = scores.get(item, 0) + 1 / len(hits)
+        results = []
+        for episode, start, text in sorted(scores, key=lambda k: (-scores[k], k)):
+            if any(hit['episode'] == episode for hit in results):
+                continue
+            results.append(dict(episode=episode, start=start, text=text[:90]))
+            if len(results) == 2:
+                break
+        return results
+
+    def resolve(self, hint):
+        label = hint.get('name')
+        choices = self.names.get(label, {})
+        if not choices:
+            return hint
+        if len(choices) > 1:
+            return dict(hint, name='', reason=hint['reason']+'；“'+label+'”跨集对应多人，请核对：'+
+                        '、'.join(name+'（'+ref[0]+'）' for name,ref in sorted(choices.items())[:3]))
+        name, (episode, clock) = next(iter(choices.items()))
+        source = ' '.join(filter(None, [episode, clock]))
+        return dict(hint, name=name, reason=hint['reason']+'；'+source+' · '+
+                    (label+' 对应 '+name if name!=label else '同名角色 '+name))

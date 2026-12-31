@@ -275,7 +275,7 @@ def preview(draft):
         rows.append(dict(line=row['line']+1,scene=row['section'],role=row['role'],text=row['corrected_text'],
                          source_in=original['in'],source_out=original['out'],
                          issue='、'.join(label for label, missing in (
-                             ('缺角色',not row['role']), ('缺台词',not row['corrected_text']),
+                             ('缺台词',not row['corrected_text']),
                              ('时间码待核对',draft['scr_source_mode']!='untimed' and
                               not row.get('in') and (original['in'] or original['out']))) if missing)))
     # The table is truncated to 30 lines. Check the entire script independently.
@@ -555,3 +555,42 @@ def cue_references(job):
         if source_timing_pending(row) and not (job['scr_scenario']=='foreign' and row['status']=='ready' and i in fixed):
             refs[i] = pair
     return refs
+
+
+def video_roles(segments, summaries=()):
+    """Untrusted hints only. Do not assign a speaker's inferred name to the script."""
+    declared = {}
+    hints = []
+    for i, segment in enumerate(segments):
+        text = segment.get('text', '').strip()
+        speaker = segment.get('speaker')
+        match = re.search(r'(?:^|[，。！？、\s])(?:我叫|我是)([\u4e00-\u9fff]{2,4})(?=[，。！？、\s]|$)', text)
+        if match and speaker not in (None, ''):
+            declared.setdefault(str(speaker), {}).setdefault(match[1], i)
+        hints.append([(match[1], i, '自报身份')] if match else [])
+    for i, segment in enumerate(segments):
+        speaker = segment.get('speaker')
+        names = declared.get(str(speaker), {})
+        if i and not hints[i]:
+            prev = segments[i-1]
+            call = re.match(r'^([小老][\u4e00-\u9fff]|[\u4e00-\u9fff]{1,2}(?:队|总|医生|老师))[，！、]', prev['text'].strip())
+            if (call and 0 <= segment['start']-prev['end'] <= 4 and
+                    re.match(r'^(好|嗯|是|收到|知道|明白|在)', segment['text'].strip())):
+                conflict = (speaker not in (None, '') and prev.get('speaker') == speaker) or (names and call[1] not in names)
+                hints[i].append((call[1], i-1, '紧接点名应答' + ('；说话人标签冲突，请核听' if conflict else '')))
+        if not hints[i] and len(names) == 1:
+            name, at = next(iter(names.items()))
+            hints[i].append((name, at, '同一说话人自报身份'))
+    # Restrict summary evidence to the matching scene. Never turn a mere mention into an assignment.
+    for scene in summaries:
+        summary = scene.get('summary') or ''
+        if not summary:
+            continue
+        start = bisect_left(segments, scene['start'], key=lambda x:x['start'])
+        for i in range(start, len(segments)):
+            if segments[i]['start'] >= scene['end']:
+                break
+            for j, (name, at, why) in enumerate(hints[i]):
+                if name in summary:
+                    hints[i][j] = (name, at, why+'；段落总结提及'+name)
+    return [dict(name=h[0][0], segment=h[0][1], reason=h[0][2]) if h else {} for h in hints]

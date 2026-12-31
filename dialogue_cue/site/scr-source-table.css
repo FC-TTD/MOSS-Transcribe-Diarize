@@ -43,3 +43,34 @@
 .originalState[data-kind=candidate]{background:#fae09b;color:#574314}
 .originalState[data-kind=hint]{background:#e3d3ee;color:#533667}
 .originalState[data-kind=excluded]{background:#dbe2dc;color:#39493e}
+
+.sourceClockPair .sourceSheetDelimiter{position:static;display:inline-block;vertical-align:baseline;clip-path:none;inline-size:auto;block-size:auto;font-size:0}
+.sourceClockPair .sourceSheetDelimiter:after{content:'-';font:12px ui-monospace,monospace}
+.videoEvidence{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:7px;border-left:3px solid #ba8a34;background:#fff7df;color:#523c19;font-size:13px;white-space:normal}
+.videoEvidence[data-done=true]{background:#e5f3eb;border-color:#26806b;color:#184c39}
+.videoEvidence strong,.videoEvidence small{width:100%;font-size:13px}
+.videoEvidence button{color:#17564c;background:white;border:1px solid #b3d2c4;border-radius:5px;font-size:12px;padding:4px 6px}
+.videoEdit{width:100%;min-height:42px;font:inherit;resize:vertical}
+
+#marginNotes .noteCard[data-video-row]::before{display:none}
+.sourceSheet .videoHintRole{color:#996820;font-size:13px}
+@media(min-width:560px){
+ .sourcePanel:not(.listTools) #bookPaper:has(.videoEvidence){grid-template-columns:minmax(0,1fr) minmax(165px,30%);gap:9px;padding-inline:10px}
+}
+.sourceSheet .videoHintRole .bookRole{background:#ffedc7;color:#754e16}
+
+.sourceDialogueCell mark[data-corrected]{display:block;color:#606d69;font-size:12px;background:transparent}
+.sourceDialogueCell mark[data-corrected]::before{display:block;content:attr(data-corrected);font-size:16px;color:#193f33;background:#dcf1e7;border-radius:3px;white-space:pre-wrap;overflow-wrap:anywhere;padding:2px 4px;margin-bottom:3px}
+.sourceDialogueCell mark[data-corrected][hidden]{display:none}
+/* Keep dialogue and review notes together in a narrow split pane. */
+@media(max-width:615px){
+ #bookPaper:has(.videoEvidence) #manuscriptText .sourceSheetRow{grid-template-columns:24px 104px minmax(0,1fr);grid-template-rows:auto 1fr}
+ #bookPaper:has(.videoEvidence) .sourceSheetRow::before{grid-row:1 / span 2}
+ #bookPaper:has(.videoEvidence) .sourceSheetCell{padding:4px;font-size:14px}
+ #bookPaper:has(.videoEvidence) .sourceTimecode{font-size:12px}
+ #bookPaper:has(.videoEvidence) .sourceSheetRow>.sourceSheetCell:nth-child(3){grid-column:2 / -1}
+ #bookPaper:has(.videoEvidence) .sourceSheetHeader>.sourceSheetCell:nth-child(3){display:none}
+}
+@media(min-width:616px) and (max-width:710px){
+ #bookPaper:has(.videoEvidence) #manuscriptText .sourceSheetRow{grid-template-columns:28px 114px minmax(76px,1fr) minmax(0,2fr)}
+}
