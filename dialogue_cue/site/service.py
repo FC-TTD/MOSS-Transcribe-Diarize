@@ -387,17 +387,60 @@ def process(key):
         d.update(status='失败',error=str(exc) if isinstance(exc,ValueError) else '依赖服务未完成处理（'+type(exc).__name__+'）')
     save(d)
     if d['status']=='待校对':
-        start_chapters(d)
+        try:
+            start_chapters(d)
+        except (ValueError,OSError,HTTPException):
+            logging.warning('段落总结暂不可用，保留转写稿，可手动重试')
 
 
-def scr_media_cache(draft, kind):
+def scr_cache_root():
+    value = os.environ.get('CUE_SCR_ANALYSIS_CACHE')
+    return Path(value) if value else None
+
+
+def scr_media_cache(draft, kind, *, write=False):
+    key = draft['id']
     generation = draft.get('scr_media_generation')
-    name = draft['id'] + ('-' + generation if generation else '')
-    return STATE / (name + '.' + kind)
+    name = key + ('-' + generation if generation else '')
+    legacy = STATE / (name + '.' + kind)
+    root = scr_cache_root()
+    if root is None:
+        return legacy
+    if not re.fullmatch(r'[a-f0-9]{32}',key) or generation and not re.fullmatch(r'[a-f0-9]{16,64}',generation):
+        raise ValueError('台本分析缓存标识无效')
+    project = draft.get('scr_cache_project') or key
+    if not re.fullmatch(r'[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',project):
+        raise ValueError('台本分析缓存项目标识无效')
+    current = root / project / legacy.name
+    if not write:
+        return current if current.exists() else legacy
+    with lock:
+        try:
+            if not root.is_dir() or shutil.disk_usage(root).free < 2 * 1024**3:
+                raise OSError('SCR NAS cache unavailable')
+            current.parent.mkdir(exist_ok=True,mode=0o750)
+            if not current.exists() and legacy.exists():
+                # Carry forward only resumable analysis metadata. Never move the
+                # historical state or copy any of the original project media.
+                if legacy.is_file() and kind=='chapters':
+                    scr_reel.put(current,chapters.read(legacy))
+                elif legacy.is_dir() and kind in ('asr-parts','translations'):
+                    with tempfile.TemporaryDirectory(prefix='.resume-',dir=current.parent) as tmp:
+                        seed=Path(tmp)/'seed'
+                        def ignore(_directory,names):
+                            return [n for n in names if not (re.fullmatch(r'R[0-9]+',n) or n.endswith(('.json','.split')))]
+                        shutil.copytree(legacy,seed,ignore=ignore,symlinks=True)
+                        if any(path.is_symlink() for path in seed.rglob('*')):
+                            raise OSError('invalid legacy cache link')
+                        seed.rename(current)
+        except OSError as exc:
+            raise ValueError('NAS 分析缓存暂不可写或剩余空间不足，请稍后重试。') from exc
+    return current
 
 
 def start_chapters(d):
-    return chapters.start(scr_media_cache(d, 'chapters'), shared_media.draft_path(ROOT, d), d)
+    path=scr_media_cache(d,'chapters',write=True)
+    return chapters.start(path, shared_media.draft_path(ROOT,d), d)
 
 
 def proposal_path(key):
@@ -489,12 +532,12 @@ def process_scr_media(key, proposal=False):
                     return shared_media.draft_path(ROOT,part)
                 except HTTPException as exc:
                     raise ValueError(part['label']+' 素材已变更或暂不可读，请核对分配') from exc
-            draft['segments']=scr_series.recognize(draft,scr_media_cache(draft,'asr-parts'),
+            draft['segments']=scr_series.recognize(draft,scr_media_cache(draft,'asr-parts',write=True),
                 lambda path,length,folder,report:scr_reel.transcribe_chunks(path,length,folder,MOSS,report),
                 source,progress)
         elif draft['duration']>90:
             draft['segments']=scr_reel.transcribe_chunks(shared_media.draft_path(ROOT, draft),draft['duration'],
-                scr_media_cache(draft, 'asr-parts'),MOSS,lambda message:progress('transcribe',message))
+                scr_media_cache(draft, 'asr-parts',write=True),MOSS,lambda message:progress('transcribe',message))
         else:
             transcribe(key,draft,checkpoint)
         if not draft['segments']:
@@ -504,7 +547,7 @@ def process_scr_media(key, proposal=False):
             steps.insert(1,'translate')
         if foreign and translate:
             progress('translate', '正在准备翻译原声')
-            scr_reel.translate(draft['segments'],scr_media_cache(draft, 'translations'),ask,
+            scr_reel.translate(draft['segments'],scr_media_cache(draft, 'translations',write=True),ask,
                                lambda message:progress('translate',message))
         if originals:
             progress('match', '正在准备对照台本')
@@ -663,6 +706,9 @@ def analyze_existing(key:str,body:dict,request:Request):
 
 @app.on_event('startup')
 def resume():
+    cache_root=scr_cache_root()
+    if cache_root is not None and not cache_root.is_dir():
+        raise RuntimeError('SCR 独立 NAS 分析缓存未挂载')
     episode_dispatch.recover()
     if os.environ.get('SCR_AUTO_ASSIGNMENT')=='1' and not scr_workspace.session_login() and cue_access.employee_gateway_tls():
         from threading import Thread
@@ -671,7 +717,10 @@ def resume():
         candidate=scr_revision.proposal(path)
         if candidate.get('scr_analysis') in ('queued','transcribing'):
             pool.submit(process_scr_media,candidate['id'],True)
-    for path in STATE.glob('*.chapters'):
+    chapter_paths=list(STATE.glob('*.chapters'))
+    if cache_root is not None:
+        chapter_paths.extend(cache_root.glob('*/*.chapters'))
+    for path in chapter_paths:
         result=chapters.read(path)
         if result['status']=='running':
             result.update(status='failed',error='总结已中断，可从未完成段落继续。')
@@ -3505,7 +3554,7 @@ def open_shared_script(project: str, request: Request):
                 draft['scr_source_filename'] = scope['source_file']['name']
         except (ValueError, KeyError, TypeError, ZeroDivisionError) as exc:
             raise HTTPException(422, '无法读取中央台本的内容或帧率') from exc
-        draft['id'] = job
+        draft.update(id=job,scr_cache_project=project)
         (ROOT / job).mkdir(mode=0o700, exist_ok=True)
         save(draft)
     return {'job': job}
@@ -3719,7 +3768,7 @@ def replace_scr_media(request, path, media, key, revision, origin, checkpoint, *
                 if scope.get('submitted') is not None or draft.get('scr_confirmed') or draft.get('scr_delivery_flow') or draft.get('scr_cast'):
                     raise HTTPException(409,'当前稿已有确认、选角或交接记录，请在新任务中导入新台本')
                 fresh, script_name, data, script_digest = replacement
-                for field in ('scr_scenario','subtitle_settings'):
+                for field in ('scr_scenario','subtitle_settings','scr_cache_project'):
                     if field in draft:
                         fresh[field] = draft[field]
                 fresh['id'] = key
@@ -3891,7 +3940,7 @@ def store_scr_import(request, project, path, filename, data, task_name, draft, m
             base = scope['time_base']
             if Fraction(draft['rate']) != Fraction(base['numerator'],base['denominator']) or (';' in draft['origin']) != base['drop_frame']:
                 raise HTTPException(409, '导入设置与当前任务的录音帧率不符，请核对 App 中的任务设置')
-        draft.update(id=job, scr_import_digest=digest)
+        draft.update(id=job, scr_import_digest=digest, scr_cache_project=scope['project'])
         destination = ROOT/job
         destination.mkdir(mode=0o700,exist_ok=True)
         if data:
@@ -5396,7 +5445,10 @@ def generate_chapters(key:str):
     if job.get('kind')=='document':raise HTTPException(409,'纯文档没有音频总结')
     if job['status']!='待校对':
         raise HTTPException(409,'请等待对白处理完成')
-    return start_chapters(job)
+    try:
+        return start_chapters(job)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(503,'段落总结暂不可用，请稍后重试。') from exc
 
 
 # Media files are immutable within a job. Decode only the area being edited.
