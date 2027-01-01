@@ -310,7 +310,7 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  :is(.sceneBlock,.sceneCard>summary,.sceneCardItem){--scene-surface:color-mix(in srgb,var(--scene-fill) 65%,white)}
  .sceneBlock{border-inline-end:1px solid #f0f4f1;background:var(--scene-surface);box-shadow:inset 0 -1px var(--scene-ink)}
  .sceneBlock[data-current=true],.sceneBlock[data-active=true]{box-shadow:inset 0 -2px var(--scene-ink)}
- .sceneName{display:block;width:100%;height:100%;padding:0 4px;border:0;border-radius:0;background:transparent;color:var(--scene-ink);font:500 12px ui-monospace,monospace;text-align:left;white-space:nowrap;cursor:pointer}
+ .sceneName{display:block;width:100%;height:100%;padding:0 4px;border:0;border-radius:0;background:transparent;color:var(--scene-ink);font:400 12px ui-monospace,monospace;text-align:left;white-space:nowrap;cursor:pointer}
  .sceneGrip{position:absolute;inset-block:0;width:min(7px,26%);padding:0;border:0;border-radius:0;background:transparent;cursor:ew-resize}
  .sceneGrip:is(:hover,:focus-visible,:active){background:var(--scene-edge)}
  .sceneGrip[data-edge=a]{inset-inline-start:0}.sceneGrip[data-edge=b]{inset-inline-end:0}
@@ -323,15 +323,15 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .sceneCard>summary::marker{content:''}
  .sceneCard>summary::before{content:'';flex:none;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid #638075}
  .sceneCard[open]>summary::before{transform:rotate(90deg)}
- .sceneCurrentTitle,.sceneCurrentNote,.sceneCurrentDuration{color:var(--scene-ink)}
- .sceneCurrentTitle{flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .sceneCurrentNote{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
- .sceneCurrentDuration{flex:none;font-size:12px;font-weight:400}
+ .sceneCardCode,.sceneCardTime,.sceneCurrentDuration{flex:none;color:var(--scene-ink);font:400 12px/1.5 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+ .sceneCardCode:empty{display:none}
+ .sceneCardTime,.sceneCurrentDuration{opacity:.8}
+ .sceneCurrentNote{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--scene-ink);font:400 14px/1.5 system-ui,sans-serif}
  .sceneCard #chapterItems{border-top:1px solid #dbe6e0}
  .sceneCard #chapterItems p{margin:0;padding:8px 10px;font-size:12px}
  .sceneCard #chapterItems .sceneCardItem{width:100%;flex-wrap:wrap;align-items:baseline;text-align:left;color:var(--scene-ink);border-left:3px solid var(--scene-edge)}
  .sceneCard #chapterItems .sceneCardItem[aria-current=true]{background:var(--scene-surface)}
- .sceneCardItem span{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
+ .sceneCardItem>.sceneCurrentNote{flex:1 1 140px;white-space:normal;overflow-wrap:anywhere}
  .sceneCardItem small{flex:1 0 100%;font-size:12px}
  .sceneRoleBadge{font-size:inherit;white-space:nowrap}
  .sceneAnnouncement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -4291,7 +4291,7 @@ function loadMediaEpisodes(){
   const task=projects.find(row=>row.id===current);
   if(!task){mediaMenuStatus.textContent='当前任务没有可切换的集数';return;}
   const root=task.parent_id||task.id;
-  $('docRange').sceneRail?.setScope(projects.find(row=>row.id===task.parent_id)||task,task);
+  $('docRange').sceneRail?.setTask(task);
   const choices=projects.filter(row=>row.id===current||row.parent_id===root&&row.ready&&row.job);
   choices.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
   $('mediaEpisodes').replaceChildren(...choices.map(row=>new Option(row.name,row.job||key,false,row.id===current)));
