@@ -877,7 +877,7 @@ def test_import_browser(tmp_path):
         assert not any(name=='reel-video' for _,name in requests)
         page.unroute('**/shared-media')
         gaps=page.evaluate("""()=>{
-          const buttons=['scrNotify','mediaMenuToggle','download','backProjects'].map(id=>$(id).getBoundingClientRect());
+          const buttons=['mediaMenuToggle','download','scrNotify','backProjects'].map(id=>$(id).getBoundingClientRect());
           return buttons.slice(1).map((button,index)=>button.left-buttons[index].right);
         }""")
         assert all(0<=gap<=24 for gap in gaps)
@@ -1446,6 +1446,17 @@ def test_candidate_approval(tmp_path,entry):
                 except HTTPException as exc:
                     errors.append(str(exc.detail))
                     return r.fulfill(status=exc.status_code,json=dict(detail=exc.detail))
+        if not name and 'embed=notify' in r.request.url:
+            return r.fulfill(content_type='text/html',body=(TRIAL/'scr-workspace.html').read_text().replace(
+                '<body>','<body data-workspace-mode="employee">'
+                ).replace('<template id="scrCastPlaceholder"></template>',(SITE/'scr-cast-panel.html').read_text()))
+        if name=='projects':
+            return r.fulfill(json=dict(account='fiction',name='测试账号',projects=[
+                dict(id=TASK,name='海岛来信',role='editor',job=JOB,ready=True,has_units=False)]))
+        if name=='bulletin':
+            return r.fulfill(json=dict(project=TASK,announcement={},sections=[
+                dict(key='script',current=1,submitted=None,history=[])
+            ],working_assets=[]))
         if name=='document':
             return r.fulfill(content_type='text/html',body=(TRIAL/'document.html').read_text().replace(
                 '<template id="scrCastPlaceholder"></template>',(SITE/'scr-cast-panel.html').read_text()
@@ -1478,6 +1489,21 @@ def test_candidate_approval(tmp_path,entry):
         page.route('**/*',route)
         page.goto('http://fixture.test/document#'+JOB)
         page.wait_for_function("media.videoWidth===320 && reviewOpen")
+        if entry=='arrow':
+            notify=page.get_by_role('button',name='通知协作')
+            assert notify.evaluate("(button)=>button.previousElementSibling.id==='download'")
+            editor_url=page.url
+            notify.click()
+            dialog=page.get_by_role('dialog',name='通知协作')
+            child=page.frame_locator('#scrNotifyFrame')
+            title=child.get_by_text('台本审校交接',exact=True)
+            title.wait_for()
+            assert dialog.is_visible() and page.url==editor_url
+            assert title.evaluate("e=>getComputedStyle(e.parentElement).backgroundColor")=='rgb(0, 111, 101)'
+            child.get_by_role('textbox',name='补充说明').fill('测试通知')
+            child.get_by_role('button',name='关闭',exact=True).click()
+            dialog.wait_for(state='hidden')
+            assert notify.evaluate('button=>document.activeElement===button')
         frame=page.frame_locator('iframe[src*="source-review"]')
         mark=frame.locator('#manuscriptText [data-cue="1"]').first
         mark.wait_for()

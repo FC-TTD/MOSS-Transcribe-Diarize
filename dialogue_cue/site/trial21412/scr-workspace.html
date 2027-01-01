@@ -310,6 +310,23 @@
  #projectBoard #boardRows .flow summary{padding-left:47px}
  #projectBoard #boardRows .flow .item{margin-left:0}
 }
+body[data-notify-embedded]{margin:0;background:transparent}
+body[data-notify-embedded]>main{display:none}
+body[data-notify-embedded] #projectBoard{
+ width:100%;max-width:none;max-height:100dvh;margin:0;border:0;border-radius:0;box-shadow:none
+}
+body[data-notify-embedded] #projectBoard::backdrop{background:transparent;backdrop-filter:none}
+body[data-notify-embedded] #projectBoard .bar{padding:12px 16px}
+body[data-notify-embedded] #projectBoard #boardClose{background:var(--mint);color:var(--ink)}
+body[data-notify-embedded] #projectBoard .card{margin:0;padding:14px 16px 16px}
+body[data-notify-embedded] #projectBoard .imHeading{background:#006f65;color:#fff;padding:15px 18px;margin:-19px -20px 14px}
+body[data-notify-embedded] #projectBoard .imHeading :is(.imBrand,.imName){color:inherit}
+body[data-notify-embedded] #projectBoard .imHeading .imName{margin:4px 0 0;font-size:14px}
+body[data-notify-embedded] #projectBoard .imHeading .imHeadline{margin:5px 0;font-size:22px}
+@media(max-width:500px){
+ body[data-notify-embedded] #projectBoard .imHeading{margin:-16px -15px 12px}
+ body[data-notify-embedded] #projectBoard .card{padding-inline:12px}
+}
 </style>
 <style>
 .material-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}

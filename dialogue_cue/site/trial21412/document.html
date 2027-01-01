@@ -261,7 +261,7 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  #workspace>aside:not(:has(>.hasPicture))>.timelineTransport{margin-top:8px}
  #lowerPane{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto;flex:1}
  #lowerPane>.timelinePanel{border-top:0;border-radius:0 0 8px 8px;padding-top:0}
- .screen.hasPicture+#pictureDivider{display:block;position:relative;z-index:1;align-self:center;flex:none;width:56px;height:2px;margin-block:-1px;border-radius:2px;background:#809e8f;cursor:row-resize;touch-action:none;user-select:none}
+ #workspace>aside:has(>.screen.hasPicture:not(:fullscreen,.actorExpanded))>#pictureDivider{display:block;position:relative;z-index:1;align-self:center;flex:none;width:56px;height:2px;margin-block:-1px;border-radius:2px;background:#809e8f;cursor:row-resize;touch-action:none;user-select:none}
  #pictureDivider::after{content:'';position:absolute;inset:-6px -16px}
  #pictureDivider:is(:hover,:focus-visible,:active),#workspace.sizingPicture #pictureDivider{background:#3e6451}
  #pictureDivider:focus-visible{outline:1px solid #3e6451;outline-offset:2px}
@@ -465,8 +465,11 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
 #scrDeliveryStatus:not([hidden]),#backProjects:not([hidden]){margin-left:auto}#scrDeliveryStatus:not([hidden])~#backProjects:not([hidden]){margin-left:0}
 .scrEditor header .actions{justify-content:flex-end}
 .scrEditor #scrDeliveryStatus{font-size:13px;overflow-wrap:anywhere}
-.scrEditor #scrNotify:not([hidden]){margin-right:6px}
-@media(max-width:760px){.scrEditor header .actions{gap:5px}.scrEditor #scrDeliveryStatus:not([hidden]){flex:0 1 auto;margin-left:auto}.scrEditor #scrNotify:not([hidden]){margin-right:0}}
+#scrNotifyDialog{width:min(510px,calc(100% - 22px));padding:0;border:1px solid #9fb9ae;border-radius:14px;background:#eff5f1;overflow:hidden}
+#scrNotifyDialog::backdrop{background:#0c241f74}
+#scrNotifyFrame{display:block;width:100%;height:min(650px,calc(100dvh - 30px));border:0}
+#scrNotifyLoading{position:absolute;inset:0;display:grid;place-items:center;color:#284f43;pointer-events:none}
+@media(max-width:760px){.scrEditor header .actions{gap:5px}.scrEditor #scrDeliveryStatus:not([hidden]){flex:0 1 auto;margin-left:auto}}
 .actions:has(#backProjects:not([hidden])) :is(#printScript,#download){margin-inline-start:0}
 #scheduleDelivery button.paperCell{background:transparent;color:inherit;border:0;font:inherit;text-align:inherit;white-space:pre-wrap;width:100%;min-height:1.5em;padding:0}#scheduleDelivery button.paperCell:hover{text-decoration:underline}
 #scheduleDelivery button.paperCell[data-note-empty]{width:auto;min-width:1.5em;text-align:center}
@@ -507,15 +510,15 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 @media(prefers-color-scheme:dark){
  body.scrEditor .panel>header #progress{color:#c4d8cc}
 }
-.screen .bar :is(#openVideoWindow,#actorFull){
+:is(.screen .bar,.pictureTransport) :is(#openVideoWindow,#actorFull){
  color:rgba(245,255,250,.9);background:rgba(232,255,244,.065);
  border-color:rgba(218,244,231,.24);box-shadow:none;transition:background-color .14s,border-color .14s
 }
-.screen .bar :is(#openVideoWindow,#actorFull):is(:hover,:focus-visible){
+:is(.screen .bar,.pictureTransport) :is(#openVideoWindow,#actorFull):is(:hover,:focus-visible){
  color:white;background:rgba(232,255,244,.17);border-color:rgba(218,244,231,.55)
 }
-.screen .bar :is(#openVideoWindow,#actorFull):focus-visible{outline:2px solid #b8f1d5;outline-offset:1px}
-.screen .bar :is(#openVideoWindow,#actorFull):is([aria-pressed=true],:active){
+:is(.screen .bar,.pictureTransport) :is(#openVideoWindow,#actorFull):focus-visible{outline:2px solid #b8f1d5;outline-offset:1px}
+:is(.screen .bar,.pictureTransport) :is(#openVideoWindow,#actorFull):is([aria-pressed=true],:active){
  color:#c0ffe0;background:rgba(128,229,178,.22);border-color:rgba(176,250,209,.65)
 }
 #openVideoWindow{font-size:12px;white-space:nowrap;font-weight:650}
@@ -693,40 +696,99 @@ body.scrEditor #workspace>aside:has(>.screen.hasPicture){
 body.scrEditor #workspace .screen.hasPicture:not(:fullscreen,.actorExpanded){
   border-color:var(--scr-video-border);border-bottom-color:var(--scr-video-controls);border-radius:8px 8px 0 0
 }
-body.scrEditor #workspace .screen.hasPicture~.timelineTransport{
+body.scrEditor #workspace .pictureTransport{
   background:var(--scr-video-controls);color:var(--scr-video-ink);
   border-color:var(--scr-video-border);border-top-color:var(--scr-video-controls);border-radius:0
 }
 body.scrEditor #workspace .screen.hasPicture>.bar{
   background:var(--scr-video-controls)
 }
-body.scrEditor #workspace .screen.hasPicture+#pictureDivider:focus-visible{
+body.scrEditor #workspace>aside:has(>.screen.hasPicture:not(:fullscreen,.actorExpanded))>#pictureDivider:focus-visible{
   outline-color:#b8f1d5
 }
-body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport)
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.pictureTransport)
 :is(#auditionGroup button,#videoControls :is(button,select),#mute,#timingSettingsToggle){
   color-scheme:dark;background:var(--scr-video-button);border-color:#6d8b7e;color:var(--scr-video-ink)
 }
-body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport)
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.pictureTransport)
 :is(#auditionGroup button,#videoControls :is(button,select),#mute,#timingSettingsToggle):is(:hover,:focus-visible):enabled{
   background:var(--scr-video-hover);border-color:#92b8ac
 }
-body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport)
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.pictureTransport)
 :is(#auditionGroup button,#videoControls :is(button,select),#mute,#timingSettingsToggle):focus-visible{
   outline:2px solid #b8f1d5;outline-offset:1px
 }
-body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport)
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.pictureTransport)
 :is(#auditionGroup>.listen[aria-pressed=true],#mute[aria-expanded=true],#timingSettingsToggle[aria-expanded=true]){
   background:#3b6352;color:#dcffec;border-color:#8bbda7
 }
-body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport) #mute[data-muted] svg{
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.pictureTransport) #mute[data-muted] svg{
   color:#c4d8d0
 }
-body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport) #videoControls #play{
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.pictureTransport) #videoControls #play{
   background:#285f49;border-color:#75a48f;color:white
 }
-body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport) #videoControls #play:is(:hover,:focus-visible){
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.pictureTransport) #videoControls #play:is(:hover,:focus-visible){
   background:#397656;border-color:#a5d3be
+}
+#pictureViewport{position:relative;--seek-visible:0;--seek-pointer:none;--seek-edge-visible:1}
+.screen:is(:fullscreen,.actorExpanded) #pictureViewport{display:flex;flex:1;min-height:0}
+.screen.hasPicture #pictureViewport::after{
+  content:"";position:absolute;inset:auto 0 0;height:1px;opacity:var(--seek-edge-visible);pointer-events:none;
+  background:linear-gradient(to right,#567969 0 var(--scr-played,0%),#30463d var(--scr-played,0%) 100%)
+}
+.screen.hasPicture #pictureViewport #seek{
+  position:absolute;inset:auto 10px 3px;width:calc(100% - 20px);height:16px;min-width:0;
+  margin:0;padding:0;border:0;background:transparent;accent-color:#9dcdb0;
+  opacity:var(--seek-visible);pointer-events:var(--seek-pointer);z-index:3;touch-action:none
+}
+#pictureViewport:is([data-touch-seek],:has(#seek:is(:focus-visible,:active))){
+  --seek-visible:1;--seek-pointer:auto;--seek-edge-visible:0
+}
+@media(any-hover:hover){
+  #pictureViewport:hover{--seek-visible:1;--seek-pointer:auto;--seek-edge-visible:0}
+}
+#workspace .screen.hasPicture #pictureViewport #stage.withCaptions .videoCaptions{bottom:max(3%,22px)}
+.screen>.bar #pictureDisplayControls{display:contents}
+.pictureTransport #pictureDisplayControls{display:flex;align-items:center;gap:4px}
+.pictureTransport .timingToolbar{
+  display:grid;grid-template-columns:minmax(max-content,1fr) max-content minmax(max-content,1fr);
+  flex-wrap:nowrap;gap:6px;padding-block:1px 5px
+}
+.pictureTransport #clock{flex:none;color:var(--scr-video-ink);font-variant-numeric:tabular-nums}
+.pictureTransport #videoControls #play{min-width:108px}
+.pictureTransport :is(#auditionGroup,#stepTools,.timingActions){flex:none}
+.pictureTransport .timingToolbar .timingActions{margin-inline-start:0}
+@container (max-width:660px){
+ .pictureTransport .timingToolbar{display:flex;justify-content:space-between}
+ .pictureTransport #videoControls #play{min-width:70px}
+}
+@container (max-width:500px){
+ .pictureTransport .timingToolbar{gap:3px}
+ .pictureTransport #pictureDisplayControls,.pictureTransport .timingToolbar :is(#auditionGroup,#stepTools,.timingActions){gap:2px}
+ .pictureTransport #videoControls #play{min-width:50px}
+ .pictureTransport #stepTools #step{width:38px}
+ .pictureTransport #stepTools #speed{width:38px}
+ .pictureTransport .timingToolbar :is(#openVideoWindow,#actorFull,#mute){width:25px;padding:0;display:inline-grid;place-items:center}
+ .pictureTransport .overlaySizeTrigger{width:25px;padding:0;justify-content:center}
+ .pictureTransport .overlaySizeTrigger .overlayText,.pictureTransport .overlaySizeTrigger::after{display:none}
+ .pictureTransport .overlaySizeTrigger::before{
+  content:"";display:block;width:15px;height:15px;background:currentColor;
+  mask:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6'%3E%3Crect x='2' y='4' width='16' height='12' rx='2'/%3E%3Cpath d='M5 9h4m2 0h4M5 12h10'/%3E%3C/svg%3E")
+ }
+}
+@container (max-width:480px){
+ .pictureTransport .timingToolbar{gap:2px;margin-inline:-5px}
+ .pictureTransport .timingToolbar :is(#auditionGroup,#stepTools,.timingActions,#pictureDisplayControls){gap:1px}
+ .pictureTransport .timingToolbar :is(.cueJump,.listen,#stepBack,#stepNext,#openVideoWindow,#actorFull,#mute,.overlaySizeTrigger){width:20px;min-width:20px;padding:0}
+ .pictureTransport #videoControls #play{min-width:43px;padding-inline:0}
+ .pictureTransport #stepTools :is(#step,#speed){appearance:none;width:23px;text-align:center;padding-inline:0}
+ .pictureTransport .listen{justify-content:center}
+ .pictureTransport .listenLabel{display:none}
+ .pictureTransport #clock{font-size:11px;letter-spacing:-.035em}
+}
+@container (max-width:348px){
+ .pictureTransport .timingToolbar{overflow-x:auto;justify-content:flex-start}
 }
 body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine{color:var(--scr-chrome-text)}
 body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine::before{border-top-color:currentColor}
@@ -768,8 +830,8 @@ main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #caption
 #workspace #stage .castBadge:not(:empty){box-shadow:none}
 .captionContext .actorContextText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
-<main><header><h1 id="name">文稿排时</h1><span id="recDeskTitle" hidden>REC 对白录音复核</span><div class="scrHeaderStatus"><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><span id="pictureProgress" role="status"></span></div><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><button id="printScript" type="button" hidden>打印</button><button type="button" id="mediaMenuToggle" aria-label="媒体文件" aria-haspopup="dialog" aria-controls="qcImportDialog" hidden><span id="mediaMenuName">媒体文件</span></button><button id="download" class="primary" data-export-icon disabled>导出</button><a class="link" id="backProjects" href="./" hidden>项目管理</a></div></header>
-<div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div></div><div id="pictureNotice" hidden><span id="pictureReason" role="status"></span><button type="button" id="pictureRetry" hidden>重试</button><button type="button" id="pictureTools" hidden>打开素材管理</button></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span id="speechOverlay"></span><span class="videoCaptions"><span id="captionPrev" class="captionContext"></span><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span><span id="captionNext" class="captionContext"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div id="playbackVolumePanel" popover="auto"><input id="playbackVolume" type="range" min="0" max="100" step="1" value="100" aria-label="播放音量"></div><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport">
+<main><header><h1 id="name">文稿排时</h1><span id="recDeskTitle" hidden>REC 对白录音复核</span><div class="scrHeaderStatus"><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><span id="pictureProgress" role="status"></span></div><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><button id="printScript" type="button" hidden>打印</button><button type="button" id="mediaMenuToggle" aria-label="媒体文件" aria-haspopup="dialog" aria-controls="qcImportDialog" hidden><span id="mediaMenuName">媒体文件</span></button><button id="download" class="primary" data-export-icon disabled>导出</button><button type="button" id="scrNotify" aria-haspopup="dialog" aria-controls="scrNotifyDialog" hidden>通知协作</button><a class="link" id="backProjects" href="./" hidden>项目管理</a></div></header>
+<div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div></div><div id="pictureNotice" hidden><span id="pictureReason" role="status"></span><button type="button" id="pictureRetry" hidden>重试</button><button type="button" id="pictureTools" hidden>打开素材管理</button></div><div id="pictureViewport"><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span id="speechOverlay"></span><span class="videoCaptions"><span id="captionPrev" class="captionContext"></span><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span><span id="captionNext" class="captionContext"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button></div><div id="playbackVolumePanel" popover="auto"><input id="playbackVolume" type="range" min="0" max="100" step="1" value="100" aria-label="播放音量"></div><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><div id="pictureDisplayControls"><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div></div><div class="timelineTransport">
  <div class="timingToolbar">
   <div id="auditionGroup" role="group" aria-label="区段试听">
    <button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button>
@@ -790,6 +852,7 @@ main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #caption
   </div>
  </div>
 </div>
+<div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div>
 <div id="lowerPane"><div class="settings timelinePanel">
 <button id="exitCandidate" type="button" hidden title="退出待定位预览（Esc）">退出定位</button><p id="locationError" role="alert"></p><p id="locationResult" role="status"></p>
 <div id="locationTools" hidden role="group" aria-label="临时定位"><button id="placeLocation">⌖ 定位此处</button><button id="undoLocation" disabled>↶ 撤销</button><button id="confirmLocation" class="primary">✓ 确认</button><button id="cancelLocation">取消</button></div>
@@ -799,7 +862,7 @@ main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #caption
 <div id="manual" hidden><div class="bar"><button type="button" id="tapPlay" class="primary">▶ 播放</button><button type="button" id="tap">IN·入点</button><button type="button" id="finishTap" title="保存当前拍点并退出手拍模式">✓ 完成手拍</button></div><small id="tapHelp"></small></div>
 </div><details class="settings" id="mediaChapters" hidden open><summary>段落总结 <small id="chapState"></small></summary><div id="chapterItems"></div><button id="makeChapters" hidden>生成总结</button></details><p id="message" role="status"></p><button id="retry" hidden>重试保存</button></div></aside>
 <div id="reviewDivider" role="separator" aria-label="调整视频与原文宽度" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="70" aria-valuenow="54" tabindex="0" title="拖动调整宽度，双击恢复默认"></div>
-<section class="panel"><header><h2 id="listTitle">字幕与时间码</h2><div id="views" class="workspaceTabs" hidden><button id="reviewView" aria-pressed="true">原文对照</button><button id="castView" type="button" aria-pressed="false" hidden>选角与排期</button><button id="subView" aria-pressed="false">交付模式</button><button id="recHandoff" type="button" hidden>提交至 REC 录音</button></div><span id="workbenchPreview" role="status" hidden></span><script src="./workbench-preview.js"></script><span id="submissionTools" hidden><details id="scrRecordingScope" hidden><summary>交接台词范围</summary><label>选定台词（留空为全本）<select id="scrSelectedCues" multiple size="5"></select></label></details><button id="submitEdition" type="button">提交审校版</button><a id="submittedFile" hidden>已提交版</a></span><small id="progress"></small><div class="searchActions"><form id="cueFind" role="search" aria-label="关键词定位"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="findQuery" type="search" aria-label="搜索关键词" placeholder="搜索原文" autocomplete="off"><output id="findCount" aria-live="polite"></output><button type="button" id="findPrev" title="上一处（Shift + Enter）" aria-label="上一处" hidden>↑</button><button type="button" id="findNext" title="下一处（Enter）" aria-label="下一处" hidden>↓</button></form><div class="tools" id="tools"><button id="structureUndo" title="撤销上一步编辑（⌘Z / Ctrl+Z）">撤销</button></div></div></header><button id="upgrade" class="legacy" hidden>用原稿生成逐句副本</button><div class="filterToolbar"><div id="filters" class="filters" role="group" aria-label="交付内容，可多选"></div><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div><section id="displayRecords" aria-label="编辑记录" hidden></section><div id="recExportStaging" hidden></div><div id="deliveryDocuments" hidden><button id="scriptSheet" type="button" aria-pressed="true">定稿台本</button><button id="actorSheet" type="button" aria-pressed="false">排期表</button><button id="captionSheet" type="button" aria-pressed="false">配音字幕表</button><select id="scheduleEdition" aria-label="排期版本" hidden></select><span class="paperActions"><button id="paperRecords" type="button" aria-pressed="false" hidden>编辑记录</button><button id="paperFollow" type="button" class="followToggle" aria-controls="scheduleDelivery" hidden>居中跟随</button></span><a id="scheduleWord" hidden></a><a id="scheduleExcel" hidden></a></div><section id="dialogueReview" hidden aria-label="对白复核"></section><div id="list" aria-label="文稿台词"></div><section id="scheduleDelivery" aria-label="交付预览" hidden></section><div id="scrDocumentReview" hidden><article id="scrOriginalPage" aria-label="原文"></article><aside id="scrReviewDetail" aria-label="逐句批注"></aside></div><template id="scrCastPlaceholder"></template><iframe id="sourceReview" title="原文核对" hidden></iframe><div class="listTransport" id="listTransport" role="toolbar" aria-label="字幕列表播放控制"></div></section></div><p id="loadError" role="alert"></p></main><dialog id="projectDialog" aria-labelledby="projectDialogTitle"><header><h2 id="projectDialogTitle">新建项目</h2><button type="button" id="closeProject" aria-label="关闭新建项目">关闭</button></header><iframe id="projectForm" title="新建项目表单"></iframe></dialog><dialog id="speechDetails" aria-labelledby="speechTitle"><form id="speechForm" method="dialog"><h3 id="speechTitle">新增对白</h3><blockquote class="speechQuote"></blockquote><label hidden>台词<textarea name="dialogue" rows="3" maxlength="12000" required disabled></textarea></label><label>角色<select name="speaker" required></select></label><label hidden>角色名<input name="customRole" maxlength="200"></label><label hidden>上屏提示<textarea name="annotation" rows="2" maxlength="1000"></textarea></label><div class="sortActions"><button class="removeSpeech" value="remove" formnovalidate hidden>移除对白</button> <button type="button" class="dismiss">取消</button> <button class="primary" value="save">确认</button></div></form></dialog><dialog id="printDialog" aria-labelledby="printTitle"><header><h2 id="printTitle">台本打印预览</h2><button type="button" id="closePrint">关闭</button></header><iframe title="台本打印排版"></iframe></dialog>
+<section class="panel"><header><h2 id="listTitle">字幕与时间码</h2><div id="views" class="workspaceTabs" hidden><button id="reviewView" aria-pressed="true">原文对照</button><button id="castView" type="button" aria-pressed="false" hidden>选角与排期</button><button id="subView" aria-pressed="false">交付模式</button><button id="recHandoff" type="button" hidden>提交至 REC 录音</button></div><span id="workbenchPreview" role="status" hidden></span><script src="./workbench-preview.js"></script><span id="submissionTools" hidden><details id="scrRecordingScope" hidden><summary>交接台词范围</summary><label>选定台词（留空为全本）<select id="scrSelectedCues" multiple size="5"></select></label></details><button id="submitEdition" type="button">提交审校版</button><a id="submittedFile" hidden>已提交版</a></span><small id="progress"></small><div class="searchActions"><form id="cueFind" role="search" aria-label="关键词定位"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="findQuery" type="search" aria-label="搜索关键词" placeholder="搜索原文" autocomplete="off"><output id="findCount" aria-live="polite"></output><button type="button" id="findPrev" title="上一处（Shift + Enter）" aria-label="上一处" hidden>↑</button><button type="button" id="findNext" title="下一处（Enter）" aria-label="下一处" hidden>↓</button></form><div class="tools" id="tools"><button id="structureUndo" title="撤销上一步编辑（⌘Z / Ctrl+Z）">撤销</button></div></div></header><button id="upgrade" class="legacy" hidden>用原稿生成逐句副本</button><div class="filterToolbar"><div id="filters" class="filters" role="group" aria-label="交付内容，可多选"></div><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div><section id="displayRecords" aria-label="编辑记录" hidden></section><div id="recExportStaging" hidden></div><div id="deliveryDocuments" hidden><button id="scriptSheet" type="button" aria-pressed="true">定稿台本</button><button id="actorSheet" type="button" aria-pressed="false">排期表</button><button id="captionSheet" type="button" aria-pressed="false">配音字幕表</button><select id="scheduleEdition" aria-label="排期版本" hidden></select><span class="paperActions"><button id="paperRecords" type="button" aria-pressed="false" hidden>编辑记录</button><button id="paperFollow" type="button" class="followToggle" aria-controls="scheduleDelivery" hidden>居中跟随</button></span><a id="scheduleWord" hidden></a><a id="scheduleExcel" hidden></a></div><section id="dialogueReview" hidden aria-label="对白复核"></section><div id="list" aria-label="文稿台词"></div><section id="scheduleDelivery" aria-label="交付预览" hidden></section><div id="scrDocumentReview" hidden><article id="scrOriginalPage" aria-label="原文"></article><aside id="scrReviewDetail" aria-label="逐句批注"></aside></div><template id="scrCastPlaceholder"></template><iframe id="sourceReview" title="原文核对" hidden></iframe><div class="listTransport" id="listTransport" role="toolbar" aria-label="字幕列表播放控制"></div></section></div><p id="loadError" role="alert"></p></main><dialog id="scrNotifyDialog" aria-label="通知协作"><iframe id="scrNotifyFrame" title="通知协作" allow="clipboard-write"></iframe><p id="scrNotifyLoading" role="status">正在读取通知内容…</p></dialog><dialog id="projectDialog" aria-labelledby="projectDialogTitle"><header><h2 id="projectDialogTitle">新建项目</h2><button type="button" id="closeProject" aria-label="关闭新建项目">关闭</button></header><iframe id="projectForm" title="新建项目表单"></iframe></dialog><dialog id="speechDetails" aria-labelledby="speechTitle"><form id="speechForm" method="dialog"><h3 id="speechTitle">新增对白</h3><blockquote class="speechQuote"></blockquote><label hidden>台词<textarea name="dialogue" rows="3" maxlength="12000" required disabled></textarea></label><label>角色<select name="speaker" required></select></label><label hidden>角色名<input name="customRole" maxlength="200"></label><label hidden>上屏提示<textarea name="annotation" rows="2" maxlength="1000"></textarea></label><div class="sortActions"><button class="removeSpeech" value="remove" formnovalidate hidden>移除对白</button> <button type="button" class="dismiss">取消</button> <button class="primary" value="save">确认</button></div></form></dialog><dialog id="printDialog" aria-labelledby="printTitle"><header><h2 id="printTitle">台本打印预览</h2><button type="button" id="closePrint">关闭</button></header><iframe title="台本打印排版"></iframe></dialog>
 <section id="edit" hidden aria-label="本行校对"><form id="editForm"><div class="contentRow"><label>内容<textarea id="words" rows="1" maxlength="12000"></textarea></label><div class="bar"><button class="primary">保存</button><button id="cancel" type="button">取消</button></div></div><div class="metaRow"><label>角色<input id="who" maxlength="200"></label><label>上屏提示<input id="cueNote" maxlength="1000"></label><label id="authorField" hidden>添加者<input id="cueAuthor" maxlength="80" placeholder="姓名或署名" disabled></label><div id="points"><label>IN<input id="start" maxlength="11"></label><label>OUT<input id="end" maxlength="11"></label></div></div><p id="editError" class="wide" role="status"></p></form></section>
 <dialog id="qcImportDialog" aria-labelledby="qcImportTitle">
 <header><h2 id="qcImportTitle">媒体文件 · 素材管理</h2><button id="closeQC" type="button" aria-label="关闭">×</button></header>
@@ -1041,8 +1104,10 @@ function tick(){
  const clock=stamp(t),limit=String(Math.max(1,playbackEnd(),t)),positionText=String(t);
  for(const id of ['clock','list-clock'])if($(id).value!==clock)$(id).value=clock;
  for(const id of ['seek','list-seek']){
-  const node=$(id);if(node.max!==limit)node.max=limit;
+  const node=$(id),changed=node.max!==limit||node.value!==positionText;
+  if(node.max!==limit)node.max=limit;
   if(node.value!==positionText)node.value=positionText;
+  if(id==='seek'&&changed)$('pictureViewport').style.setProperty('--scr-played',(100*t/Number(limit))+'%');
  }
  if(manual)$('tap').disabled=finishingTap||updating||blocked||(!punch&&!pending&&t>=playbackEnd());
  const playing=anchor!==null,play=$('play');
@@ -1833,11 +1898,7 @@ function showSCRDelivery(){
  showReviewFiles();
  const notify=$('scrNotify');
  notify.hidden=!receipt.project||d.scr_role==='reader';
- if(receipt.project){
-  const route='./?task='+encodeURIComponent(receipt.project);
-  $('backProjects').href=route;
-  notify.href=route+'&panel=notify';
- }else notify.removeAttribute('href');
+ if(receipt.project)$('backProjects').href='./?task='+encodeURIComponent(receipt.project);
  renderAdoption(receipt);
 }
 function syncSubmission(){
@@ -2418,7 +2479,7 @@ function mountOverlaySize(root,before,output){
  if(doc!==document)doc.head.append(document.getElementById('scrOverlayControlStyle').cloneNode(true));
  const group=doc.createElement('div'),menuId='scr-caption-overlay-'+output;
  group.className='overlaySize';
- group.innerHTML='<button type="button" class="overlaySizeTrigger" aria-controls="'+menuId+'" aria-expanded="false" popovertarget="'+menuId+'">字幕显示</button><div id="'+menuId+'" class="overlaySizePanel" popover="auto" role="group" aria-label="字幕显示设置"><label><input type="checkbox" data-caption="source">原声转写</label><div class="captionDisplayRow"><label><input type="checkbox" data-caption="dialogue">台词字幕</label><label><input type="checkbox" data-caption="context">上下文</label></div><div class="overlaySizeScale" role="group" aria-label="字幕字号"><button type="button" aria-label="缩小字号">−</button><output aria-live="polite"></output><button type="button" aria-label="放大字号">+</button></div></div>';
+ group.innerHTML='<button type="button" class="overlaySizeTrigger" aria-label="字幕显示" aria-controls="'+menuId+'" aria-expanded="false" popovertarget="'+menuId+'"><span class="overlayText">字幕显示</span></button><div id="'+menuId+'" class="overlaySizePanel" popover="auto" role="group" aria-label="字幕显示设置"><label><input type="checkbox" data-caption="source">原声转写</label><div class="captionDisplayRow"><label><input type="checkbox" data-caption="dialogue">台词字幕</label><label><input type="checkbox" data-caption="context">上下文</label></div><div class="overlaySizeScale" role="group" aria-label="字幕字号"><button type="button" aria-label="缩小字号">−</button><output aria-live="polite"></output><button type="button" aria-label="放大字号">+</button></div></div>';
  const trigger=group.querySelector('.overlaySizeTrigger'),panel=group.querySelector('.overlaySizePanel');
  const [minus,plus]=panel.querySelectorAll('button'),sizeLabel=panel.querySelector('output');
  const sizePref='scr-overlay-size-v1-'+output;
@@ -4440,14 +4501,14 @@ function pictureStatus(event){
  const kind=event.type;
  if(pictureFailure)return showPictureNotice(pictureFailure,true,true);
  if(kind==='emptied'&&requestedPicture&&!media.getAttribute('src')){
-  $('stage').closest('.screen').classList.remove('hasPicture');
+  setPictureAvailable(false);
   return showPictureProgress('正在读取画面信息…');
  }
  const source=d?.scr_media_name||d?.media||'';
  const isVideo=qcKind==='video'||/\.(mov|mp4|m4v|webm|mkv|avi|mxf)(?:[?#]|$)/i.test(source);
  const reset=kind==='loadstart'||kind==='emptied';
  const picture=!reset&&media.videoWidth>0&&media.videoHeight>0;
- $('stage').closest('.screen').classList.toggle('hasPicture',picture);
+ setPictureAvailable(picture);
  if(reset||picture&&!media.error||!isVideo){
   clearTimeout(pictureTimer);pictureCheck?.controller.abort();pictureCheck=null;
  }
@@ -4728,7 +4789,7 @@ function selectQC(source='',frame=null){
  }
  if(!qcKind&&(!d.media||localOnly)){
    releasePicture();media.pause();media.removeAttribute('src');media.load();qcSeek=null;qcResume=false;
-   head=Math.round(at*rate);anchor=null;$('stage').closest('.screen').classList.remove('hasPicture');
+   head=Math.round(at*rate);anchor=null;setPictureAvailable(false);
    showQCTrack();tick();return;
  }
  if(localOnly&&qcKind!=='video'){
@@ -5189,15 +5250,49 @@ mountOverlaySize(actorScreen,$('openVideoWindow'),'main');
 new ResizeObserver(()=>{
  if(d&&intervals&&$('stage').classList.contains('withCaptions'))tick();
 }).observe($('stage'));
-function actorFullLabel(){
- const expanded=!!document.fullscreenElement||actorScreen.classList.contains('actorExpanded');
- const controls=$('videoControls'),audition=$('auditionGroup'),mute=$('mute');
- const toolbar=document.querySelector('.timingToolbar');
- if(expanded&&!actorScreen.contains(controls))actorScreen.querySelector('.bar').prepend(audition,controls,mute);
- if(!expanded&&controls.parentElement!==toolbar){
-  toolbar.prepend(audition,controls);
-  toolbar.querySelector('.timingActions').prepend(mute);
+const playerBar=actorScreen.querySelector(':scope>.bar');
+const pictureViewport=$('pictureViewport'),pictureSeek=$('seek'),pictureDisplay=$('pictureDisplayControls');
+const playerTransport=document.querySelector('.timelineTransport');
+const playerToolbar=playerTransport.querySelector('.timingToolbar');
+const playerActions=playerToolbar.querySelector('.timingActions');
+let hideTouchSeek=0;
+pictureViewport.addEventListener('pointerup',event=>{
+ if(event.pointerType==='mouse'||!actorScreen.classList.contains('hasPicture'))return;
+ pictureViewport.setAttribute('data-touch-seek','');
+ clearTimeout(hideTouchSeek);
+ hideTouchSeek=setTimeout(()=>pictureViewport.removeAttribute('data-touch-seek'),2400);
+});
+function syncPlayerToolbar(expanded=actorScreen.matches(':fullscreen,.actorExpanded')){
+ const picture=actorScreen.classList.contains('hasPicture');
+ const controls=$('videoControls'),audition=$('auditionGroup'),mute=$('mute'),clock=$('clock');
+ if(expanded&&!picture&&controls.parentElement!==playerBar)playerBar.prepend(audition,controls,mute);
+ else if((!expanded||picture)&&controls.parentElement!==playerToolbar){
+  playerToolbar.prepend(audition,controls);
+  playerActions.prepend(mute);
  }
+ if(picture&&pictureSeek.parentElement!==pictureViewport){
+  pictureViewport.append(pictureSeek);
+  audition.prepend(clock);
+  $('stepBack').before($('play'));$('stepNext').before($('step'));
+  $('timingSettingsToggle').before(pictureDisplay);
+ }else if(!picture&&pictureSeek.parentElement!==playerBar){
+  playerBar.append(pictureSeek,clock,pictureDisplay);
+  $('play').before($('stepBack'));$('step').before($('stepNext'));
+  pictureViewport.removeAttribute('data-touch-seek');
+ }
+ playerBar.hidden=picture;
+ playerTransport.classList.toggle('pictureTransport',picture);
+ if(picture&&expanded&&!actorScreen.contains(playerTransport))actorScreen.append(playerTransport);
+ else if((!picture||!expanded)&&actorScreen.contains(playerTransport))$('pictureDivider').before(playerTransport);
+}
+function setPictureAvailable(picture){
+ if(actorScreen.classList.contains('hasPicture')===picture)return;
+ actorScreen.classList.toggle('hasPicture',picture);
+ syncPlayerToolbar();
+}
+function actorFullLabel(){
+ const expanded=actorScreen.matches(':fullscreen,.actorExpanded');
+ syncPlayerToolbar(expanded);
  $('actorFull').setAttribute('aria-pressed',String(!!expanded));
  $('actorFull').title=expanded?'退出全屏':'演员提示全屏';$('actorFull').setAttribute('aria-label',$('actorFull').title);
 }
@@ -5310,7 +5405,8 @@ if(/^\/apps\/scr-wan-test\/(?:candidate|story)\//.test(location.pathname)){
   }
  });
 }
-rangeEditor.listenButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3v10M14 3v10M5.5 4l5.5 4-5.5 4z"/></svg>试听区段';
+rangeEditor.listenButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3v10M14 3v10M5.5 4l5.5 4-5.5 4z"/></svg><span class="listenLabel">试听区段</span>';
+rangeEditor.listenButton.setAttribute('aria-label','试听区段');
 rangeEditor.listenButton.title='循环试听区段，再点停止';
 rangeEditor.listenButton.setAttribute('aria-pressed','false');
 $('nextCue').before(rangeEditor.listenButton);
@@ -5989,6 +6085,30 @@ const restoreColumnWidth=(()=>{
  media.addEventListener('resize',()=>refresh());
  restore();
 }
+const notifyDialog=$('scrNotifyDialog'),notifyFrame=$('scrNotifyFrame'),notifyLoading=$('scrNotifyLoading');
+$('scrNotify').onclick=()=>{
+ const task=d?.scr_delivery?.project;
+ if(!task||d.scr_role==='reader'||notifyDialog.open)return;
+ const route=new URL('./',location.href);
+ route.search=new URLSearchParams({task,panel:'notify',embed:'notify'});
+ notifyLoading.hidden=false;
+ notifyFrame.src=route.href;
+ notifyDialog.showModal();
+};
+notifyDialog.addEventListener('click',event=>{
+ if(event.target!==notifyDialog)return;
+ const {left,top,right,bottom}=notifyDialog.getBoundingClientRect();
+ if(event.clientX<left||event.clientX>right||event.clientY<top||event.clientY>bottom)notifyDialog.close();
+});
+notifyDialog.addEventListener('close',()=>{
+ notifyFrame.removeAttribute('src');
+ $('scrNotify').focus({preventScroll:true});
+});
+window.addEventListener('message',event=>{
+ if(!notifyDialog.open||event.origin!==location.origin||event.source!==notifyFrame.contentWindow)return;
+ if(event.data==='scr-notify-ready')notifyLoading.hidden=true;
+ else if(event.data==='scr-notify-close')notifyDialog.close();
+});
 const creation=$('projectDialog'),projectForm=$('projectForm');
 $('newProject').onclick=async()=>{
  if(!await clean()||reviewOpen&&frame.contentWindow.flushSourceFields&&!await frame.contentWindow.flushSourceFields())return;

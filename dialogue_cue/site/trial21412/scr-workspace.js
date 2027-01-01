@@ -3,6 +3,10 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const stageMode = document.body.dataset.workspaceMode !== 'employee';
 const portal = stageMode ? 'https://script-ttd-studio' : location.origin;
 const linkedEntry = location.pathname === '/scr-workspace/';
+const notifyEmbedded = window.parent!==window &&
+  new URLSearchParams(location.search).get('embed')==='notify' &&
+  new URLSearchParams(location.search).get('panel')==='notify';
+document.body.toggleAttribute('data-notify-embedded',notifyEmbedded);
 const wantedTask = () => {
   const task = new URL(location.href).searchParams.get('task')||wantedDelivery();
   return uuid.test(task) ? task : null;
@@ -2799,6 +2803,18 @@ for (const event of ['pointerdown','keydown']) {
 async function load({keepImport = false} = {}) {
   try {
     const state = await web('projects');
+    if(notifyEmbedded){
+      rows=state.projects;
+      const task=lookup(wantedTask());
+      if(!isTask(task)||!['owner','editor'].includes(task.role)){
+        showEmbeddedNotifyError('当前账号无权查看该任务的协作通知。');
+        return;
+      }
+      el('workspace').dataset.account=state.account;
+      selected=task.id;
+      await showBulletin(null,true);
+      return;
+    }
     if(el('workspace').dataset.account && el('workspace').dataset.account!==state.account){
       if(episodeDialog.open)episodeDialog.close();
       importRuns.clear();samples.clear();episodeStates.clear();clearTimeout(statusTimer);++statusGeneration;reportTask('');
@@ -2845,6 +2861,7 @@ async function load({keepImport = false} = {}) {
       await openTaskReviewExport(legacy);
     }
   } catch (error) {
+    if(notifyEmbedded){showEmbeddedNotifyError(error.message);return;}
     if (error.status === 401) {
       statusGeneration++;clearTimeout(statusTimer);
       if(episodeDialog.open)episodeDialog.close();
@@ -3678,7 +3695,12 @@ function drawNotification(card,message,validate,desk=null,fromDesk=false){
   if(source?.stamp)brand.append(boardNode('time',boardDate(source.stamp).slice(5)));
   const meta=boardNode('div',template.main_title.desc,'imMeta');
   if(source?.author)meta.append('· '+source.author+'提交');
-  body.append(brand,boardNode('div','项目公告','imHeadline'),boardNode('div',message.projectName,'imName'),meta);
+  if(notifyEmbedded){
+    const heading=boardNode('div','','imHeading');
+    heading.append(boardNode('div','SCR 台本','imBrand'),
+      boardNode('div','台本审校交接','imHeadline'),boardNode('div',message.projectName,'imName'));
+    body.append(heading,meta);
+  }else body.append(brand,boardNode('div','项目公告','imHeadline'),boardNode('div',message.projectName,'imName'),meta);
   if(message.files){
     body.append(drawFileComparison(message.files));
   }else{
@@ -3695,6 +3717,7 @@ function drawNotification(card,message,validate,desk=null,fromDesk=false){
   if(pending)target.append(boardNode('span','REC','chip rec'));
   target.append(template.sub_title_text);body.append(target);
   const link=boardNode('a','查看项目公告','imAction');link.href=template.card_action.url;link.append(boardIcon('more'));
+  if(notifyEmbedded){link.target='_blank';link.rel='noopener';}
   box.append(body,link);
   const notice=boardNode('small','复制后，在企微中选择联系人或群聊。','imNotice');
   notice.setAttribute('role','status');
@@ -3827,6 +3850,14 @@ async function updateBoardSummary(task){
     if(serial===summarySequence)box.replaceChildren(boardNode('p','公告暂时无法读取，展开重试','muted'));
   }
 }
+function showEmbeddedNotifyError(text){
+  el('boardTitle').textContent='通知协作';
+  boardMessage.textContent=text;
+  el('boardRefresh').hidden=true;
+  el('boardNotify').hidden=true;
+  if(!boardPanel.open)boardPanel.showModal();
+  window.parent.postMessage('scr-notify-ready',location.origin);
+}
 async function showBulletin(snapshot=null,direct=false){
   const id=selected,task=lookup(id),epoch=++boardRequest;
   if(!task)return;
@@ -3837,6 +3868,10 @@ async function showBulletin(snapshot=null,direct=false){
   togglePreview(false);el('boardNotify').hidden=true;
   boardMessage.textContent='正在读取…';
   if(!boardPanel.open)boardPanel.showModal();
+  if(notifyEmbedded){
+    el('boardTitle').textContent='通知协作';
+    window.parent.postMessage('scr-notify-ready',location.origin);
+  }
   const api='projects/'+id+'/';
   try{
     const data=snapshot??await web(api+'bulletin',{cache:'no-store'});
@@ -3921,4 +3956,4 @@ async function showBulletin(snapshot=null,direct=false){
 el('viewBoard').onclick=()=>{folderMode=false;showBulletin()};
 el('taskNotify').onclick=()=>showBulletin(null,true);
 el('boardClose').onclick=()=>boardPanel.close();
-boardPanel.addEventListener('close',()=>{folderLayout.disconnect();clearTimeout(ageTimer);boardRequest++;folderMode=true;boardContent.replaceChildren();el('boardCard').replaceChildren();});
+boardPanel.addEventListener('close',()=>{if(notifyEmbedded)window.parent.postMessage('scr-notify-close',location.origin);folderLayout.disconnect();clearTimeout(ageTimer);boardRequest++;folderMode=true;boardContent.replaceChildren();el('boardCard').replaceChildren();});

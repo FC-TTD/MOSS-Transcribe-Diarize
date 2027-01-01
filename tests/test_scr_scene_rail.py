@@ -226,7 +226,7 @@ def test_preview_scene_rail(tmp_path):
             "prevCue", "", "nextCue"
         ]
         assert groups[1].locator("button, select").evaluate_all("(controls)=>controls.map(c=>c.id)") == [
-            "stepBack", "play", "stepNext", "step", "speed"
+            "play", "stepBack", "step", "stepNext", "speed"
         ]
         assert groups[2].locator("#mute").count()==1
         controls=page.locator("#docRange > .railControls")
@@ -279,6 +279,18 @@ def test_preview_scene_rail(tmp_path):
         page.wait_for_function("!media.paused && now()>50")
         play.click()
         page.wait_for_function("media.paused")
+        viewport=page.locator("#pictureViewport")
+        seek=viewport.locator("#seek")
+        page.mouse.move(0,0)
+        assert seek.evaluate("e=>getComputedStyle(e).opacity")=="0"
+        assert viewport.evaluate("e=>getComputedStyle(e,'::after').height")=="1px"
+        assert viewport.evaluate("e=>getComputedStyle(e,'::after').opacity")=="1"
+        assert viewport.evaluate("e=>Math.abs(parseFloat(e.style.getPropertyValue('--scr-played'))-100*e.querySelector('#seek').valueAsNumber/Number(e.querySelector('#seek').max))<0.01")
+        viewport.hover()
+        assert seek.evaluate("e=>getComputedStyle(e).opacity")=="1"
+        assert viewport.evaluate("e=>getComputedStyle(e,'::after').opacity")=="0"
+        page.mouse.move(0,0)
+        assert seek.evaluate("e=>getComputedStyle(e).opacity")=="0"
         toolbar.screenshot(path=tmp_path / "SCR播放控制栏-宽屏.png")
         page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-宽屏.png")
         page.set_viewport_size({"width": 390, "height": 900})
