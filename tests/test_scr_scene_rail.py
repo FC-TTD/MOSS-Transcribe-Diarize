@@ -126,6 +126,8 @@ def test_preview_scene_rail(tmp_path):
         label=header.locator(".sceneCardLabel")
         assert label.inner_text()=="场景分析"
         assert label.bounding_box()["x"]<header.locator(".sceneCardCode").bounding_box()["x"]
+        assert header.evaluate("e=>getComputedStyle(e).alignItems")=="baseline"
+        assert header.evaluate("e=>getComputedStyle(e,'::before').alignSelf")=="center"
         assert header.locator(".sceneCardCode").inner_text()=="E03·01"
         assert header.locator(".sceneCardCode").evaluate("e=>getComputedStyle(e).fontWeight")=="400"
         assert header.locator(".sceneCurrentNote").evaluate("e=>getComputedStyle(e).fontWeight")=="400"

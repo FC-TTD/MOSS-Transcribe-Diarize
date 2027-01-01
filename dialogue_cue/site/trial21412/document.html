@@ -88,6 +88,8 @@
 #sourceReview{border:0;flex:1;width:100%;min-height:0}.panel.reviewOpen :is(.filterToolbar,#list,#tools,#progress){display:none}
 .transportTools{display:flex;align-items:center;gap:3px}#videoControls :is(button,select){padding:3px 5px;min-height:30px;font-size:12px}
 .screen .bar{flex-wrap:wrap}.screen .bar #seek{min-width:52px}
+:is(#seek,#list-seek):focus{outline:none}
+:is(#seek,#list-seek):focus-visible{accent-color:#b5e5cd}
 #mediaChapters{padding:0;color:#20362e}#mediaChapters summary{padding:6px 9px;cursor:pointer;font-weight:600}#chapterItems{max-height:22dvh;overflow:auto}#chapterItems button{display:flex;gap:8px;text-align:left;width:100%;border:0;border-top:1px solid #dbe4dd;border-radius:0;font-size:13px}#chapterItems [aria-current=true]{background:#e3efe6}
 @media(max-width:760px){.screen.hasPicture #sourceMedia{height:17dvh}.workspaceTabs button{font-size:12px;padding:3px 6px}}
 .listTransport{display:flex;align-items:center;gap:5px;flex:none;flex-wrap:wrap;padding:5px 8px;background:#eff4f0;border-top:1px solid #c6d5ca}.listTransport input{flex:1;min-width:55px;padding:0;accent-color:#397958}.listTransport :is(select,button){min-height:26px;padding:2px 5px;font-size:12px}.listTransport output{font-size:12px;color:#20362e}
@@ -330,11 +332,11 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .sceneRail button:focus-visible,.sceneScale:focus-visible{outline:2px solid #30664f;outline-offset:-2px}
  .sceneGhost{pointer-events:none;background:#b9daca;border-inline:1px solid #497e68}
  .scenePrompt{position:absolute;inset:2px 5px auto;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:22px;color:#46675a}
- #mediaChapters.sceneCard>summary{display:flex;align-items:center;gap:7px;min-width:0;padding:6px 9px;font-size:13px}
+ #mediaChapters.sceneCard>summary{display:flex;align-items:baseline;gap:7px;min-width:0;padding:6px 9px;font-size:13px}
  #mediaChapters.sceneCard>summary[data-tone]:not([data-tone=""]){background:var(--scene-surface);border-radius:7px 7px 0 0}
  #mediaChapters.sceneCard:not([open])>summary[data-tone]:not([data-tone=""]){border-radius:7px}
  .sceneCard>summary::marker{content:''}
- .sceneCard>summary::before{content:'';flex:none;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid #638075}
+ .sceneCard>summary::before{content:'';flex:none;align-self:center;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid #638075}
  .sceneCard[open]>summary::before{transform:rotate(90deg)}
  .sceneCardLabel{flex:none;color:var(--scene-ink);font:600 12px/1.5 system-ui,sans-serif;white-space:nowrap}
  .sceneCardCode,.sceneCardTime,.sceneCurrentDuration{flex:none;color:var(--scene-ink);font:400 12px/1.5 ui-monospace,monospace;font-variant-numeric:tabular-nums}
@@ -5451,7 +5453,12 @@ window.scrPlaybackShortcut=()=>{
  else togglePlay();
 };
 document.addEventListener('keydown',e=>{
- if(d&&!locked()&&!document.querySelector('dialog[open]'))CueTools.playbackSpace(e,window.scrPlaybackShortcut);
+ if(!d||document.querySelector('dialog[open]'))return;
+ if(e.target.matches?.('#seek,#list-seek')&&!e.target.disabled){
+  CueTools.playbackSpace(e,togglePlay);
+  return;
+ }
+ if(!locked())CueTools.playbackSpace(e,window.scrPlaybackShortcut);
 },true);
 document.addEventListener('keydown',e=>{
  if(!d||locked()||e.defaultPrevented||e.repeat||e.isComposing)return;

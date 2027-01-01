@@ -404,6 +404,17 @@ def test_import_browser(tmp_path):
         page.keyboard.down('Space')
         assert page.evaluate("media.paused")
         page.keyboard.up('Space')
+        seek=page.locator('#seek')
+        seek.focus()
+        assert seek.evaluate('e=>getComputedStyle(e).outlineStyle')=='none'
+        page.evaluate('docRange.failed=true')
+        try:
+            seek.press('Space')
+            page.wait_for_function('!media.paused')
+            seek.press('Space')
+            page.wait_for_function('media.paused')
+        finally:
+            page.evaluate('docRange.failed=false')
         source_time=sheet.locator('[data-sheet-row="4"] .sourceTimecode')
         source_time.click()
         source_time.press('Space')
@@ -469,7 +480,10 @@ def test_import_browser(tmp_path):
         context=menu.get_by_role('checkbox',name='上下文')
         dialogue=menu.get_by_role('checkbox',name='台词字幕')
         assert not context.is_checked()
-        assert abs(context.bounding_box()['y'] - dialogue.bounding_box()['y'])<1
+        assert menu.locator('.captionDisplayRow').evaluate('''row=>{
+          const [dialogue,context]=row.querySelectorAll('input');
+          return Math.abs(context.getBoundingClientRect().y-dialogue.getBoundingClientRect().y)<1;
+        }''')
         context.check()
         assert page.locator('.screen[data-caption-context]').count()==1
         dialogue.uncheck()
