@@ -122,6 +122,7 @@ def test_assigned_script(tmp_path):
         assert b'filename=' not in forms[0] and JOB.encode() in forms[0] and b'1:demo:video' in forms[0] and b'foreign' in forms[0]
         page.reload()
         page.locator('#editScrSettings').click()
+        page.locator('#sharedMediaPanel summary').click()
         page.locator('#sharedMediaChoices input').wait_for()
         page.screenshot(path=tmp_path/'picture.png')
         assert page.locator('#clockMode').input_value()=='picture'

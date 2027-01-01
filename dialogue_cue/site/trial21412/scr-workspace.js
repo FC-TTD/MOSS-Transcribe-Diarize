@@ -1457,6 +1457,7 @@ function autoSelectMedia() {
   if(!input||input.disabled)return;
   clearSharedSelection();
   sharedAsset=asset;
+  el('sharedMediaPanel').open=true;
   input.checked=true;
   // Reuse the same mutually exclusive form state as a manual selection.
   el('importVideo').value=el('importAudio').value='';
@@ -1499,6 +1500,7 @@ function showAssignedLink(id){
     const i=sharedChoices.indexOf(ready[0]);
     const box=el('sharedMediaChoices').querySelectorAll('input')[i];
     if(!box || box.disabled)return;
+    el('sharedMediaPanel').open=true;
     if(ready.length===1)box.click();
     else {box.scrollIntoView({block:'nearest'});box.focus()}
   };
@@ -1526,6 +1528,7 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
   mediaRoute();
   clearSharedSelection();
   el('sharedMediaPanel').hidden = false;
+  if(!refresh)el('sharedMediaPanel').open=!scrSettings||!!previouslySelected;
   el('refreshPool').disabled = true;
   if(refresh || (!scrSettings&&task.source_available)) el('singleSubmit').disabled = true;
   el('sharedMediaStatus').hidden=false;
@@ -1536,6 +1539,7 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
     const result = await web('projects/' + task.id + '/shared-media',{cache:'no-store'});
     if (sequence !== sharedRequest || !singleDialog.open || (scrSettings?.task || singleTask)?.id !== task.id) return;
     sharedChoices=result.choices;
+    if(!sharedChoices.some(item=>item.available))el('sharedMediaPanel').open=true;
     if(!scrSettings && task.source_available){
       task.assignedScript=result.script_name||'';
       void updateSingleImport();
@@ -1543,7 +1547,7 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
     const empty={unassigned:'此任务尚未分配素材，请在项目媒体中勾选 SCR 并保存。',no_role:'已登记素材，尚未分配给台本审校。请勾选 SCR 后保存。',unsupported:'已分配素材，当前格式无法播放，请核对视频格式。'};
     status.textContent = sharedChoices.length ? (sharedChoices.some(v=>v.available)?'勾选视频或原声，服务器直读，无需上传。':'已分配，服务器暂时无法使用。请核对下方文件。')
       : empty[result.availability] ? empty[result.availability]
-      : '当前任务暂无可用音视频。可在下方选文件，或在项目媒体分配给 SCR 后刷新。';
+      : '当前任务暂无可用音视频。可更换音视频，或在项目媒体分配给 SCR 后刷新。';
     const choices = el('sharedMediaChoices');
     const pictures=result.choices.filter(v=>v.kind==='video').sort((a,b)=>a.origin.localeCompare(b.origin));
     if(!refresh && !scrSettings && !previouslySelected && pictures.length && !el('importVideo').files.length && !el('importAudio').files.length){
@@ -1589,11 +1593,15 @@ async function loadSharedMedia(task, previouslySelected, refresh=false) {
       label.append(input, name);
       choices.append(label);
     }
-    if(previouslySelected && !sharedAsset) status.textContent='原勾选素材已变化或不可用，请重新选择。';
+    if(previouslySelected && !sharedAsset){
+      el('sharedMediaPanel').open=true;
+      status.textContent='原勾选素材已变化或不可用，请重新选择。';
+    }
     if((el('importScript').files.length>1 || scrSettings?.book_count && el('importScript').files.length) && !sharedAsset && !el('importVideo').files.length && !el('importAudio').files.length)showBookMedia(true);
   } catch (error) {
     if (sequence !== sharedRequest || !singleDialog.open) return;
     lookupFailed=true;
+    el('sharedMediaPanel').open=true;
     status.textContent = '项目素材库读取失败，请刷新重试。';
   }finally{
     if(sequence===sharedRequest && singleDialog.open && (scrSettings?.task||singleTask)?.id===task.id){
@@ -1739,7 +1747,7 @@ function materialHeading(task,kind,manage){
   el('morePlayback').hidden=true;
   const icon=kind&&el('flowChoices').querySelector('[data-kind="'+kind+'"] svg');
   el('materialIcon').replaceChildren(...(icon?[icon.cloneNode(true)]:[]));
-  el('taskImportTitle').textContent=(flowNames[kind]?flowNames[kind]+' · ':'')+(manage?'素材管理':'导入素材');
+  el('taskImportTitle').textContent=manage?'项目素材管理':'导入素材';
   el('materialContext').textContent=[lookup(task.parent_id)?.name,taskName(task)].filter(Boolean).join(' / ');
 }
 function materialRows(task,kind,settings){
@@ -1911,7 +1919,7 @@ async function openScrSettings(previous) {
     singleDialog.showModal();
     if(!['audio','video'].includes(singleDialog.dataset.fixedSource))void loadSharedMedia(task, previous?.sharedID);
     else {++sharedRequest;loadingChoices=false;sharedChoices=[];el('sharedMediaPanel').hidden=true}
-    if(singleDialog.scrollHeight<=singleDialog.clientHeight){
+    if(singleDialog.scrollHeight<=singleDialog.clientHeight&&new URL(location.href).searchParams.get('focus')==='timecode'){
       el('singleStart').focus({preventScroll:true});
       el('singleStart').setSelectionRange(0, 2);
     }

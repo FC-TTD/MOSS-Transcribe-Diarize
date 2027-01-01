@@ -1209,6 +1209,14 @@ def test_auto_nas_selection(tmp_path,monkeypatch):
         assert page.locator('#importScriptName').get_attribute('title')==name_on_disk
         assert '旧文件.mov' in page.locator('#importVideoName').inner_text()
         assert '旧文件.mov' not in page.locator('#importScriptName').inner_text()
+        assert page.locator('#taskImportDialog h3:visible').all_text_contents()==['播放设置','任务素材','时间码']
+        assert page.locator('#importMaterials').evaluate('e=>Boolean(e.querySelector("#importScriptRow").compareDocumentPosition(e.querySelector("#sharedMediaPanel"))&Node.DOCUMENT_POSITION_FOLLOWING)')
+        for scheme,w in (('dark',390),('light',1300)):
+            page.emulate_media(color_scheme=scheme)
+            page.set_viewport_size(dict(width=w,height=840))
+            assert page.locator('#singleSubmit').evaluate('e=>e.getBoundingClientRect().bottom<=innerHeight')
+            page.screenshot(path=tmp_path/f'material-settings-{scheme}.png')
+        page.set_viewport_size(dict(width=390,height=840))
         page.locator('#importAudio').set_input_files(media)
         shared()
         assert page.evaluate('document.querySelector("#taskImportDialog").scrollWidth<=innerWidth')

@@ -278,19 +278,30 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         page.locator("#closeQC").click()
         page.reload()
         page.locator("#mediaMenuToggle").click()
-        page.locator("#reelPlaylist").select_option("1")
+        page.locator("#mediaEpisodeTree").get_by_role("button",name="R2 · R2.mp4",exact=False).click()
         page.wait_for_function("qcSeek===null && stamp(now())==='02:00:00:12'")
         assert page.locator('#qcSourceChoice input[value="original"]').is_checked()
         assert page.locator("#sourceHeader button,#sourceHeader a").count() == 0
+        page.locator("#mediaMenuToggle").click()
         for scheme, width in (("light", 1360), ("dark", 390)):
             page.emulate_media(color_scheme=scheme)
             page.set_viewport_size(dict(width=width, height=900))
             assert page.locator("#mediaMenuName").inner_text() == "R2.mp4"
-            assert page.locator("#reelPlaylist").is_visible()
-            assert page.locator("#qcImportDialog #qcReviewFiles").is_visible()
-            assert page.locator("#mediaMenuPanel").evaluate("el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth}")
+            assert page.locator("#mediaEpisodeTree button[aria-current=true]").inner_text().startswith("R2 · R2.mp4")
+            assert page.locator("#qcImportDialog").is_hidden()
+            assert page.locator("#mediaFileMenu").evaluate("el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}")
+            assert page.locator("#mediaSettingsEntry").is_visible()
             page.screenshot(path=D / f"playlist-{scheme}.png")
-        assert page.locator("#mediaEpisodes option").all_text_contents() == ["第 1 集", "第 2 集"]
+        assert page.locator("#mediaEpisodeTree summary").all_text_contents() == ["第 1 集", "第 2 集"]
+        page.locator("#mediaEpisodeTree summary").last.click()
+        second_episode=page.locator("#mediaEpisodeTree details").last
+        second_episode.get_by_role("button",name="R2 · R2.mp4",exact=False).wait_for()
+        page.keyboard.press("Escape")
+        page.locator("#mediaFileMenu").wait_for(state="hidden")
+        page.locator("#mediaMenuToggle").click()
+        page.locator("#mediaSettingsEntry").click()
+        assert page.locator("#qcImportDialog #qcReviewFiles").is_visible()
+        assert page.locator("#openProjectMaterials").get_attribute("href")=="./?task=mock&panel=material-settings"
         menu_writes = []
         page.on("request",lambda req:menu_writes.append(req.url) if req.method!="GET" else None)
         alias = D/"R2-local.mp4"
@@ -306,6 +317,15 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         assert page.evaluate("stamp(now())") == "02:00:00:12"
         assert not menu_writes
         page.locator("#qcImportDialog").press("Escape")
+        assert page.locator("#mediaMenuToggle").evaluate("el=>el===document.activeElement")
+        page.locator("#mediaMenuToggle").click()
+        if second_episode.get_attribute("open") is None:
+            second_episode.locator("summary").click()
+        second_episode.get_by_role("button",name="R2 · R2.mp4",exact=False).click()
+        page.wait_for_url("**/document?reel=2#"+ "c"*32)
+        page.wait_for_function("key==='c'.repeat(32)&&media.readyState>=2&&stamp(now())==='02:00:00:00'")
+        assert page.locator("#name").inner_text()=="另一集台本"
+        page.goto("http://fixture.test/document#"+"a"*32)
         assert page.locator('#scrNotify').is_visible()
         workspace_url = page.url
         page.locator('#scrNotify').click()
@@ -402,7 +422,8 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         assert result["writes"]==[["foreign_review","line-1",result["initial"]],
                                    ["accept_match","line-2",result["initial"]+1]]
         page.locator("#mediaMenuToggle").click()
-        page.locator("#mediaEpisodes").select_option("c"*32)
+        page.locator("#mediaEpisodeTree").get_by_text("第 2 集",exact=True).click()
+        page.locator("#mediaEpisodeTree").get_by_role("button",name="打开第 2 集",exact=True).click()
         page.locator("#name").filter(has_text="另一集台本").wait_for()
         assert page.evaluate("key") == "c"*32
         assert not errors, errors

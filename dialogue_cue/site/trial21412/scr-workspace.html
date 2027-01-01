@@ -6,7 +6,7 @@
   <title>台本审校 · 项目管理</title>
   <link rel="stylesheet" href="./scr-workspace.css">
   <script src="./scr-review-settings.js" defer></script>
-  <script src="./scr-workspace.js?v=transcript-workflow-1" defer></script>
+  <script src="./scr-workspace.js?v=material-groups-1" defer></script>
   <link rel="stylesheet" href="./scr-source-table.css">
   <script src="./cue-tools.js" defer></script>
   <script src="./scr-delivery.js" defer></script>
@@ -350,6 +350,8 @@ body[data-notify-embedded] #projectBoard .card>.imCopy{margin-inline:auto 0}
 #singleImport .material-name button.allocated{font-size:14px;text-align:left;border:none;background:none;color:var(--accent);padding:3px 0;white-space:normal;text-decoration:underline;text-underline-offset:3px}
 #singleImport .material-name button.allocated:disabled{color:var(--muted);text-decoration:none}
 #sharedMediaPanel{padding:4px 0 10px;border-bottom:1px solid var(--line)}
+#sharedMediaPanel summary{cursor:pointer;font-size:14px;line-height:1.45}
+#sharedMediaPanel summary .import-hint{margin-inline-start:4px}
 .pool-header{display:flex;align-items:center;gap:8px}
 #refreshPool{font-size:13px;margin-left:auto;padding:4px 10px}
 #sharedMediaChoices{max-height:min(25dvh,185px);overflow:auto}
@@ -488,7 +490,21 @@ body[data-notify-embedded] #projectBoard .card>.imCopy{margin-inline:auto 0}
 #reviewSettingsDialog .reviewFiles{gap:12px;margin:10px 0 0}
 #reviewSettingsDialog #reviewInputs{min-width:0}
 #reviewSettingsDialog audio{width:100%;margin-top:14px}
-#singleImport #sharedMediaPanel{padding:12px;margin-top:0}
+#taskImportDialog{padding:0;--material-card:color-mix(in srgb,var(--white) 94%,var(--accent))}
+#taskImportDialog .material-heading{padding:18px 20px;border-bottom:1px solid var(--line);background:var(--selection)}
+#taskImportDialog #singleImport{margin:0;padding:14px 18px 0}
+#taskImportDialog .materialSection{margin:0;padding:12px 14px;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--material-card)}
+#taskImportDialog .materialSection h3,#taskImportDialog .playback-actions h3{margin:0;font-size:15px;line-height:1.4;font-weight:700}
+#taskImportDialog #importMaterials{padding:12px 14px;border:1px solid var(--line)}
+#taskImportDialog .materialTaskType:has(#importScenarioField[hidden]),#taskImportDialog .materialClock:has(#singleSettings[hidden]):has(#timecodeHint[hidden]){display:none}
+#taskImportDialog .materialClock #singleSettings{margin:8px 0 0}
+#taskImportDialog .materialClock #timecodeHint{margin:8px 0 0}
+#taskImportDialog .playback-actions{justify-content:flex-start;margin:12px 18px 0;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--material-card)}
+#taskImportDialog .playback-actions a{text-underline-offset:3px}
+#taskImportDialog .playback-actions h3{margin-inline-end:auto}
+#singleImport #sharedMediaPanel{padding:9px 10px;margin-top:10px;border:1px solid var(--line);border-radius:7px;background:var(--white)}
+#taskImportDialog .import-dialog-footer{position:sticky;bottom:0;z-index:1;background:var(--white);margin-inline:-18px;padding:10px 18px;border-top:1px solid var(--line)}
+#taskImportDialog .materialClock #singleStart,#taskImportDialog .materialClock #sheetZero{font-variant-numeric:tabular-nums}
 #taskDetail .assetBar{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 #taskDetail .assetBar:has(> :not([hidden])){margin-bottom:10px}
 #taskDetail .assetBar button{font-size:15px;margin:0}
@@ -497,7 +513,12 @@ body[data-notify-embedded] #projectBoard .card>.imCopy{margin-inline:auto 0}
  #singleImport #importMaterialHint,#reviewSettingsDialog .reviewBasis,.materialActions button:enabled:hover{background:color-mix(in srgb,var(--tone) 23%,var(--white))}
 }
 @media(max-width:560px){
- #taskImportDialog,#reviewSettingsDialog{padding:16px}
+ #reviewSettingsDialog{padding:16px}
+ #taskImportDialog .material-heading{padding:12px}
+ #taskImportDialog #singleImport{padding:10px 10px 0}
+ #taskImportDialog .playback-actions{margin:10px 10px 0}
+ #taskImportDialog .import-dialog-footer{margin-inline:-10px;padding-inline:10px}
+ #taskImportDialog .materialSection,#taskImportDialog #importMaterials{padding:9px 10px}
  #singleImport .material-row,#reviewSettingsDialog .reviewFileRow{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
  #singleImport .material-row>.material-name,#singleImport .mediaNames,#reviewSettingsDialog .reviewFileRow :is(output,.docPurpose){grid-column:1/-1;grid-row:2}
  #singleImport .materialActions,#reviewSettingsDialog .materialActions{grid-column:2;grid-row:1;gap:3px}
@@ -788,11 +809,13 @@ body:has(#workspace:not([hidden])) > .header #logout{
       <button type="button" id="managePins" hidden>公告指定版本</button>
     </div>
     <div class="playback-actions" id="playbackActions">
+      <h3>播放设置</h3>
       <a id="manageReels" hidden>播放列表与首帧时间码</a>
       <div class="localAction"><a id="localPlayback" hidden>关联本地视频</a><button type="button" aria-label="关联本地视频说明" title="远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。" popovertarget="playbackHelp">ⓘ</button><span popover id="playbackHelp" style="max-width:min(300px,80vw);padding:14px;border:1px solid #84988e;border-radius:8px;font-size:14px;line-height:1.65">远程审阅可选同一剪辑的水印版，文件名和大小可以不同。仅在本机播放，不会上传或替换项目视频。</span></div>
       <form method="dialog" id="closePlayback" hidden><button>关闭</button></form>
     </div>
     <form id="singleImport">
+      <section class="materialSection materialTaskType" aria-label="任务类型设置">
       <label id="importScenarioField" class="import-mode">任务类型
         <select id="importScenario" required autofocus>
           <option value="">请选择项目类型</option>
@@ -800,18 +823,11 @@ body:has(#workspace:not([hidden])) > .header #logout{
           <option value="original">中文片配音</option><option value="video">音视频转文档</option>
         </select>
       </label>
-      <fieldset class="import-materials" id="importMaterials" disabled>
-        <legend>素材</legend>
+      </section>
+      <fieldset class="import-materials materialSection" id="importMaterials" disabled>
+        <legend>任务素材</legend>
+        <h3 aria-hidden="true">任务素材</h3>
         <p id="currentScrMedia" class="import-hint" hidden></p>
-        <div class="shared-media" id="sharedMediaPanel" hidden>
-          <div class="pool-header">
-            <strong id="sharedMediaCaption">项目素材库</strong>
-            <span class="import-hint">服务器直读 NAS</span>
-            <button type="button" id="refreshPool" aria-label="刷新项目素材库">刷新</button>
-          </div>
-          <div id="sharedMediaChoices" aria-labelledby="sharedMediaCaption" role="group"></div>
-          <p class="import-hint" id="sharedMediaStatus" role="status"></p>
-        </div>
         <div class="material-row" id="importMediaRow">
           <label id="sourceHeading" for="importMedia">音视频</label>
           <div class="mediaNames"><span id="importVideoName" class="material-name">未选择</span><span id="importAudioName" class="material-name" hidden>未选择</span></div>
@@ -825,10 +841,18 @@ body:has(#workspace:not([hidden])) > .header #logout{
           <input id="importScript" type="file" aria-label="选择文档" accept=".txt,.doc,.docx,.pdf,.rtf,.odt,.xlsx,.xls,.csv,.srt,.pptx,.md">
           <button type="button" data-pick="importScript" aria-label="选择文档">选择文档</button>
         </div>
+        <details class="shared-media" id="sharedMediaPanel" hidden>
+          <summary><strong id="sharedMediaCaption">项目素材库</strong> <span class="import-hint">NAS 直读</span></summary>
+          <div class="pool-header"><button type="button" id="refreshPool" aria-label="刷新项目素材库">刷新</button></div>
+          <div id="sharedMediaChoices" aria-labelledby="sharedMediaCaption" role="group"></div>
+          <p class="import-hint" id="sharedMediaStatus" role="status"></p>
+        </details>
         <p class="import-hint" id="mediaRoute" role="status"></p>
         <div id="keepCutRow" hidden><label><input type="checkbox" id="keepCut"> 我确认仅更换水印等画面，剪辑与原声完全一致，保留现有匹配</label></div>
         <p class="import-hint" id="importMaterialHint">视频和音频任选其一，至少选择一份素材。</p>
       </fieldset>
+      <section class="materialSection materialClock" aria-labelledby="materialClockTitle">
+      <h3 id="materialClockTitle">时间码</h3>
       <div class="settings-grid" id="singleSettings" hidden>
         <label id="singleModeField" class="destination">对本方式
           <select id="singleMode" aria-describedby="singleModeHint">
@@ -853,6 +877,7 @@ body:has(#workspace:not([hidden])) > .header #logout{
         </div>
       </div>
       <p class="import-hint" id="timecodeHint" hidden></p>
+      </section>
       <div class="import-dialog-footer">
         <div class="single-import-feedback">
           <p class="muted" id="singleFeedback" role="status"></p>
