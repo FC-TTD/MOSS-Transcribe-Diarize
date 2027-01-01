@@ -92,6 +92,11 @@ def test_local_reels_and_one_click_delivery(tmp_path):
                     "<title>", '<meta name="ttd-scr-workspace" content="1"><title>'
                 ),
             )
+        if not path and "embed=notify" in r.request.url:
+            return r.fulfill(content_type="text/html", body=(
+                '<button onclick="parent.postMessage(\'scr-notify-close\',location.origin)">关闭</button>'
+                '<script>parent.postMessage("scr-notify-ready",location.origin)</script>'
+            ))
         if path == "rec-receipt":
             return r.fulfill(json=dict(project="mock",submitted=3,adopted=3,
                 adoption=dict(version=3,name="录音乙",at=1797312000)) if posts else dict(project="mock"))
@@ -302,7 +307,14 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         assert not menu_writes
         page.locator("#qcImportDialog").press("Escape")
         assert page.locator('#scrNotify').is_visible()
-        assert page.locator('#scrNotify').get_attribute('href')=='./?task=mock&panel=notify'
+        workspace_url = page.url
+        page.locator('#scrNotify').click()
+        assert page.get_by_role('dialog',name='通知协作').is_visible()
+        assert page.locator('#scrNotifyFrame').get_attribute('src')=='http://fixture.test/?task=mock&panel=notify&embed=notify'
+        assert page.url==workspace_url
+        page.frame_locator('#scrNotifyFrame').get_by_role('button',name='关闭').click()
+        page.get_by_role('dialog',name='通知协作').wait_for(state='hidden')
+        assert page.locator('#scrNotify').evaluate('e=>e===document.activeElement')
         # A watermarked local encode uses the project clock even if its own
         # name, length and embedded first frame differ. No server write.
         data.update(media="server-master.mov",duration=200)

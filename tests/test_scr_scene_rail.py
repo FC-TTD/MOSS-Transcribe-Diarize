@@ -168,18 +168,20 @@ def test_preview_scene_rail(tmp_path):
         assert role_badge.evaluate("e=>getComputedStyle(e).borderRadius")=="4px"
         assert role_badge.evaluate("e=>getComputedStyle(e).fontWeight")=="600"
         assert role_badge.evaluate("e=>getComputedStyle(e).fontSize")==header.locator(".sceneCurrentNote").evaluate("e=>getComputedStyle(e).fontSize")
-        assert first_block.evaluate("e=>getComputedStyle(e).boxShadow").startswith(
-            first_block.locator(".sceneName").evaluate("e=>getComputedStyle(e).color"))
+        assert first_block.evaluate("e=>getComputedStyle(e).boxShadow")=="none"
+        assert first_block.evaluate("e=>getComputedStyle(e).borderBottomWidth")=="0px"
         switcher.click()
         assert scene_list.is_visible()
         assert switcher.get_attribute("aria-expanded")=="true"
-        assert scene_list.get_by_role("button").count()==2
+        assert scene_list.get_by_role("button").count()==1
+        assert header.get_attribute("data-playing-scene") is not None
         page.locator("#workspace > aside").screenshot(path=tmp_path / "场景列表-展开.png")
-        assert scene_list.locator('[aria-current="true"]').inner_text().find("示例角色在楼道")>=0
         scene_list.get_by_role("button", name="车内", exact=False).click()
-        page.wait_for_function("now()===90 && document.querySelector('.sceneCurrentNote').textContent==='车内交接通行证。'")
-        assert header.locator(".sceneCardCode").inner_text()=="E03·02"
-        header.click()
+        page.wait_for_function("now()===90 && document.querySelector('.sceneCardItem[aria-current=true]').textContent.includes('车内交接通行证。')")
+        assert header.locator(".sceneCardCode").inner_text()=="E03·01"
+        assert header.get_attribute("data-playing-scene") is None
+        header.locator('.sceneCardLabel').click()
+        page.wait_for_function("document.querySelector('summary .sceneCardCode').textContent==='E03·02'")
         page.evaluate("gotoFrame(88);run()")
         page.wait_for_function("!sourceMedia.paused && now()>=90 && document.querySelector('.sceneCurrentNote').textContent==='车内交接通行证。'")
         assert header.evaluate('e=>getComputedStyle(e).backgroundColor')==page.locator('.sceneBlock').nth(1).evaluate('e=>getComputedStyle(e).backgroundColor')
@@ -223,7 +225,7 @@ def test_preview_scene_rail(tmp_path):
             assert abs(preceding["y"] + preceding["height"] / 2 -
                        following["y"] - following["height"] / 2) <= 1
         assert groups[0].locator("button").evaluate_all("(buttons)=>buttons.map(b=>b.id)") == [
-            "prevCue", "", "nextCue"
+            "prevCue", "nextCue", ""
         ]
         assert groups[1].locator("button, select").evaluate_all("(controls)=>controls.map(c=>c.id)") == [
             "play", "stepBack", "step", "stepNext", "speed"
