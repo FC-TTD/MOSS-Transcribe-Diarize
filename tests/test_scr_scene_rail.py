@@ -84,6 +84,9 @@ def test_preview_scene_rail(tmp_path):
         def model():
             return page.evaluate("docRange.sceneRail.scenes")
 
+        assert page.evaluate("docRange.sceneRail.segmentsFromScript([{section:'场一',scene_range:[2,61]}],[[12,48]],100)")==[
+            dict(a=2,b=61,title="场一",source="script",tone=0)
+        ]
         assert [(s["title"], s["a"], s["b"]) for s in model()] == [
             ("01 楼道", 0, 50), ("02 车内", 90, 150)
         ]

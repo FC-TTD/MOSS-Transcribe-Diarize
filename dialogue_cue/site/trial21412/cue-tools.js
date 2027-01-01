@@ -677,8 +677,9 @@ class ScrSceneRail {
    const title=String(row.section??'').trim();
    if(!title||/^R\d+$/i.test(title)){last=null;return}
    if(last?.title!==title){last={title,a:Infinity,b:-Infinity};groups.push(last)}
-   const pair=intervals[index];
-   if(!pair||!Number.isSafeInteger(pair[0])||!Number.isSafeInteger(pair[1])||pair[1]<=pair[0])return;
+   const valid=pair=>pair&&Number.isSafeInteger(pair[0])&&Number.isSafeInteger(pair[1])&&pair[0]>=0&&pair[1]>pair[0];
+   const pair=valid(row.scene_range)?row.scene_range:intervals[index];
+   if(!valid(pair))return;
    last.a=Math.min(last.a,pair[0]);last.b=Math.max(last.b,pair[1]);
   });
   const result=[];
