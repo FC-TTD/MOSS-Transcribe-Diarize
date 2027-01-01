@@ -451,6 +451,18 @@ def test_import_browser(tmp_path):
 
         overlay_frame=page.evaluate('now()')
         menu=caption_menu(page)
+        context=menu.get_by_role('checkbox',name='上下文')
+        dialogue=menu.get_by_role('checkbox',name='台词字幕')
+        assert not context.is_checked()
+        assert abs(context.bounding_box()['y'] - dialogue.bounding_box()['y'])<1
+        context.check()
+        assert page.locator('.screen[data-caption-context]').count()==1
+        dialogue.uncheck()
+        assert context.is_disabled()
+        assert not page.locator('#stage .captionContext:visible').count()
+        dialogue.check()
+        assert context.is_checked()
+        context.uncheck()
         group=menu.locator('.overlaySizeScale')
         larger=group.locator('button[aria-label="放大字号"]')
         smaller=group.locator('button[aria-label="缩小字号"]')
@@ -515,6 +527,12 @@ def test_import_browser(tmp_path):
         popup=opened.value
         popup.set_default_timeout(4000)
         popup_menu=caption_menu(popup)
+        popup_context=popup_menu.get_by_role('checkbox',name='上下文')
+        assert not popup_context.is_checked()
+        popup_context.check()
+        assert popup.locator('main[data-caption-context]').count()==1
+        assert page.locator('.screen[data-caption-context]').count()==0
+        popup_context.uncheck()
         popup_menu.get_by_role('button',name='放大字号').click()
         assert popup.locator('.overlaySize output').text_content()=='110%'
         assert group.locator('output').inner_text()=='100%'

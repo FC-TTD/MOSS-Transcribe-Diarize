@@ -13,6 +13,11 @@ video{width:100%;height:100%;object-fit:contain;min-height:0}
 .caption:empty,#message:empty{display:none}
 #captionStack{position:absolute;bottom:max(7%,48px);width:94%;max-height:36%;overflow:auto;display:flex;flex-direction:column;align-items:center;pointer-events:none}
 #captionStack .caption{position:static;max-width:min(90%,calc(var(--reading-width,24em) + 16px))}
+main[data-caption-context] #captionStack:has(.captionContext:not(:empty)){
+ width:max-content;max-width:94%;max-height:50%;padding:3px 8px;border-radius:4px;
+ background:var(--scr-caption-background);font-size:max(12px,calc(clamp(12px,2.15vw,32px) * var(--overlay-size,1)))
+}
+main[data-caption-context] #captionStack:has(.captionContext:not(:empty)) .caption{background:transparent}
 .caption{overflow-wrap:anywhere;font-size:max(12px,calc(clamp(12px,2.15vw,32px) * var(--overlay-size,1)))}
 #speech{width:max-content;font-size:min(var(--speech-fit,100px),max(12px,calc(clamp(12px,2.15vw,32px) * var(--overlay-size,1))));top:3%;left:50%;transform:translateX(-50%);max-height:36%;overflow:hidden;color:#ffe6ae}
 main:has(#message:not(:empty)) #speech{top:max(3%,48px)}
@@ -27,7 +32,10 @@ main:has(.overlaySize) #message{bottom:auto;top:10px}
   <video id="picture" muted playsinline></video>
   <p id="speech" class="caption"></p>
   <div id="captionStack">
-  <p id="dialogue" class="caption"></p></div>
+    <span id="captionPrev" class="captionContext"></span>
+    <p id="dialogue" class="caption"></p>
+    <span id="captionNext" class="captionContext"></span>
+  </div>
   <p id="message" role="status"></p>
   <button type="button" id="fullscreen">全屏</button>
 </main>
