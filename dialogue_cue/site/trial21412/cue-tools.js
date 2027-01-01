@@ -703,11 +703,13 @@ class ScrSceneRail {
  redraw(){
   for(const block of this.blocks.values())block.remove();
   this.blocks.clear();
-  for(const scene of this.scenes){
+  for(const [index,scene] of this.scenes.entries()){
    const block=document.createElement('div');block.className='sceneBlock';
-   block.innerHTML='<button type="button" class="sceneName"></button><button type="button" class="sceneGrip" data-edge="a" aria-label="调整分场入点"></button><button type="button" class="sceneGrip" data-edge="b" aria-label="调整分场出点"></button>';
+   block.innerHTML='<button type="button" class="sceneName"><span class="sceneNumber" aria-hidden="true"></span></button><button type="button" class="sceneGrip" data-edge="a" aria-label="调整分场入点"></button><button type="button" class="sceneGrip" data-edge="b" aria-label="调整分场出点"></button>';
    block.scene=scene;block.dataset.tone=scene.tone;
    const name=block.firstElementChild;
+   const number=scene.title.match(/^(?:第\s*|手动分场\s+)?(\d{1,4}[A-Z]?)(?=\s|场|[.、-]|$)/i)?.[1];
+   name.firstElementChild.textContent=(number||String(index+1)).padStart(2,'0');
    name.onclick=()=>{this.select(scene);this.options.seek(scene.a)};
    name.ondblclick=()=>{if(this.options.canListen())this.options.listen(scene)};
    this.scale.append(block);this.blocks.set(scene,block);
@@ -798,16 +800,19 @@ class ScrSceneRail {
  render(){
   const {lo,hi,span,position}=this.range;
   if(!span||!this.source)return;
+  const pixelsPerFrame=this.scale.clientWidth/span;
   for(const [scene,block] of this.blocks){
    const {a,b}=this.drag?.scene===scene?this.drag.proposed:scene;
    block.hidden=a>=hi||b<=lo;
    if(block.hidden)continue;
    block.dataset.active=String(scene===this.selected);
    block.dataset.current=String(a<=position&&position<b);
-   block.dataset.source=scene.source;
    block.firstElementChild.setAttribute('aria-pressed',String(scene===this.selected));
-   block.style.left=(Math.max(a,lo)-lo)*100/span+'%';
-   block.style.width=(Math.min(b,hi)-Math.max(a,lo))*100/span+'%';
+   const visibleStart=Math.max(a,lo),visibleLength=Math.min(b,hi)-visibleStart;
+   block.style.left=(visibleStart-lo)*100/span+'%';
+   block.style.width=visibleLength*100/span+'%';
+   const number=block.firstElementChild.firstElementChild;
+   number.hidden=visibleLength*pixelsPerFrame<number.textContent.length*7+8;
    block.children[1].hidden=a<lo;block.children[2].hidden=b>hi;
   }
   const ghost=this.drag&&!this.drag.scene&&this.drag.proposed;

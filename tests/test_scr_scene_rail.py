@@ -86,8 +86,8 @@ def test_preview_scene_rail(tmp_path):
         rect = scale.bounding_box()
         lane = page.locator("#docRange .rangeViewport").bounding_box()
         assert abs(rect["x"] - lane["x"]) <= 1
-        assert rect["height"] == 26
-        assert page.locator(".sceneRail").bounding_box()["height"] == 26
+        assert rect["height"] == 24
+        assert page.locator(".sceneRail").bounding_box()["height"] == 24
         assert page.locator("#docRange .rangeHead strong").count() == 0
 
         def frame_x(at):
@@ -106,7 +106,11 @@ def test_preview_scene_rail(tmp_path):
         assert not card.evaluate("e=>e.open")
         assert not scene_list.is_visible()
         assert header.locator(".sceneCurrentTitle").inner_text()=="01 楼道"
-        assert page.locator(".sceneName").first.inner_text()==""
+        assert page.locator(".sceneName").all_inner_texts()==["01","02"]
+        first_block=page.locator(".sceneBlock").first
+        assert first_block.evaluate("e=>getComputedStyle(e).borderRadius")== "0px"
+        assert first_block.evaluate("e=>getComputedStyle(e).borderRightWidth")== "1px"
+        assert abs(page.locator('#docRange .rangeAxis').bounding_box()["y"]+page.locator('#docRange .rangeAxis').bounding_box()["height"]-rect["y"])<1
         assert header.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")==page.locator(".sceneBlock").first.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")
         header.click()
         assert scene_list.is_visible()
@@ -149,7 +153,7 @@ def test_preview_scene_rail(tmp_path):
 
         page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-宽屏.png")
         page.set_viewport_size({"width": 420, "height": 900})
-        assert page.locator(".sceneRail").bounding_box()["height"] == 26
+        assert page.locator(".sceneRail").bounding_box()["height"] == 24
         page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-窄屏.png")
         page.reload()
         page.wait_for_function("docRange.sceneRail?.scenes.length===3")
