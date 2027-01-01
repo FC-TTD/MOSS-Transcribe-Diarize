@@ -253,9 +253,11 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  #workspace>aside:not(:has(>.hasPicture))>.timelineTransport{margin-top:8px}
  #lowerPane{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto;flex:1}
  #lowerPane>.timelinePanel{border-top:0;border-radius:0 0 8px 8px;padding-top:0}
- .screen.hasPicture+#pictureDivider{display:grid;place-items:center;flex:none;height:12px;cursor:row-resize;touch-action:none;user-select:none}
- #pictureDivider:before{content:'';width:clamp(60px,22%,160px);height:3px;border-radius:4px;background:#acbfb1}
- #pictureDivider:is(:hover,:focus-visible,:active):before{background:#497b60;height:4px}
+ .screen.hasPicture+#pictureDivider{display:grid;place-items:center;position:relative;flex:none;height:26px;cursor:row-resize;touch-action:none;user-select:none}
+ #pictureDivider::before{content:'';width:56px;height:17px;border:1px solid #809e8f;border-radius:9px;background:#e1ebe5}
+ #pictureDivider::after{content:'';position:absolute;width:18px;height:6px;border-block:2px solid #3e6451;pointer-events:none}
+ #pictureDivider:is(:hover,:focus-visible,:active)::before,#workspace.sizingPicture #pictureDivider::before{background:#c9ddd1;border-color:#3e6451}
+ #pictureDivider:focus-visible{outline:2px solid #3e6451;outline-offset:-2px;border-radius:5px}
  #workspace.sizingPicture{cursor:row-resize;user-select:none}#workspace.sizingPicture iframe{pointer-events:none}
  @media(max-width:760px){aside:has(>.hasPicture){height:52dvh}#workspace:has(.panel.reviewOpen) aside:has(>.hasPicture){height:48dvh}}
  .railControls{display:contents}.railZoom{display:none}

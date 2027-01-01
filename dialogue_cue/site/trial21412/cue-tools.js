@@ -625,7 +625,7 @@ customElements.define('cue-range',class extends HTMLElement{
  connectedCallback(){
   if(this.lanes)return;
   this.queue=Promise.resolve();this.rangeWrites=[];this.pending=0;this.failed=false;this.conflicts=0;
-  this.innerHTML='<div class="rangeHead"><strong>字幕轨</strong><output></output></div><div class="rangeAxis" role="slider" tabindex="0" aria-label="字幕标尺定位"><span></span><b></b><span></span></div><div class="rangeBody"><div class="rangeLabels"><span>语音转写</span><span title="已确认的正式台词">确认台词</span><span class="sharedLaneLabel" title="候选台词、叠加台词和上屏提示">辅助轨</span></div><div class="rangeViewport"><div class="rangeLanes"></div><i class="rangePlayhead" aria-hidden="true"></i><i class="rangeSnap" hidden aria-hidden="true"></i></div></div><div class="rangeFoot"><span>拖两端调边界，拖中间平移</span><small class="rangeStatus" role="status"></small><button type="button" class="rangeUndo" disabled>撤销</button><button type="button" class="listen">▷ 试听区段</button></div>';
+  this.innerHTML='<div class="rangeHead"><strong>字幕轨</strong><output></output></div><div class="rangeAxis" role="slider" tabindex="0" aria-label="字幕标尺定位"><span></span><b></b><span></span></div><div class="rangeBody"><div class="rangeLabels"><span>原声转写</span><span title="已确认的正式台词">定稿台词</span><span class="sharedLaneLabel" title="候选台词、叠加台词和上屏提示">辅助轨</span></div><div class="rangeViewport"><div class="rangeLanes"></div><i class="rangePlayhead" aria-hidden="true"></i><i class="rangeSnap" hidden aria-hidden="true"></i></div></div><div class="rangeFoot"><span>拖两端调边界，拖中间平移</span><small class="rangeStatus" role="status"></small><button type="button" class="rangeUndo" disabled>撤销</button><button type="button" class="listen">▷ 试听区段</button></div>';
   this.speech=document.createElement('div');this.speech.className='syncSpeech';
   this.querySelector('.rangeLanes').before(this.speech);
   this.io=document.createElement('div');this.io.className='syncIO';
@@ -1443,7 +1443,7 @@ customElements.define('cue-range',class extends HTMLElement{
  .rangeZoom{display:none}.syncReview .rangeZoom{display:block}.syncReview .rangeZoom:first-of-type{margin-left:auto}
  .syncSpeech,.syncIO{display:none}
  .syncReview .rangeHead output{display:none}
- .mediaTracks{--lane-label-width:max(88px,5.5rem)}
+ .mediaTracks{--lane-label-width:68px}
  .rangeLabels{display:none}
  .mediaTracks .rangeAxis{min-height:25px;margin-left:var(--lane-label-width)}
  .mediaTracks .rangeBody{display:grid;grid-template-columns:var(--lane-label-width) minmax(0,1fr)}
