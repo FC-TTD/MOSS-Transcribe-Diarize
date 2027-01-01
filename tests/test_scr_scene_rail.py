@@ -131,7 +131,7 @@ def test_preview_scene_rail(tmp_path):
         assert role_badge.evaluate("e=>getComputedStyle(e).backgroundColor")=="rgba(11, 65, 52, 0.91)"
         assert role_badge.evaluate("e=>getComputedStyle(e).borderRadius")=="4px"
         assert role_badge.evaluate("e=>getComputedStyle(e).fontWeight")=="600"
-        assert role_badge.evaluate("e=>getComputedStyle(e).fontSize")=="16px"
+        assert role_badge.evaluate("e=>getComputedStyle(e).fontSize")==header.locator(".sceneCurrentNote").evaluate("e=>getComputedStyle(e).fontSize")
         assert first_block.evaluate("e=>getComputedStyle(e).boxShadow").startswith(
             first_block.locator(".sceneName").evaluate("e=>getComputedStyle(e).color"))
         switcher.click()
