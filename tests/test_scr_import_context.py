@@ -609,8 +609,8 @@ def test_import_browser(tmp_path):
               const lines=top.textContent.split('\\n');
               const result={speech:lines,text:bottom.textContent,stage:[bounds.width,bounds.height],sizes:[row(box),row(top),row(bottom)]};
               if(getComputedStyle(top).color!=='rgb(255, 230, 174)')throw Error('Speech color');
-              if(lines.length!==2||!lines[0].match(/[a-z]/i)||!lines[1].match(/[一-龥]/)||top.innerText.includes(' · '))throw Error(JSON.stringify(result));
-              if(top.getBoundingClientRect().height<parseFloat(getComputedStyle(top).lineHeight)*2-1||
+              if(lines.length!==1||!lines[0].trim()||getComputedStyle(top).whiteSpace!=='nowrap')throw Error(JSON.stringify(result));
+              if(top.getBoundingClientRect().height>parseFloat(getComputedStyle(top).lineHeight)+7||
                  top.getBoundingClientRect().bottom>=bottom.getBoundingClientRect().top||
                  result.sizes.some(([w,sw,h,sh])=>!h||sh>h+1||sw>w+1))throw Error(JSON.stringify(result));
               return result;
@@ -637,12 +637,19 @@ def test_import_browser(tmp_path):
         page.evaluate('gotoFrame(120)')
         page.wait_for_function("!media.seeking && $('subtitle').textContent==='天色暗了下来。'")
         page.evaluate('''()=>{
-          const text='The river runs along the valley and flows to the sea.';
-          const zh='河流穿过这片广阔的山谷，在山脚下汇入蔚蓝的大海。';
+          const text='The river flows to the sea.';
+          const zh='河水汇入大海。';
           const node=$('speechOverlay'),size=getComputedStyle(node).fontSize;
           activeSpeech=[{start:4,end:13,text,zh}];renderSpeech();
-          if(node.textContent!==text+'\\n'+zh||getComputedStyle(node).fontSize!==size||
-            node.clientHeight>parseFloat(getComputedStyle(node).lineHeight)*2+4)throw Error('Unnecessary speech wrapping');
+          if(node.textContent!==text+'　'+zh||getComputedStyle(node).fontSize!==size||
+            node.clientHeight>parseFloat(getComputedStyle(node).lineHeight)+4)throw Error('Expected one bilingual line');
+          const savedFrame=captionFrame;
+          activeSpeech=[{start:4,end:13,text:text.repeat(15),zh}];
+          captionFrame=4*rate;renderSpeech();
+          if(!node.textContent.startsWith(text))throw Error('Missing start of long speech');
+          captionFrame=13*rate-1;renderSpeech();
+          if(!node.textContent.endsWith(zh)||node.textContent.includes('\\n'))throw Error('Missing end of long speech');
+          captionFrame=savedFrame;
           syncMedia(now());
         }''')
         caption_menu(page)

@@ -622,8 +622,11 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #workspace #stage.withCaptions .actorMain{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1lh auto;align-items:center;justify-content:center;gap:0 .4em;max-width:100%;text-align:center}
 #workspace #stage.withCaptions :is(.actorMain,#speechOverlay,#parallelCues,#actorNote):not(:empty){max-width:100%;margin:0;padding:1px 5px;border-radius:4px;background:var(--scr-caption-background);overflow-wrap:anywhere;box-sizing:border-box}
 #workspace #stage.withCaptions .actorMain:has(#subtitle:empty){display:none}
-#workspace #stage.withCaptions #speechOverlay:not(:empty){display:block}
-#workspace #stage.withCaptions #speechOverlay{position:absolute;top:3%;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;max-height:36%;overflow:auto;z-index:2;text-align:center;line-height:1.3;text-shadow:0 1px 3px #000;font-size:min(var(--speech-fit,100px),max(12px,calc(clamp(12px,2.2cqw,18px) * var(--overlay-size,1))));color:#ffe6ae;white-space:pre-line}
+#workspace #stage.withCaptions #speechOverlay:not(:empty){
+ display:block;position:absolute;top:3%;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;z-index:2;text-align:center;line-height:1.3;
+ text-shadow:0 1px 3px #000;font-size:min(var(--speech-fit,100px),max(12px,calc(clamp(12px,2.2cqw,18px) * var(--overlay-size,1))));color:#ffe6ae
+}
 #workspace #stage.withCaptions #subtitle{grid-column:2;grid-row:1/3;max-width:var(--reading-width,24em);white-space:pre-line;overflow-wrap:anywhere;min-width:0}
 #workspace #stage.withCaptions :is(#subtitle,#parallelCues){font-size:inherit;color:white;line-height:inherit}
 #workspace #stage.withCaptions #locateCaption{font-size:max(12px,calc(clamp(14px,1.5vw,24px) * var(--overlay-size,1)))}
@@ -672,20 +675,14 @@ body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuTogg
 body.scrEditor main>header #download:disabled{color:#bfd2cb;opacity:.65}
 body.scrEditor .panel{background:var(--scr-paper)}
 body.scrEditor #docRange{
- --scr-speech-fill:#fbf1d6;--scr-speech-ink:#584521;--scr-speech-edge:#c4ae77;
- --scr-speech-active:#f4e1aa;--scr-speech-active-edge:#aa8844;
+ --scr-speech-fill:#24534a;--scr-speech-ink:#ffe6ae;--scr-speech-edge:#507b70;
+ --scr-speech-active:#35675a;--scr-speech-active-edge:#92b8ac;
 }
 body.scrEditor #docRange .syncSpeech button[data-segment]{
  background:var(--scr-speech-fill);color:var(--scr-speech-ink);border-color:var(--scr-speech-edge)
 }
 body.scrEditor #docRange .syncSpeech button[data-segment]:is(.onAir,:focus-visible){
  background:var(--scr-speech-active);border-color:var(--scr-speech-active-edge)
-}
-@media(prefers-color-scheme:dark){
- body.scrEditor #docRange{
-  --scr-speech-fill:#514328;--scr-speech-ink:#fff0c5;--scr-speech-edge:#9f8552;
-  --scr-speech-active:#69552e;--scr-speech-active-edge:#c6a461
- }
 }
 body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.timelineTransport #videoControls){
   background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line);
@@ -2707,16 +2704,15 @@ function renderSpeech(popup=null){
   original.push(text);
   if(zh&&zh!==text)translated.push(zh);
  }
- const lanes=[original,translated].filter(group=>group.length);
+ const text=[original,translated].filter(group=>group.length).map(group=>group.join(' ')).join('　').replace(/[\r\n]+/g,' ');
  const width=Math.max(24,Math.floor(popup?w*.90-19:w*.94-14));
  const height=h*.35-(popup?9:5);
- const fit=Math.max(12,Math.floor(height/(1.3*lanes.length)))+'px';
+ const fit=Math.max(12,Math.floor(height/1.3))+'px';
  if(node.style.getPropertyValue('--speech-fit')!==fit)node.style.setProperty('--speech-fit',fit);
  const style=node.ownerDocument.defaultView.getComputedStyle(node);
  const font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
- const lines=Math.max(1,Math.min(2,Math.floor(height/(parseFloat(style.lineHeight)*lanes.length))));
  const start=Math.max(...activeSpeech.map(s=>s.start*rate)),end=Math.min(...activeSpeech.map(s=>s.end*rate));
- const speech=lanes.map(group=>pageAt(wrapPages(group.join(' '),font,width,lines,false),captionFrame,start,end)).join('\n');
+ const speech=pageAt(wrapPages(text,font,width,1,false),captionFrame,start,end);
  if(node.textContent!==speech)node.textContent=speech;
 }
 function syncMedia(t){
