@@ -364,6 +364,11 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .timelinePanel .syncReview .rangeHead:not(:has(>.syncIO:not([hidden]))){display:none}
  .mediaTracks .rangeLabels>span{display:flex;align-items:center;align-self:start;height:26px;margin-top:2px;padding-left:5px;border-left:3px solid #99b8a4;color:#345544;box-sizing:border-box}
  .mediaTracks .rangeLabels>span:nth-child(2){border-color:#3f795a}.mediaTracks .rangeLabels>span:last-child{border-color:#c7a458}
+ #docRange .rangePlayhead{border-left-width:2px}
+ .draftCaptionGap{
+  position:absolute;inset-block-start:53px;inset-inline-end:6px;z-index:2;pointer-events:none;
+  padding:2px 5px;border-radius:3px;background:#f5f9f6;color:#4b6558;font:12px/1.4 system-ui,sans-serif
+ }
  .timelinePanel>#edit.adding{border:1px solid #c6d6cb;border-radius:6px;margin-top:5px}
  @container(max-width:680px){
 
@@ -640,6 +645,7 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #workspace #stage.withCaptions #locateCaption{font-size:max(12px,calc(clamp(14px,1.5vw,24px) * var(--overlay-size,1)))}
 #workspace #stage.withCaptions #actorRole{grid-column:1;grid-row:1;margin:0;line-height:1.12;padding:1px 4px;font-size:max(12px,calc(12px * var(--overlay-size,1)));max-width:22cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 #workspace #stage.withCaptions .videoCaptions:not(:has(#subtitle:not(:empty),#parallelCues:not(:empty),#actorNote:not(:empty))){display:none}
+#workspace .screen.hasPicture .actorMain:has(#subtitle:empty) #actorRole{display:none}
 #workspace .screen[data-caption-context]:not([data-hide-dialogue-caption]) #stage.withCaptions .videoCaptions:has(:is(#captionPrev,#captionNext):not(:empty)){
  --caption-context-role:clamp(50px,8cqw,72px);
  display:flex;align-items:stretch;width:max-content;margin-inline:auto;max-height:52%;padding:2px 5px;border-radius:4px;background:var(--scr-caption-background)
@@ -1146,12 +1152,11 @@ function tick(){
   if($(id).textContent!==playLabel)$(id).textContent=playLabel;
  if(reviewTimeline){
   const playback=activeDesk==='delivery'?confirmedReviewCatalog:reviewCatalog;
-  refreshCaptionContext(t,playback);
   const current=playback.filter(c=>!c.ignored&&c.a!=null&&c.a<=t&&t<c.b);
   const line=current.find(c=>c.row===reviewSelection)||current[0];
   if(line&&(anchor!==null||activeDesk==='delivery')&&line.row!==range.config?.row){reviewSelection=line.row;setRangeEditor()}
   if(activeDesk==='dubbing')reviewDesk?.highlight(line?.id,anchor!==null);
-  const screen=current.filter(c=>!c.pendingMatch&&!c.screenHint),first=screen[0];
+  const screen=current.filter(c=>!c.pendingMatch&&!c.screenHint&&c.text?.trim()),first=screen[0];
   const hints=current.filter(c=>c.screenHint).map(c=>c.text).join('　');
   const currentCaption=scriptCaption(first?.text||'',t,first?.a,first?.b,first?.role);
   const signature=JSON.stringify([reviewReference,hints,currentCaption,screen.map(c=>[c.id,c.role,c.text])]);
@@ -1165,12 +1170,14 @@ function tick(){
     item.append(role,c.text);$('parallelCues').append(item);
    }
   }
+  const dialogue=Boolean(currentCaption.trim()||screen.length>1);
+  refreshCaptionContext(t,dialogue,playback);
+  showDraftCaptionGap(picture,dialogue,playing,locating||recording||!!draft);
   captionSignature=signature;lastActive=-2;
   if(anchor!==null)raf=requestAnimationFrame(tick);
   return;
  }
- refreshCaptionContext(t);
- const captions=active.filter(j=>!d.rows[j].screen_hint&&!CueTools.pendingCandidate(d.rows[j]));
+ const captions=active.filter(j=>!d.rows[j].screen_hint&&!CueTools.pendingCandidate(d.rows[j])&&words(j).trim());
  const speaker=captions[0]??-1;
  $('hint').textContent=opened!==null?'请完成当前出点':'';
  $('sectionTag').textContent=i>=0?(d.rows[i].section||''):'';
@@ -1178,8 +1185,10 @@ function tick(){
  if(signature!==captionSignature||lastActive===-2){
   captionSignature=signature;actorPreview(speaker,captions,active);parallelPreview(captions);
  }
- if(speaker>=0&&!d.rows[speaker].screen_hint)scriptCaption(words(speaker),t,...intervals[speaker],d.rows[speaker].role,speaker);
- else scriptCaption('',t);
+ const currentCaption=speaker>=0?scriptCaption(words(speaker),t,...intervals[speaker],d.rows[speaker].role,speaker):scriptCaption('',t);
+ const dialogue=Boolean(currentCaption.trim()||captions.length>1);
+ refreshCaptionContext(t,dialogue);
+ showDraftCaptionGap(picture,dialogue,playing,locating||recording||!!draft);
  if(activeSignature!==active.join(',')||i!==lastActive){
   activeSignature=active.join(',');
   for(const node of $('list').querySelectorAll('[aria-current]'))node.removeAttribute('aria-current');
@@ -1422,7 +1431,11 @@ function moveHandle(i,row){
 }
 document.addEventListener('click',e=>{if(!e.target.closest('.grip,.moveMenu'))document.querySelector('.moveMenu')?.remove()});
 let captionRows=[];
-function refreshCaptionContext(t,catalog){
+function showDraftCaptionGap(picture,dialogue,playing,editingTiming){
+ const hidden=!picture||dialogue||playing||editingTiming||!activeSpeech.length||actorScreen.hasAttribute('data-hide-dialogue-caption');
+ if(draftCaptionGap.hidden!==hidden)draftCaptionGap.hidden=hidden;
+}
+function refreshCaptionContext(t,dialogue,catalog){
  const stage=$('stage'),screen=stage.closest('.screen');
  const popup=separatePicture&&!separatePicture.window.closed?separatePicture.caption:null;
  const wantsContext=root=>root.hasAttribute('data-caption-context')&&!root.hasAttribute('data-hide-dialogue-caption');
@@ -1431,7 +1444,7 @@ function refreshCaptionContext(t,catalog){
  if(!main&&!detached)return;
  let previous=null,next=null,previousStart=-Infinity,nextStart=Infinity;
  const range=$('docRange');
- for(const cue of catalog||timed){
+ for(const cue of dialogue?(catalog||timed):[]){
   const row=catalog?cue:d.rows[cue];
   if(catalog?(row.screenHint||row.pendingMatch||row.ignored):row.screen_hint||CueTools.pendingCandidate(row))continue;
   const pair=catalog?null:(range.config?.row===cue?range.pair:intervals[cue]);
@@ -1445,7 +1458,8 @@ function refreshCaptionContext(t,catalog){
  }
  const show=(target,cue)=>{
   const row=cue==null?null:catalog?cue:d.rows[cue];
-  const role=row?.role||'',text=row?(catalog?row.text:words(cue)):'';
+  const text=row?(catalog?row.text:words(cue)):'';
+  const role=text?.trim()?row.role||'':'';
   if(target.dataset.role===role&&target.dataset.text===text)return;
   target.dataset.role=role;target.dataset.text=text;
   const doc=target.ownerDocument;
@@ -4906,7 +4920,7 @@ function renderPopoutCaptions(picture){
   if(role)CueTools.colorBadge(caption.role,role,d);
  }
  const value=separateCaptions.dialogue.map(id=>{
-  if(context&&id==='actorRole')return '';
+  if(id==='actorRole'&&(context||!$('subtitle').textContent.trim()))return '';
   const text=$(id).textContent;
   if(id!=='subtitle'||!activeCaption||text!==activeCaption.shown)return text;
   const cue=activeCaption;
@@ -5391,6 +5405,9 @@ document.addEventListener('pointerdown',e=>{
 },true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('docRange').io.hidden=true});
 const rangeEditor=$('docRange'),trackTools=document.createElement('div'),trackPanel=document.createElement('form');
+const draftCaptionGap=document.createElement('small');
+draftCaptionGap.className='draftCaptionGap';draftCaptionGap.textContent='此处无定稿台词';draftCaptionGap.hidden=true;
+rangeEditor.querySelector('.rangeViewport').append(draftCaptionGap);
 trackTools.className='bookTools';trackTools.setAttribute('role','toolbar');trackTools.setAttribute('aria-label','选中台词操作');
 trackPanel.className='trackPanel';trackPanel.id='trackEditor';trackPanel.hidden=true;
 trackPanel.innerHTML='<label for="trackWords"></label><label id="trackRoleField" hidden>角色<input id="trackRole" maxlength="200" autocomplete="off"></label><textarea id="trackWords" rows="2" maxlength="12000"></textarea><div class="trackActions"><span role="status"></span><button type="button" class="dismiss">收起</button><button class="primary" type="submit">保存</button></div>';
