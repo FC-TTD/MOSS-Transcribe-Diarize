@@ -348,6 +348,11 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .sceneCardCode,.sceneCardTime,.sceneCurrentDuration{flex:none;color:var(--scene-ink);font:400 12px/1.5 ui-monospace,monospace;font-variant-numeric:tabular-nums}
  .sceneCardCode{font-size:11px}
  .sceneCardCode:empty{display:none}
+ .sceneCard summary button.sceneCardCode{padding:0;border:0;background:none;opacity:1}
+ .sceneCard summary button.sceneCardCode:disabled{pointer-events:none}
+ .sceneCard summary button.sceneCardCode:not(:disabled):is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+ .sceneCard summary[data-playing-scene]{box-shadow:inset 3px 0 var(--scene-ink)}
+ .sceneCard[open]:has(>summary button.sceneCardCode:enabled) #chapterItems>.sceneCardItem:first-child{display:none}
  .sceneCardTime,.sceneCurrentDuration{opacity:.8}
  .sceneCurrentNote{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--scene-ink);font:400 14px/1.5 system-ui,sans-serif}
  .sceneCard #chapterItems{border-top:1px solid #dbe6e0}
@@ -4977,7 +4982,7 @@ window.addEventListener('message',event=>{
 });
 popoutButton.onclick=()=>{
  if(separatePicture&&!separatePicture.window.closed){separatePicture.window.focus();return}
- const popup=window.open('./document?view=video-window','scr-video-'+key);
+ const popup=window.open('./document?view=video-window','scr-video-'+key,'popup,width=960,height=590,resizable=yes');
  if(!popup){$('message').textContent='浏览器阻止了独立视频窗，请允许弹出窗口后重试';return}
  separatePicture={window:popup,timer:setInterval(syncSeparatePicture,500)};
  popoutButton.title='查看独立视频窗';popoutButton.setAttribute('aria-label',popoutButton.title);

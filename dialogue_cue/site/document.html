@@ -3391,7 +3391,7 @@ window.addEventListener('message',event=>{
 });
 popoutButton.onclick=()=>{
  if(separatePicture&&!separatePicture.window.closed){separatePicture.window.focus();return}
- const popup=window.open('./document?view=video-window','scr-video-'+key);
+ const popup=window.open('./document?view=video-window','scr-video-'+key,'popup,width=960,height=590,resizable=yes');
  if(!popup){$('message').textContent='浏览器阻止了独立视频窗，请允许弹出窗口后重试';return}
  separatePicture={window:popup,timer:setInterval(syncSeparatePicture,500)};
  popoutButton.title='查看独立视频窗';popoutButton.setAttribute('aria-label',popoutButton.title);

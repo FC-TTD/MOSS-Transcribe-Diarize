@@ -670,20 +670,33 @@ class ScrSceneRail {
   this.summaries=[];this.sceneRows=new Map();this.task=null;
   this.panel=options.panel;this.panel.classList.add('sceneCard');this.panel.open=false;
   this.cardHeader=this.panel.querySelector('summary');
-  this.cardHeader.innerHTML='<span class="sceneCardLabel">场景分析</span><span class="sceneCardCode"></span><span class="sceneCurrentNote"></span><span class="sceneCurrentDuration"></span>';
+  this.cardHeader.innerHTML='<span class="sceneCardLabel">场景分析</span><button type="button" class="sceneCardCode" title="定位此场" disabled></button><span class="sceneCurrentNote"></span><span class="sceneCurrentDuration"></span>';
   this.currentCode=this.cardHeader.querySelector('.sceneCardCode');
   this.currentNote=this.cardHeader.querySelector('.sceneCurrentNote');
   this.currentDuration=this.cardHeader.querySelector('.sceneCurrentDuration');
+  this.currentCode.onclick=event=>{
+   if(!this.panel.open||!this.scenes.length)return;
+   event.preventDefault();event.stopPropagation();
+   const scene=this.scenes[0];this.select(scene);this.options.seek(scene.a);
+  };
   this.sceneList=this.panel.querySelector('#chapterItems');
   this.panel.querySelector('#makeChapters').hidden=true;
   this.element=document.createElement('div');this.element.className='sceneRail';this.element.hidden=true;
   this.element.innerHTML='<button type="button" class="sceneSwitch" aria-controls="mediaChapters" aria-expanded="false" title="展开或收起场次列表">场次</button><div class="sceneScale" tabindex="0" aria-label="分场标尺，可拖动空白区域圈场"><span class="scenePrompt"></span><span class="sceneGhost" hidden></span></div><span class="sceneAnnouncement" role="status"></span>';
   this.scale=this.element.querySelector('.sceneScale');
   const switcher=this.element.querySelector('.sceneSwitch');
-  const syncExpanded=()=>switcher.setAttribute('aria-expanded',String(this.panel.open));
+  const syncExpanded=()=>{
+   switcher.setAttribute('aria-expanded',String(this.panel.open));
+   this.showSceneHeader();
+   if(this.panel.open)this.followSceneList();
+  };
   switcher.onclick=()=>{
    this.panel.open=!this.panel.open;syncExpanded();
-   if(this.panel.open)(this.sceneRows.get(this.current)||this.sceneRows.values().next().value||this.cardHeader).focus();
+   if(this.panel.open){
+    const target=this.scenes[0]&&(this.current===this.scenes[0]||!this.current)
+      ?this.currentCode:this.sceneRows.get(this.current)||this.cardHeader;
+    target.focus({preventScroll:true});
+   }
   };
   this.panel.addEventListener('toggle',syncExpanded);
   const actions=document.createElement('div');actions.className='sceneCardActions';
@@ -827,11 +840,26 @@ class ScrSceneRail {
   this.sceneRows.get(this.current)?.removeAttribute('aria-current');
   this.current=scene;this.refreshTools();
   this.sceneRows.get(scene)?.setAttribute('aria-current','true');
+  this.showSceneHeader();
+  if(this.panel.open)this.followSceneList();
+ }
+ showSceneHeader(){
+  const scene=this.panel.open?this.scenes[0]:this.current;
+  this.currentCode.disabled=!this.panel.open||!scene;
+  this.cardHeader.toggleAttribute('data-playing-scene',Boolean(this.panel.open&&scene&&scene===this.current));
   this.cardHeader.dataset.tone=scene?.tone??'';
   this.currentCode.textContent=scene?this.sceneCode(scene):'';
   this.roleSummary(this.currentNote,scene?this.sceneDescription(scene).text:
    this.scenes.length?'当前位置未分场':'在上方标尺拖动圈场');
   this.currentDuration.textContent=scene?this.describe(scene).duration:'';
+ }
+ followSceneList(){
+  if(this.current===this.scenes[0]){this.sceneList.scrollTop=0;return}
+  const row=this.sceneRows.get(this.current);
+  if(!row)return;
+  const viewport=this.sceneList.getBoundingClientRect(),rect=row.getBoundingClientRect();
+  if(rect.top<viewport.top)this.sceneList.scrollTop+=rect.top-viewport.top;
+  else if(rect.bottom>viewport.bottom)this.sceneList.scrollTop+=rect.bottom-viewport.bottom;
  }
  setTask(task){
   this.task=task;
