@@ -1570,4 +1570,16 @@ def test_candidate_approval(tmp_path,entry):
         bar.click(button='right')
         menu.get_by_role('menuitem',name='编辑',exact=True).click()
         assert page.locator('#trackEditor').is_visible()
+        page.locator('#trackEditor .dismiss').click()
+        page.locator('#reviewView').click()
+        confirmed=frame.locator('#manuscriptText .bookMatched[data-cue="1"]').first
+        confirmed.click()
+        source_context=frame.locator('#bookContext')
+        assert source_context.locator('button').evaluate_all('(buttons)=>buttons.map(b=>b.ariaLabel)')==[
+            '改词','拆句','上屏提示','工作备注','移除'
+        ]
+        source_context.get_by_role('button',name='拆句').click()
+        split=frame.get_by_role('dialog').filter(has_text='拆成两句')
+        assert split.is_visible()
+        split.get_by_role('button',name='取消').click()
         assert not errors
