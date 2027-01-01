@@ -325,9 +325,15 @@ def test_import_browser(tmp_path):
             assert value in sheet.inner_text()
         page.screenshot(path=tmp_path/'foreign.png')
         badge=sheet.locator('.sourceSheetCell .bookRole[role=button]').first
-        badge.press('Space')
+        badge.press('Enter')
         dialog=page.frame_locator('iframe[src*="source-review"]').get_by_role('dialog',name='编辑角色')
         dialog.wait_for()
+        role_input=dialog.get_by_role('textbox').first
+        role_input.fill('测试')
+        role_input.press('End')
+        role_input.press('Space')
+        assert role_input.input_value()=='测试 '
+        assert page.evaluate('media.paused')
         dialog.get_by_text('取消',exact=True).click()
         dialog.wait_for(state='hidden')
 
@@ -379,6 +385,22 @@ def test_import_browser(tmp_path):
         assert original.locator('.inlineSentence').count()==2
         assert original.locator('.inlineTimeBreak').count()==2
 
+        main_step=page.locator('.timingToolbar #stepNext')
+        main_step.click()
+        main_step.press('Space')
+        page.wait_for_function("!media.paused")
+        page.keyboard.down('Space')
+        page.wait_for_function("media.paused")
+        page.keyboard.down('Space')
+        assert page.evaluate("media.paused")
+        page.keyboard.up('Space')
+        source_time=sheet.locator('[data-sheet-row="4"] .sourceTimecode')
+        source_time.click()
+        source_time.press('Space')
+        page.wait_for_function("!media.paused")
+        source_time.press('Space')
+        page.wait_for_function("media.paused && !media.seeking")
+
         badge=sheet.locator('.sourceSheetCell .bookRole[role=button]').first
         badge.click()
         dialog=page.frame_locator('iframe[src*="source-review"]').get_by_role('dialog',name='编辑角色')
@@ -411,9 +433,42 @@ def test_import_browser(tmp_path):
           if($('speechOverlay').textContent!=='Original speech')throw Error('No speech');
         }""")
         page.screenshot(path=tmp_path/'captions.png')
-        group=page.get_by_role('group',name='叠加字号')
-        larger=group.get_by_role('button',name='放大字号')
-        smaller=group.get_by_role('button',name='缩小字号')
+        def caption_menu(window):
+            menu=window.locator('.overlaySizePanel')
+            if not menu.is_visible():
+                window.get_by_role('button',name='叠加字幕',exact=True).click()
+            assert menu.is_visible()
+            assert menu.evaluate("e=>{const r=e.getBoundingClientRect();return r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}")
+            return menu
+
+        overlay_frame=page.evaluate('now()')
+        menu=caption_menu(page)
+        group=menu.locator('.overlaySizeScale')
+        larger=group.locator('button[aria-label="放大字号"]')
+        smaller=group.locator('button[aria-label="缩小字号"]')
+        source_toggle=menu.get_by_role('checkbox',name='原声转写')
+        script_toggle=menu.get_by_role('checkbox',name='台词字幕')
+        assert source_toggle.is_checked() and script_toggle.is_checked()
+        source_toggle.uncheck()
+        assert not page.locator('#speechOverlay').is_visible()
+        assert page.locator('#subtitle').is_visible()
+        source_toggle.check()
+        script_toggle.uncheck()
+        assert not page.locator('#subtitle').is_visible()
+        assert page.locator('#speechOverlay').is_visible()
+        script_toggle.check()
+        script_toggle.press('Space')
+        page.wait_for_function("!media.paused")
+        assert script_toggle.is_checked()
+        script_toggle.press('Space')
+        page.wait_for_function("media.paused")
+        assert script_toggle.is_checked()
+        page.keyboard.press('Escape')
+        assert not menu.is_visible()
+        page.evaluate("at=>gotoFrame(at)",overlay_frame)
+        page.wait_for_function("at=>!media.seeking && now()===at",arg=overlay_frame)
+        assert page.locator('#speechOverlay').is_visible() and page.locator('#subtitle').is_visible()
+        caption_menu(page)
         assert group.locator('output').inner_text()=='100%'
         start=page.evaluate("media.currentTime")
         size=page.locator('#subtitle').evaluate('n=>parseFloat(getComputedStyle(n).fontSize)')
@@ -433,11 +488,13 @@ def test_import_browser(tmp_path):
         page.screenshot(path=tmp_path/'overlay-narrow.png')
         page.locator('#actorFull').click()
         page.wait_for_function("document.fullscreenElement||actorScreen.classList.contains('actorExpanded')")
+        caption_menu(page)
         smaller.click()
         assert group.locator('output').inner_text()=='190%'
         page.screenshot(path=tmp_path/'overlay-full.png')
         page.locator('#actorFull').click()
         page.wait_for_function("!document.fullscreenElement&&!actorScreen.classList.contains('actorExpanded')")
+        caption_menu(page)
         for _ in range(11):smaller.click()
         assert smaller.is_disabled() and group.locator('output').inner_text()=='80%'
         for _ in range(2):larger.click()
@@ -447,8 +504,9 @@ def test_import_browser(tmp_path):
             page.locator('#openVideoWindow').click()
         popup=opened.value
         popup.set_default_timeout(4000)
-        popup.get_by_role('button',name='放大字号').click()
-        assert popup.locator('.overlaySize output').inner_text()=='110%'
+        popup_menu=caption_menu(popup)
+        popup_menu.get_by_role('button',name='放大字号').click()
+        assert popup.locator('.overlaySize output').text_content()=='110%'
         assert group.locator('output').inner_text()=='100%'
         popup.wait_for_function("document.querySelector('video').videoWidth===320 && document.querySelector('video').readyState>=2")
         page.evaluate("d.segments=[{start:0,end:15,text:'Original speech'}];syncMedia(125);$('subtitle').textContent='原文对照。';syncSeparatePicture()")
@@ -458,6 +516,11 @@ def test_import_browser(tmp_path):
              speech.getBoundingClientRect().bottom < innerHeight*.4 &&
              dialogue.getBoundingClientRect().top > innerHeight*.6;
         }''')
+        popup_menu.get_by_role('checkbox',name='原声转写').uncheck()
+        assert not popup.locator('#speech').is_visible()
+        assert page.locator('#speechOverlay').is_visible()
+        popup_menu.get_by_role('checkbox',name='原声转写').check()
+        popup.keyboard.press('Escape')
         popup.screenshot(path=tmp_path/'overlay-popout.png')
         # The same long cue must reflow in either window without touching the script clock.
         page.evaluate("""()=>{
@@ -496,6 +559,7 @@ def test_import_browser(tmp_path):
             assert check['text'].strip() and '天色' in check['text']
             assert page.evaluate('media.paused && media.currentTime===testCaption.clock')
         page.set_viewport_size(dict(width=1720,height=1030))
+        caption_menu(page)
         larger.click()
         page.wait_for_function("document.getElementById('subtitle').textContent==='天色暗了下来。'")
         check_overlay(page)
@@ -522,6 +586,7 @@ def test_import_browser(tmp_path):
             node.clientHeight>parseFloat(getComputedStyle(node).lineHeight)*2+4)throw Error('Unnecessary speech wrapping');
           syncMedia(now());
         }''')
+        caption_menu(page)
         for _ in range(9):larger.click()
         page.set_viewport_size(dict(width=965,height=720))
         page.wait_for_timeout(100)
@@ -560,6 +625,7 @@ def test_import_browser(tmp_path):
         page.screenshot(path=tmp_path/'clock-lines-full.png')
         page.locator('#actorFull').click()
         page.wait_for_function("!document.fullscreenElement&&!actorScreen.classList.contains('actorExpanded')")
+        caption_menu(page)
         for _ in range(12):smaller.click()
         check_overlay(page)
         for _ in range(2):larger.click()
@@ -718,8 +784,11 @@ def test_import_browser(tmp_path):
         page.evaluate('openAssignedPlaylist()')
         assert not any(name=='reel-video' for _,name in requests)
         page.unroute('**/shared-media')
-        gap=page.evaluate("()=>$('backProjects').getBoundingClientRect().left-$('scrNotify').getBoundingClientRect().right")
-        assert 0 <= gap <= 24
+        gaps=page.evaluate("""()=>{
+          const buttons=['scrNotify','mediaMenuToggle','download','backProjects'].map(id=>$(id).getBoundingClientRect());
+          return buttons.slice(1).map((button,index)=>button.left-buttons[index].right);
+        }""")
+        assert all(0<=gap<=24 for gap in gaps)
         synthetic_prores(tmp_path/'source.mov',duration=19)
         data.update(scr_preview_mp4=False,fixture_mov=True,missing=True)
         page.reload()

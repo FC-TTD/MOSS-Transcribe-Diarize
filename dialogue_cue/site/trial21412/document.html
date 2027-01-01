@@ -579,22 +579,7 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #pictureNotice button{font-size:13px;background:transparent;color:inherit;border:1px solid currentColor;margin:2px 0 2px 6px;padding:2px 6px}
 #pictureNotice{font-size:13px;line-height:1.45;padding:6px 10px;background:#ffe6a8;color:#553600;overflow-wrap:anywhere}
 
-.overlaySize{display:inline-flex;align-items:center;gap:5px;flex:none;font:500 13px system-ui,sans-serif;color:#f4faf6;white-space:nowrap}
-.overlaySize output{width:44px;text-align:center;color:inherit;font:500 13px system-ui,sans-serif;font-variant-numeric:tabular-nums}
-.overlaySize button{width:32px;height:27px;padding:0;border:1px solid #ffffff36;border-radius:5px;background:#ffffff20;color:inherit;font:600 17px/1 system-ui;cursor:pointer;position:static}
-.overlaySize button:hover:enabled{background:#ffffff40}
-.overlaySize button:focus-visible{outline:2px solid #b8f1d5}
-.overlaySize button:disabled{opacity:.45;cursor:default}
-
-.screen .bar .overlaySize button{font-size:17px;padding:0}
-.screen .bar .overlaySize output{font-size:13px}
 .screen:not(:has(#stage.withCaptions)) .overlaySize{display:none}
-@container(max-width:590px){
- .screen .bar .overlaySize{gap:2px}
- .screen .bar .overlaySize span{display:none}
- .screen .bar .overlaySize button{width:26px}
- .screen .bar .overlaySize output{width:38px;font-size:12px}
-}
 @container(max-width:360px){
  #workspace .screen>.bar:has(.overlaySize){flex-wrap:wrap;gap:4px}
  #workspace .screen>.bar #seek{flex:1 0 100%;height:16px}
@@ -653,6 +638,25 @@ body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine::bef
   body.scrEditor{--scr-paper:#263530;--scr-chrome-text:#e4f0e9;--scr-chrome-line:#486257;background:#192823}
   body.scrEditor main>header{background:#17392f}
 }
+</style>
+<style id="scrOverlayControlStyle">
+.overlaySize{display:inline-flex;flex:none;align-items:center;color:#f4faf6;font:500 13px system-ui,sans-serif}
+.overlaySize button{position:static;border:1px solid #ffffff36;border-radius:5px;background:#ffffff20;color:inherit;cursor:pointer}
+.overlaySize button:hover:enabled,.overlaySizeTrigger[aria-expanded=true]{background:#ffffff38}
+.overlaySize button:focus-visible,.overlaySizePanel input:focus-visible{outline:2px solid #b8f1d5;outline-offset:2px}
+.overlaySize button:disabled{opacity:.45;cursor:default}
+.overlaySizeTrigger{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;min-height:27px;padding:2px 6px;font:500 12px system-ui}
+.overlaySizeTrigger::after{content:'';border-inline:3px solid transparent;border-top:4px solid currentColor}
+.overlaySizePanel{position:fixed;inset:auto;margin:0;width:min(186px,calc(100vw - 16px));padding:8px;color:inherit;background:#1b332b;border:1px solid #6c9282;border-radius:7px;box-shadow:0 6px 18px #0c18166b}
+.overlaySizePanel:popover-open{display:grid;gap:7px}
+.overlaySizePanel label{display:flex;align-items:center;gap:7px;min-height:25px;white-space:nowrap;cursor:pointer}
+.overlaySize .overlaySizePanel input{flex:none;width:14px;height:14px;min-width:0;margin:0;accent-color:#87aa97}
+.overlaySizeScale{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:6px;border-top:1px solid #648575}
+.overlaySizeScale button{width:34px;height:27px;padding:0;font:600 17px/1 system-ui}
+.overlaySizeScale output{text-align:center;color:inherit;font:500 13px system-ui;font-variant-numeric:tabular-nums}
+#workspace .screen[data-hide-source-caption] #stage.withCaptions #speechOverlay,
+#workspace .screen[data-hide-dialogue-caption] #stage.withCaptions :is(.videoCaptions,#locateCaption),
+main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #captionStack{display:none}
 </style>
 <main><header><h1 id="name">文稿排时</h1><span id="recDeskTitle" hidden>REC 对白录音复核</span><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><button id="printScript" type="button" hidden>打印</button><button type="button" id="mediaMenuToggle" aria-label="媒体文件" aria-haspopup="dialog" aria-controls="qcImportDialog" hidden><span id="mediaMenuName">媒体文件</span></button><button id="download" class="primary" data-export-icon disabled>导出</button><a class="link" id="backProjects" href="./" hidden>项目管理</a></div></header>
 <div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div></div><div id="pictureNotice" hidden><span id="pictureReason" role="status"></span><button type="button" id="pictureRetry" hidden>重试</button><button type="button" id="pictureTools" hidden>打开素材管理</button></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span id="speechOverlay"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
@@ -2200,29 +2204,56 @@ let reviewOpen=false,chapterItems=[],activeChapter=-1;
 // Mirror QC's OverlaySizeControl. Each monitor has a local preference,
  // independent of project data, playback and REC actor display settings.
 function mountOverlaySize(root,before,output){
- const doc=root.ownerDocument;
- const group=doc.createElement('div');
+ const doc=root.ownerDocument,viewport=doc.defaultView;
+ if(doc!==document)doc.head.append(document.getElementById('scrOverlayControlStyle').cloneNode(true));
+ const group=doc.createElement('div'),menuId='scr-caption-overlay-'+output;
  group.className='overlaySize';
- group.setAttribute('role','group');group.setAttribute('aria-label','叠加字号');
- group.innerHTML='<span>叠加字号</span><button type="button" title="缩小字号" aria-label="缩小字号">−</button><output aria-live="polite"></output><button type="button" title="放大字号" aria-label="放大字号">+</button>';
- const [minus,plus]=group.querySelectorAll('button');
- const pref='scr-overlay-size-v1-'+output;
+ group.innerHTML='<button type="button" class="overlaySizeTrigger" aria-controls="'+menuId+'" aria-expanded="false" popovertarget="'+menuId+'">叠加字幕</button><div id="'+menuId+'" class="overlaySizePanel" popover="auto" role="group" aria-label="叠加字幕设置"><label><input type="checkbox" data-caption="source">原声转写</label><label><input type="checkbox" data-caption="dialogue">台词字幕</label><div class="overlaySizeScale" role="group" aria-label="叠加字幕字号"><button type="button" aria-label="缩小字号">−</button><output aria-live="polite"></output><button type="button" aria-label="放大字号">+</button></div></div>';
+ const trigger=group.querySelector('.overlaySizeTrigger'),panel=group.querySelector('.overlaySizePanel');
+ const [minus,plus]=panel.querySelectorAll('button'),sizeLabel=panel.querySelector('output');
+ const sizePref='scr-overlay-size-v1-'+output;
  let percent=100;
  function display(value){
   percent=Math.max(80,Math.min(200,Math.round(value/10)*10||100));
   minus.disabled=percent<=80;plus.disabled=percent>=200;
-  group.querySelector('output').textContent=percent+'%';
+  sizeLabel.textContent=percent+'%';
   root.style.setProperty('--overlay-size',String(percent/100));
  }
  let saved;
- try{saved=Number(localStorage.getItem(pref))}catch{}
+ try{saved=Number(localStorage.getItem(sizePref))}catch{}
  display(saved);
  function adjust(delta){
   display(percent+delta);
-  try{localStorage.setItem(pref,String(percent))}catch{}
+  try{localStorage.setItem(sizePref,String(percent))}catch{}
   if(d&&intervals){tick();syncSeparatePicture()}
  }
  minus.onclick=()=>adjust(-10);plus.onclick=()=>adjust(10);
+ for(const checkbox of panel.querySelectorAll('[data-caption]')){
+  const kind=checkbox.dataset.caption,pref='scr-overlay-'+kind+'-v1-'+output;
+  checkbox.checked=true;
+  try{checkbox.checked=localStorage.getItem(pref)!=='off'}catch{}
+  const show=()=>root.toggleAttribute('data-hide-'+kind+'-caption',!checkbox.checked);
+  show();
+  checkbox.onchange=()=>{
+   show();
+   try{localStorage.setItem(pref,checkbox.checked?'on':'off')}catch{}
+  };
+  checkbox.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();checkbox.click()}};
+ }
+ function positionPanel(){
+  if(!panel.matches(':popover-open'))return;
+  const box=trigger.getBoundingClientRect(),{width,height}=panel.getBoundingClientRect();
+  panel.style.left=Math.max(8,Math.min(viewport.innerWidth-width-8,box.right-width))+'px';
+  const above=box.top-height-6;
+  panel.style.top=(above>=8?above:Math.max(8,Math.min(box.bottom+6,viewport.innerHeight-height-8)))+'px';
+ }
+ panel.addEventListener('toggle',()=>{
+  trigger.setAttribute('aria-expanded',String(panel.matches(':popover-open')));
+  positionPanel();
+ });
+ viewport.addEventListener('resize',positionPanel);
+ doc.addEventListener('scroll',positionPanel,true);
+ if(doc!==document)doc.addEventListener('keydown',e=>CueTools.playbackSpace(e,window.scrPlaybackShortcut),true);
  before.before(group);
 }
 // Measure the same font and line wrapping the player paints. Cache only layout,
@@ -5269,16 +5300,17 @@ $('cancel').onclick=()=>{
 $('editForm').onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();$('cancel').click()}};
 $('retry').onclick=flush;$('stage').onclick=()=>!locationDraft&&!newCue&&opened!==null?mark():togglePlay();
 $('tap').onclick=()=>mark();$('play').onclick=togglePlay;$('seek').oninput=e=>{seekWorkspace(Number(e.target.value))};
+window.scrPlaybackShortcut=()=>{
+ if(!d||locked())return;
+ if(!locationDraft&&(punch||opened!==null))mark();
+ else togglePlay();
+};
 document.addEventListener('keydown',e=>{
- if(!d||locked()||e.repeat||e.isComposing)return;
- if(e.code==='Space'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.target.matches('#seek,#list-seek')){
-  e.preventDefault();
-  $(e.target.id==='seek'?'play':'list-play').focus({preventScroll:true});
-  togglePlay();
-  return;
- }
+ if(d&&!locked()&&!document.querySelector('dialog[open]'))CueTools.playbackSpace(e,window.scrPlaybackShortcut);
+},true);
+document.addEventListener('keydown',e=>{
+ if(!d||locked()||e.defaultPrevented||e.repeat||e.isComposing)return;
  if(e.target.closest('input,textarea,select,a,[contenteditable]:not([contenteditable=false])'))return;
- if(e.code==='Space'&&e.target.closest('button')&&!e.target.closest('.cueMain')&&!['stage','tap','play'].includes(e.target.id))return;
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='z'){e.preventDefault();if(activeDesk!=='dubbing')workspaceHistory(e.shiftKey);else if(!e.shiftKey)reviewDesk?.undo();return}
  if(activeDesk!=='dubbing'&&!locationDraft&&!punch&&e.altKey&&!e.ctrlKey&&!e.metaKey&&d.split_version){
   if(e.key==='Enter'){e.preventDefault();openSplit();return}
@@ -5287,8 +5319,7 @@ document.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.metaKey||e.altKey)return;
  if((e.key==='ArrowUp'||e.key==='ArrowDown')&&!e.target.closest('[contenteditable=true],[role=slider]')){e.preventDefault();jumpCue(e.key==='ArrowUp'?-1:1);return}
  if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!e.target.closest('[data-part],.rangeAxis')){e.preventDefault();stepBy(e.key==='ArrowLeft'?-1:1);return}
- if(e.code==='Space'){e.preventDefault();if(!locationDraft&&(punch||opened!==null))mark();else togglePlay()}
- else if(!locationDraft&&e.key==='Enter'&&(punch||opened!==null)&&(!e.target.closest('button')||['stage','tap','off'].includes(e.target.id))){e.preventDefault();mark(true)}
+ if(!locationDraft&&e.key==='Enter'&&(punch||opened!==null)&&(!e.target.closest('button')||['stage','tap','off'].includes(e.target.id))){e.preventDefault();mark(true)}
  else if(e.code==='KeyP'){e.preventDefault();togglePlay()}
 });
 let recExportDialog;

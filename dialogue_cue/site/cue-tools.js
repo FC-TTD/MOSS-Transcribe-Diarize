@@ -559,7 +559,15 @@ const CueTools=(()=>{
   const stage=Array.isArray(steps)?steps.indexOf(phase):-1;
   return stage<0?'':('阶段 '+(stage+3)+'/'+(steps.length+2)+' · ');
  }
- return {reviewOption,markText,comparisonLine,recognitionLabel,analysisStage,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing,isRowBackground};
+ function playbackSpace(e,play){
+  if((e.code!=='Space'&&e.key!==' ')||e.defaultPrevented||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+  const target=e.target;
+  if(target.closest?.('textarea,dialog,[role=textbox]')||target.isContentEditable||
+     (target.tagName==='INPUT'&&!['checkbox','radio','range','button','reset','submit','file','image','color'].includes(target.type)))return;
+  e.preventDefault();e.stopPropagation();
+  if(!e.repeat)play();
+ }
+ return {playbackSpace,reviewOption,markText,comparisonLine,recognitionLabel,analysisStage,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing,isRowBackground};
 })();
 
 // One amplitude sample per 10 ms, in 32-second chunks relative to media start.

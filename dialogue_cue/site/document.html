@@ -4007,16 +4007,17 @@ $('cancel').onclick=()=>{
 $('editForm').onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();$('cancel').click()}};
 $('retry').onclick=flush;$('stage').onclick=()=>!locationDraft&&!newCue&&opened!==null?mark():togglePlay();
 $('tap').onclick=()=>mark();$('play').onclick=togglePlay;$('seek').oninput=e=>{seekWorkspace(Number(e.target.value))};
+window.scrPlaybackShortcut=()=>{
+ if(!d||locked())return;
+ if(!locationDraft&&(punch||opened!==null))mark();
+ else togglePlay();
+};
 document.addEventListener('keydown',e=>{
- if(!d||locked()||e.repeat||e.isComposing)return;
- if(e.code==='Space'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.target.matches('#seek,#list-seek')){
-  e.preventDefault();
-  $(e.target.id==='seek'?'play':'list-play').focus({preventScroll:true});
-  togglePlay();
-  return;
- }
+ if(d&&!locked()&&!document.querySelector('dialog[open]'))CueTools.playbackSpace(e,window.scrPlaybackShortcut);
+},true);
+document.addEventListener('keydown',e=>{
+ if(!d||locked()||e.defaultPrevented||e.repeat||e.isComposing)return;
  if(e.target.closest('input,textarea,select,a,[contenteditable]:not([contenteditable=false])'))return;
- if(e.code==='Space'&&e.target.closest('button')&&!e.target.closest('.cueMain')&&!['stage','tap','play'].includes(e.target.id))return;
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='z'){e.preventDefault();if(activeDesk!=='dubbing')workspaceHistory(e.shiftKey);else if(!e.shiftKey)reviewDesk?.undo();return}
  if(activeDesk!=='dubbing'&&!locationDraft&&!punch&&e.altKey&&!e.ctrlKey&&!e.metaKey&&d.split_version){
   if(e.key==='Enter'){e.preventDefault();openSplit();return}
@@ -4025,8 +4026,7 @@ document.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.metaKey||e.altKey)return;
  if((e.key==='ArrowUp'||e.key==='ArrowDown')&&!e.target.closest('[contenteditable=true],[role=slider]')){e.preventDefault();jumpCue(e.key==='ArrowUp'?-1:1);return}
  if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!e.target.closest('[data-part],.rangeAxis')){e.preventDefault();stepBy(e.key==='ArrowLeft'?-1:1);return}
- if(e.code==='Space'){e.preventDefault();if(!locationDraft&&(punch||opened!==null))mark();else togglePlay()}
- else if(!locationDraft&&e.key==='Enter'&&(punch||opened!==null)&&(!e.target.closest('button')||['stage','tap','off'].includes(e.target.id))){e.preventDefault();mark(true)}
+ if(!locationDraft&&e.key==='Enter'&&(punch||opened!==null)&&(!e.target.closest('button')||['stage','tap','off'].includes(e.target.id))){e.preventDefault();mark(true)}
  else if(e.code==='KeyP'){e.preventDefault();togglePlay()}
 });
 let recExportDialog;
