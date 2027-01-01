@@ -674,15 +674,11 @@ body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuTogg
 body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuToggle,#scrAnalysisRetry):active{background:#102e28}
 body.scrEditor main>header #download:disabled{color:#bfd2cb;opacity:.65}
 body.scrEditor .panel{background:var(--scr-paper)}
-body.scrEditor #docRange{
- --scr-speech-fill:#24534a;--scr-speech-ink:#ffe6ae;--scr-speech-edge:#507b70;
- --scr-speech-active:#35675a;--scr-speech-active-edge:#92b8ac;
-}
 body.scrEditor #docRange .syncSpeech button[data-segment]{
- background:var(--scr-speech-fill);color:var(--scr-speech-ink);border-color:var(--scr-speech-edge)
+ background:var(--range-dialogue-fill);color:#664605;border-color:#9ab5a4
 }
-body.scrEditor #docRange .syncSpeech button[data-segment]:is(.onAir,:focus-visible){
- background:var(--scr-speech-active);border-color:var(--scr-speech-active-edge)
+body.scrEditor #docRange .syncSpeech button[data-segment].onAir{
+ background:var(--range-dialogue-playing-fill);color:#ffedb4;border-color:#397a5a
 }
 body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.timelineTransport #videoControls){
   background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line);

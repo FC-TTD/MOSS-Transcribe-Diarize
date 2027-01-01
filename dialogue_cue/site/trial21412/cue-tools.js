@@ -1866,6 +1866,7 @@ customElements.define('cue-range',class extends HTMLElement{
  .rangeZoom{display:none}.syncReview .rangeZoom{display:block}.syncReview .rangeZoom:first-of-type{margin-left:auto}
  .syncSpeech,.syncIO{display:none}
  .syncReview .rangeHead output{display:none}
+ cue-range{--range-dialogue-fill:#c4d9cc;--range-dialogue-playing-fill:#37765a}
  .mediaTracks{--lane-label-width:68px}
  .rangeLabels{display:none}
  .mediaTracks .rangeAxis{min-height:25px;margin-left:var(--lane-label-width)}
@@ -1910,13 +1911,13 @@ customElements.define('cue-range',class extends HTMLElement{
  .rangeAxis.zooming{cursor:ns-resize}.rangeAxis[aria-disabled=true]{cursor:default}.rangeAxis:focus{outline:none}.rangeAxis:focus-visible b{text-decoration:underline;text-underline-offset:2px}
  .rangeLane{cursor:inherit}.rangeLane .pendingCue{position:absolute;inset:1px auto 1px 6px;max-width:95%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px system-ui;color:#53675c;background:transparent;border:0;padding:0 4px}
  .rangeTrack{height:100%;position:relative;touch-action:none}
- .rangeBand{position:absolute;top:2px;bottom:2px;border-radius:3px;background:#c4d9cc;color:#274535;cursor:grab;touch-action:none;overflow:hidden;min-width:1px;padding:0 4px;font:12px/21px system-ui;text-align:left;white-space:nowrap;text-overflow:ellipsis}.rangeBand:active{cursor:grabbing}.activeLane .rangeBand{background:#acd0b8;color:#183d29;box-shadow:inset 0 0 0 1px #47755c}.rangeBand:hover{box-shadow:inset 0 0 0 1px #56816a}.rangeBand.onAir{background:#37765a;color:white}
+ .rangeBand{position:absolute;top:2px;bottom:2px;border-radius:3px;background:var(--range-dialogue-fill);color:#274535;cursor:grab;touch-action:none;overflow:hidden;min-width:1px;padding:0 4px;font:12px/21px system-ui;text-align:left;white-space:nowrap;text-overflow:ellipsis}.rangeBand:active{cursor:grabbing}.activeLane .rangeBand{background:#acd0b8;color:#183d29;box-shadow:inset 0 0 0 1px #47755c}.rangeBand:hover{box-shadow:inset 0 0 0 1px #56816a}.rangeBand.onAir{background:var(--range-dialogue-playing-fill);color:white}
  .rangeWorkNote{position:absolute;right:0;bottom:0;z-index:2;display:grid;place-items:center;width:12px;height:12px;border-radius:3px;background:var(--work-note-fill,#f9eee3);color:var(--work-note-ink,#624a39);pointer-events:none}
  .rangeWorkNote .workNoteIcon{width:9px;height:9px}
  .rangeLane.addedLane:not([data-review-state]) .rangeBand{background:#f7e8ce;color:#513a1b;box-shadow:inset 0 0 0 1px #ad895a}.rangeLane.addedLane.activeLane:not([data-review-state]) .rangeBand{background:#f5dcae;box-shadow:inset 0 0 0 2px #8b6637}
- .rangeLane[data-review-state="approved"]{--cue-fill:#c4d9cc;--cue-edge:#397a5a}
+ .rangeLane[data-review-state="approved"]{--cue-fill:var(--range-dialogue-fill);--cue-edge:#397a5a}
  .rangeLane[data-review-state="approved"].activeLane{--cue-fill:#acd0b8}
- .rangeLane[data-review-state="approved"] .rangeBand.onAir{background:#37765a;color:white}
+ .rangeLane[data-review-state="approved"] .rangeBand.onAir{background:var(--range-dialogue-playing-fill);color:white}
  .rangeLane[data-review-state="approved"] .rangeBand.onAir .insertedSpeech{color:#fff0b0}
  .rangeLane[data-review-state="candidate"]{--cue-fill:var(--dialogue-candidate-fill);--cue-edge:#866227}
  .rangeDifference{background:#f4daa0;color:#573b11;padding:1px 4px;margin-inline-end:4px;border-radius:2px;font-size:12px}
@@ -1943,7 +1944,7 @@ customElements.define('cue-range',class extends HTMLElement{
  .rangeLane[data-review-state=approved] .rangeBand.speechAligned{background:transparent;box-shadow:none}
  cue-range[data-read-only=true] .rangeBand{cursor:pointer}
  .rangeBand.speechAligned .rangeSentence{pointer-events:auto;background:var(--cue-fill);color:#233e32;border-radius:3px;box-shadow:inset 0 0 0 1px var(--cue-edge)}
- .rangeBand.speechAligned .rangeSentence.currentSentence{background:#37765a;color:white}
+ .rangeBand.speechAligned .rangeSentence.currentSentence{background:var(--range-dialogue-playing-fill);color:white}
  .rangeBand.hasWorkNote{padding-inline-end:14px}
  .rangeLanes[data-drag-part],.rangeLanes[data-drag-part] *{cursor:ew-resize!important}
  .rangeLanes[data-drag-part=both],.rangeLanes[data-drag-part=both] *{cursor:grabbing!important}
