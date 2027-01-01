@@ -663,7 +663,7 @@ class ScrSceneRail {
   this.summaries=[];this.sceneRows=new Map();this.task=null;
   this.panel=options.panel;this.panel.classList.add('sceneCard');this.panel.open=false;
   this.cardHeader=this.panel.querySelector('summary');
-  this.cardHeader.innerHTML='<span class="sceneCardCode"></span><span class="sceneCurrentNote"></span><span class="sceneCurrentDuration"></span>';
+  this.cardHeader.innerHTML='<span class="sceneCardLabel">辅助分析</span><span class="sceneCardCode"></span><span class="sceneCurrentNote"></span><span class="sceneCurrentDuration"></span>';
   this.currentCode=this.cardHeader.querySelector('.sceneCardCode');
   this.currentNote=this.cardHeader.querySelector('.sceneCurrentNote');
   this.currentDuration=this.cardHeader.querySelector('.sceneCurrentDuration');

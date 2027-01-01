@@ -123,6 +123,9 @@ def test_preview_scene_rail(tmp_path):
         assert switcher.evaluate("e=>getComputedStyle(e).fontWeight")=="400"
         assert page.locator(".sceneRail > button").count()==1
         assert not page.get_by_role("button",name="整场试听").is_visible()
+        label=header.locator(".sceneCardLabel")
+        assert label.inner_text()=="辅助分析"
+        assert label.bounding_box()["x"]<header.locator(".sceneCardCode").bounding_box()["x"]
         assert header.locator(".sceneCardCode").inner_text()=="E03·01"
         assert header.locator(".sceneCardCode").evaluate("e=>getComputedStyle(e).fontWeight")=="400"
         assert header.locator(".sceneCurrentNote").evaluate("e=>getComputedStyle(e).fontWeight")=="400"
