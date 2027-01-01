@@ -113,8 +113,14 @@ def test_preview_scene_rail(tmp_path):
         page.wait_for_function("document.querySelector('.sceneCurrentNote').textContent==='示例角色在楼道里核对到达时间。' && document.querySelector('.sceneCardCode').textContent==='E03·01'")
         assert not card.evaluate("e=>e.open")
         assert not scene_list.is_visible()
-        switcher=page.get_by_role("button",name="场次切换",exact=True)
-        assert switcher.inner_text()=="场次切换"
+        switcher=page.get_by_role("button",name="场次",exact=True)
+        time_label=page.locator(".sceneTimeLabel")
+        assert time_label.inner_text()=="时间码"
+        axis=page.locator("#docRange .rangeAxis").bounding_box()
+        assert abs(axis["x"]-rect["x"])<=1
+        assert time_label.bounding_box()["x"]==switcher.bounding_box()["x"]
+        assert time_label.bounding_box()["y"]<switcher.bounding_box()["y"]
+        assert switcher.evaluate("e=>getComputedStyle(e).fontWeight")=="400"
         assert page.locator(".sceneRail > button").count()==1
         assert not page.get_by_role("button",name="整场试听").is_visible()
         assert header.locator(".sceneCardCode").inner_text()=="E03·01"

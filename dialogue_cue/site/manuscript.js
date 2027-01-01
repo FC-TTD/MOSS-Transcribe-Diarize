@@ -574,8 +574,10 @@ const manuscript = (() => {
    const card={anchor,personal:[]};cards.push(card);register(card);return card;
   }
   if(document.body.classList.contains('scrSourcePanel')){
+   const workflow=embedded?parent.scrSourceWorkflow?.():'';
+   const videoEvidence=job.scr_scenario==='video'&&(!workflow||workflow==='video');
    job.rows.forEach((row,i)=>{
-    if(job.scr_scenario==='video'&&['review','ready'].includes(row.status)){
+    if(videoEvidence&&['review','ready'].includes(row.status)){
      const card=forCue.get(row.cue_id)??addCard(row.line);
      forCue.set(row.cue_id,card);card.videoRow=i;
     }
@@ -943,9 +945,10 @@ const manuscript = (() => {
   choosing=true;
   try{return await write()}finally{page.scrollTop=top;choosing=false}
  }
- return {roleBadge,render,focus,time,fromTrack,command,noteForSelection,keepPosition,clearFind,jumpToMatch};
+ return {roleBadge,render,renderMargin,focus,time,fromTrack,command,noteForSelection,keepPosition,clearFind,jumpToMatch};
 })();
 window.manuscriptCommand=manuscript.command;
+window.refreshSourceWorkflow=()=>{if(embedded&&job?.rows)manuscript.renderMargin()};
 window.manuscriptTrack=i=>manuscript.fromTrack(i);
 
 window.clearManuscriptFind=manuscript.clearFind;

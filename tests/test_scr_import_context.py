@@ -1384,7 +1384,19 @@ def test_candidate_approval(tmp_path,entry):
         frame=page.frame_locator('iframe[src*="source-review"]')
         mark=frame.locator('#manuscriptText [data-cue="1"]').first
         mark.wait_for()
-        assert page.locator('#docRange .railHeadTools .rangeZoomSlider').is_visible()
+        preview=frame.get_by_role('button',name='查看片段',exact=True)
+        assert preview.count()==0
+        # A job from an earlier analysis can retain its old scenario after a task type change.
+        page.evaluate("sourceWorkflowType='foreign'")
+        mark.evaluate("()=>{job.scr_scenario='video';refreshSourceWorkflow()}")
+        assert preview.count()==0
+        page.evaluate("sourceWorkflowType='video'")
+        mark.evaluate("()=>refreshSourceWorkflow()")
+        assert preview.count()>0
+        page.evaluate("sourceWorkflowType=''")
+        mark.evaluate("()=>{job.scr_scenario='foreign';refreshSourceWorkflow()}")
+        assert preview.count()==0
+        assert page.locator('.timingActions .railHeadTools .rangeZoomSlider').is_visible()
         assert page.locator('#docRange .railEditTools #exitCandidate').count()==1
         source_line=frame.locator('#manuscriptText [data-seek-source="2"]')
         source_line.wait_for()

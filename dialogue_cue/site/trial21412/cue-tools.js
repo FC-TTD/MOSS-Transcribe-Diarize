@@ -644,7 +644,7 @@ class ScrSceneRail {
   this.sceneList=this.panel.querySelector('#chapterItems');
   this.panel.querySelector('#makeChapters').hidden=true;
   this.element=document.createElement('div');this.element.className='sceneRail';this.element.hidden=true;
-  this.element.innerHTML='<button type="button" class="sceneSwitch" aria-controls="mediaChapters" aria-expanded="false">场次切换</button><div class="sceneScale" tabindex="0" aria-label="分场标尺，可拖动空白区域圈场"><span class="scenePrompt"></span><span class="sceneGhost" hidden></span></div><span class="sceneAnnouncement" role="status"></span>';
+  this.element.innerHTML='<button type="button" class="sceneSwitch" aria-controls="mediaChapters" aria-expanded="false" title="展开或收起场次列表">场次</button><div class="sceneScale" tabindex="0" aria-label="分场标尺，可拖动空白区域圈场"><span class="scenePrompt"></span><span class="sceneGhost" hidden></span></div><span class="sceneAnnouncement" role="status"></span>';
   this.scale=this.element.querySelector('.sceneScale');
   const switcher=this.element.querySelector('.sceneSwitch');
   const syncExpanded=()=>switcher.setAttribute('aria-expanded',String(this.panel.open));
@@ -661,7 +661,13 @@ class ScrSceneRail {
   this.prompt=this.element.querySelector('.scenePrompt');
   this.ghost=this.element.querySelector('.sceneGhost');
   this.announce=this.element.querySelector('.sceneAnnouncement');
-  range.querySelector('.rangeAxis').after(this.element);
+  const axis=range.querySelector('.rangeAxis');
+  const timeRail=document.createElement('div');timeRail.className='sceneTimeRail';
+  this.timeLabel=document.createElement('span');this.timeLabel.className='sceneTimeLabel';
+  this.timeLabel.textContent='时间码';this.timeLabel.hidden=true;
+  axis.before(timeRail);
+  timeRail.append(this.timeLabel,axis);
+  timeRail.after(this.element);
   this.add.onclick=()=>{this.armed=!this.armed;this.keyboardStart=null;this.refreshTools();if(this.armed)this.scale.focus()};
   this.play.onclick=()=>{const scene=this.selected||this.current;if(scene)options.listen(scene)};
   this.scale.onpointerdown=e=>this.startDrag(e);
@@ -853,7 +859,7 @@ class ScrSceneRail {
  }
  paint(){
   const source=this.options.source();
-  this.element.hidden=this.panel.hidden=!source;
+  this.timeLabel.hidden=this.element.hidden=this.panel.hidden=!source;
   if(!source)return;
   this.source=source;
   if(this.storageKey!==source.key){

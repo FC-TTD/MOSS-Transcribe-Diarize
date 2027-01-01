@@ -292,15 +292,17 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .railZoom .rangeZoom{display:block;width:26px;min-height:26px;padding:0}
  .railZoom .rangeZoomSlider{display:block;width:clamp(38px,10cqw,76px);min-width:0;height:26px;padding:0;accent-color:#87aa97}
  .railHeadTools>.rangeScrollFollow{display:grid;place-items:center;width:28px;height:28px;padding:0}
- .sceneRail{--scene-label:var(--lane-label-width,68px);display:grid;grid-template-columns:var(--scene-label) minmax(0,1fr);align-items:center;font-size:12px;color:#2e5848}
- .sceneRail[hidden],.sceneRail [hidden]{display:none}
- #docRange:not(.mediaTracks):has(.sceneRail:not([hidden])) :is(.rangeAxis,.rangeBody){margin-inline-start:68px}
- .sceneSwitch{justify-self:start;min-width:0;max-width:100%;height:24px;padding:0 3px;border:0;border-radius:0;background:transparent;color:#305c4b;font-size:12px;white-space:nowrap}
+ .sceneTimeRail{display:contents}
+ :is(.sceneTimeRail:has(>.sceneTimeLabel:not([hidden])),.sceneRail){display:grid;grid-template-columns:var(--lane-label-width,68px) minmax(0,1fr);align-items:center}
+ #docRange .sceneTimeRail:has(>.sceneTimeLabel:not([hidden])) .rangeAxis{margin-inline:0;margin-bottom:0}
+ .sceneTimeLabel[hidden],.sceneRail[hidden],.sceneRail [hidden]{display:none}
+ #docRange:not(.mediaTracks):has(.sceneRail:not([hidden])) .rangeBody{margin-inline-start:68px}
+ :is(.sceneTimeLabel,.sceneSwitch){justify-self:start;min-width:0;max-width:100%;padding-inline:5px;color:#48675c;font-size:12px;font-weight:400;white-space:nowrap}
+ .sceneSwitch{height:24px;border:0;border-radius:0;background:transparent}
  .sceneSwitch:is(:hover,[aria-expanded=true]){text-decoration:underline;text-underline-offset:3px}
  .sceneCardActions{display:flex;gap:5px;flex-wrap:wrap;padding:5px 8px;border-top:1px solid #dbe6e0}
  .sceneCardActions button{min-height:25px;padding:2px 6px;font-size:12px}
  .sceneCardActions button[aria-pressed=true]{background:#d0e7dc;border-color:#6b9685}
- #docRange:has(.sceneRail:not([hidden])) .rangeAxis{margin-bottom:0}
  .sceneScale{position:relative;height:24px;min-width:0;overflow:hidden;background:#f0f4f1;touch-action:none;user-select:none;cursor:crosshair}
  :is(.sceneRail,.sceneCard){--scene-fill:#cee4d8;--scene-edge:#81aa97;--scene-ink:#2e594a}
  :is(.sceneRail,.sceneCard) [data-tone="1"]{--scene-fill:#d1e5ea;--scene-edge:#85a8b5;--scene-ink:#345968}
@@ -2179,7 +2181,7 @@ async function reload(refreshPaper=true){
  }
  draw();
  if(assignedWorkspace&&hasMedia())void refreshPersonalCells();
- if($('docRange').sceneRail)loadMediaEpisodes();
+ if($('docRange').sceneRail||assignedWorkspace&&d.scr_scenario==='video')loadMediaEpisodes();
  if(assignedWorkspace&&!hasMedia()){
   if(activeDesk==='source'&&!$('scrDocumentReview').hidden)renderSCRDocument();
   refreshSCRDocumentNotes();
@@ -4280,6 +4282,8 @@ function showReviewFiles(){
  meta.replaceChildren(title,...labels);
 }
 let menuOnline, registeredOnlineReels=null, menuEpisodesRequest=null;
+let sourceWorkflowType='';
+window.scrSourceWorkflow=()=>sourceWorkflowType;
 const menuAssociations=new Set();
 const mediaMenuStatus=$('mediaMenuStatus');
 $('mediaMenuToggle').onclick=()=>openReviewTools();
@@ -4292,6 +4296,8 @@ function loadMediaEpisodes(){
   if(!task){mediaMenuStatus.textContent='当前任务没有可切换的集数';return;}
   const root=task.parent_id||task.id;
   $('docRange').sceneRail?.setTask(task);
+  sourceWorkflowType=task.workflow?.type||projects.find(row=>row.id===task.parent_id)?.workflow?.type||'';
+  frame.contentWindow?.refreshSourceWorkflow?.();
   const choices=projects.filter(row=>row.id===current||row.parent_id===root&&row.ready&&row.job);
   choices.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
   $('mediaEpisodes').replaceChildren(...choices.map(row=>new Option(row.name,row.job||key,false,row.id===current)));
