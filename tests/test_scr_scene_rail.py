@@ -187,8 +187,29 @@ def test_preview_scene_rail(tmp_path):
         page.wait_for_function("!sourceMedia.paused && previewEnd===79")
         page.wait_for_function("sourceMedia.paused && !sourceMedia.seeking && now()===79 && previewEnd===null")
 
+        toolbar = page.locator(".timingToolbar")
+        groups = toolbar.locator(":scope > div").all()
+        boxes = [group.bounding_box() for group in groups]
+        for preceding, following in zip(boxes, boxes[1:]):
+            assert preceding["x"] + preceding["width"] < following["x"]
+            assert abs(preceding["y"] + preceding["height"] / 2 -
+                       following["y"] - following["height"] / 2) <= 1
+        assert groups[0].locator("button").evaluate_all("(buttons)=>buttons.map(b=>b.id)") == [
+            "prevCue", "", "nextCue"
+        ]
+        assert groups[1].locator("button, select").evaluate_all("(controls)=>controls.map(c=>c.id)") == [
+            "stepBack", "play", "stepNext", "step", "speed"
+        ]
+        assert groups[2].locator("#mute + .railHeadTools").count() == 1
+        toolbar.screenshot(path=tmp_path / "SCR播放控制栏-宽屏.png")
         page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-宽屏.png")
-        page.set_viewport_size({"width": 420, "height": 900})
+        page.set_viewport_size({"width": 390, "height": 900})
+        bounds = toolbar.bounding_box()
+        assert bounds["height"] < 76, [group.bounding_box() for group in groups]
+        for group in groups:
+            box = group.bounding_box()
+            assert bounds["x"] <= box["x"] and box["x"] + box["width"] <= bounds["x"] + bounds["width"] + 1
+        toolbar.screenshot(path=tmp_path / "SCR播放控制栏-窄屏.png")
         assert page.locator(".sceneRail").bounding_box()["height"] == 24
         page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-窄屏.png")
         page.reload()
