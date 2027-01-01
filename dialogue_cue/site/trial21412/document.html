@@ -671,6 +671,22 @@ body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuTogg
 body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuToggle,#scrAnalysisRetry):active{background:#102e28}
 body.scrEditor main>header #download:disabled{color:#bfd2cb;opacity:.65}
 body.scrEditor .panel{background:var(--scr-paper)}
+body.scrEditor #docRange{
+ --scr-speech-fill:#fbf1d6;--scr-speech-ink:#584521;--scr-speech-edge:#c4ae77;
+ --scr-speech-active:#f4e1aa;--scr-speech-active-edge:#aa8844;
+}
+body.scrEditor #docRange .syncSpeech button[data-segment]{
+ background:var(--scr-speech-fill);color:var(--scr-speech-ink);border-color:var(--scr-speech-edge)
+}
+body.scrEditor #docRange .syncSpeech button[data-segment]:is(.onAir,:focus-visible){
+ background:var(--scr-speech-active);border-color:var(--scr-speech-active-edge)
+}
+@media(prefers-color-scheme:dark){
+ body.scrEditor #docRange{
+  --scr-speech-fill:#514328;--scr-speech-ink:#fff0c5;--scr-speech-edge:#9f8552;
+  --scr-speech-active:#69552e;--scr-speech-active-edge:#c6a461
+ }
+}
 body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.timelineTransport #videoControls){
   background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line);
 }
