@@ -2406,7 +2406,9 @@ function mountOverlaySize(root,before,output){
  });
  viewport.addEventListener('resize',positionPanel);
  doc.addEventListener('scroll',positionPanel,true);
- if(doc!==document)doc.addEventListener('keydown',e=>CueTools.playbackSpace(e,window.scrPlaybackShortcut),true);
+ if(doc!==document)doc.addEventListener('keydown',e=>{
+  if(!window.scrTimelineShortcut(e))CueTools.playbackSpace(e,window.scrPlaybackShortcut);
+ },true);
  before.before(group);
 }
 // Measure the same font and line wrapping the player paints. Cache only layout,
@@ -5190,6 +5192,11 @@ trackPanel.innerHTML='<label for="trackWords"></label><label id="trackRoleField"
 const controls=document.createElement('div'),zoomTools=document.createElement('div'),railEditTools=document.createElement('div');
 controls.className='railControls';zoomTools.className='railZoom';railEditTools.className='railEditTools';
 zoomTools.append(...rangeEditor.querySelectorAll('.rangeZoom,.rangeZoomSlider'));
+const [zoomOut,zoomIn]=zoomTools.querySelectorAll('.rangeZoom');
+for(const [button,key] of [[zoomOut,'R'],[zoomIn,'T']]){
+ button.title+='（'+key+'）';
+ button.setAttribute('aria-keyshortcuts',key);
+}
 const rangeScrollFollow=document.createElement('button');
 rangeScrollFollow.type='button';rangeScrollFollow.className='rangeScrollFollow';
 rangeScrollFollow.setAttribute('aria-label','时间线滚动跟随');
@@ -5542,10 +5549,24 @@ document.addEventListener('keydown',e=>{
  }
  if(!locked())CueTools.playbackSpace(e,window.scrPlaybackShortcut);
 },true);
+window.scrTimelineShortcut=e=>{
+ if(!d||locked()||e.defaultPrevented||e.repeat||e.isComposing||
+    e.target.closest('input:not([type=range]),textarea,select,a,[role=textbox],[contenteditable]:not([contenteditable=false])'))return false;
+ const key=e.key.toLowerCase();
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&key==='z'){
+  e.preventDefault();
+  if(activeDesk!=='dubbing')workspaceHistory(e.shiftKey);
+  else if(!e.shiftKey)reviewDesk?.undo();
+  return true;
+ }
+ if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||rangeEditor.hidden||!rangeEditor.config||rangeEditor.config.recording)return false;
+ const zoom=key==='r'?zoomOut:key==='t'?zoomIn:null;
+ if(!zoom)return false;
+ e.preventDefault();zoom.click();return true;
+};
 document.addEventListener('keydown',e=>{
- if(!d||locked()||e.defaultPrevented||e.repeat||e.isComposing)return;
+ if(window.scrTimelineShortcut(e)||!d||locked()||e.defaultPrevented||e.repeat||e.isComposing)return;
  if(e.target.closest('input,textarea,select,a,[contenteditable]:not([contenteditable=false])'))return;
- if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='z'){e.preventDefault();if(activeDesk!=='dubbing')workspaceHistory(e.shiftKey);else if(!e.shiftKey)reviewDesk?.undo();return}
  if(activeDesk!=='dubbing'&&!locationDraft&&!punch&&e.altKey&&!e.ctrlKey&&!e.metaKey&&d.split_version){
   if(e.key==='Enter'){e.preventDefault();openSplit();return}
   if(e.key==='ArrowUp'){e.preventDefault();if(opened===null&&mergeable(selected-1))modify({action:'merge',row:selected},selected-1);return}

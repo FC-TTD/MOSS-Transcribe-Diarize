@@ -484,7 +484,9 @@ document.addEventListener('keydown',e=>{
  });
 },true);
 document.addEventListener('keydown',e=>{
- if(!job?.rows || e.defaultPrevented || document.querySelector('dialog[open]') || e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+ if(!job?.rows||document.querySelector('dialog[open]'))return;
+ if(embedded&&parent.scrTimelineShortcut?.(e))return;
+ if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();stepFrame(e.key==='ArrowLeft'?-1:1)}
 });
 function mediaRange(){

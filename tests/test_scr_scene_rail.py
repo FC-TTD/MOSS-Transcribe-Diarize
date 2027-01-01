@@ -233,6 +233,12 @@ def test_preview_scene_rail(tmp_path):
         edit=controls.locator(".railEditTools")
         view=controls.locator(".railHeadTools")
         assert view.locator(":scope > .rangeScrollFollow + .railZoom:last-child").count()==1
+        assert view.locator(".rangeScrollFollow").get_attribute("aria-pressed")=="true"
+        span=page.evaluate("docRange.span")
+        view.locator(".rangeZoomSlider").press("t")
+        assert page.evaluate("docRange.span")<span
+        view.locator(".rangeZoomSlider").press("r")
+        assert page.evaluate("docRange.span")==span
         assert groups[2].locator(".railHeadTools").count()==0
         assert page.locator("#docRange .rangeFoot .railEditTools").count()==0
         assert toolbar.bounding_box()["y"]<controls.bounding_box()["y"]<page.locator(".rangeAxis").bounding_box()["y"]
