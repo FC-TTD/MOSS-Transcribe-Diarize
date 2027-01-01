@@ -436,7 +436,7 @@ def test_import_browser(tmp_path):
         def caption_menu(window):
             menu=window.locator('.overlaySizePanel')
             if not menu.is_visible():
-                window.get_by_role('button',name='叠加字幕',exact=True).click()
+                window.get_by_role('button',name='字幕显示',exact=True).click()
             assert menu.is_visible()
             assert menu.evaluate("e=>{const r=e.getBoundingClientRect();return r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}")
             return menu
@@ -732,14 +732,24 @@ def test_import_browser(tmp_path):
         }""")
         popup.close()
 
+        header_progress=page.locator('main > header #pictureProgress')
         page.evaluate("""()=>{
           pictureStatus({type:'waiting'});
-          if(!$('pictureNotice').textContent.includes('缓冲'))throw Error('No progress');
+          pictureStatus({type:'playing'});
+        }""")
+        page.wait_for_timeout(240)
+        assert header_progress.inner_text()==''
+        picture_y=page.locator('#stage').bounding_box()['y']
+        page.evaluate("pictureStatus({type:'waiting'})")
+        page.wait_for_function("document.querySelector('main > header #pictureProgress').textContent==='正在缓冲视频…'")
+        assert not page.locator('#pictureNotice').is_visible()
+        assert page.locator('#stage').bounding_box()['y']==picture_y
+        page.evaluate("""()=>{
           Object.defineProperty(media,'error',{value:{code:3},configurable:true});
           pictureStatus({type:'error'});
           if(!$('pictureNotice').textContent.includes('关联本地'))throw Error('Missing fallback');
           delete media.error;pictureStatus({type:'playing'});
-          if(!$('pictureNotice').hidden)throw Error('Notice persists');
+          if(!$('pictureNotice').hidden||$('pictureProgress').textContent)throw Error('Notice persists');
           d.segments=[];tick();
         }""")
         page.evaluate('media.play()')

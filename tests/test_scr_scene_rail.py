@@ -201,6 +201,13 @@ def test_preview_scene_rail(tmp_path):
             "stepBack", "play", "stepNext", "step", "speed"
         ]
         assert groups[2].locator("#mute + .railHeadTools").count() == 1
+        assert groups[0].get_by_role("button",name="试听区段").locator("svg path").get_attribute("d") == (
+            "M2 3v10M14 3v10M5.5 4l5.5 4-5.5 4z"
+        )
+        play_width=groups[1].locator("#play").bounding_box()["width"]
+        assert play_width>=90
+        for select in groups[1].locator("select").all():
+            assert select.bounding_box()["width"]<=54
         toolbar.screenshot(path=tmp_path / "SCR播放控制栏-宽屏.png")
         page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-宽屏.png")
         page.set_viewport_size({"width": 390, "height": 900})
