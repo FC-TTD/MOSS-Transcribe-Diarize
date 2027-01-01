@@ -147,8 +147,9 @@
 .cueDialog .roleChoices button{font-size:14px}
 .cueDialog .roleHelpButton::before{content:'ⓘ'}
 @media screen{
- #scheduleDelivery tr[aria-current=true]{position:relative}
- #scheduleDelivery tr[aria-current=true]>td:last-child::after{content:"";position:absolute;inset-inline:0;bottom:0;height:2px;background:#72a68d;pointer-events:none}
+ #scheduleDelivery[data-layout=script] tr[aria-current=true]{background:#e1f0e5}
+ #scheduleDelivery[data-layout=script] tr[aria-current=true][data-paper-kind=candidate]>td:nth-child(3){background:transparent;box-shadow:inset 3px 0 #c29b48}
+ #scheduleDelivery[data-layout=script] tr[aria-current=true][data-paper-kind=hint]>td:nth-child(3){background:transparent;box-shadow:inset 3px 0 #ae93c8}
 }
 .captionPaper{max-width:36em;margin:0 auto;padding:12px 4px 20px;text-align:center;font-family:Songti SC,SimSun,serif}.captionPaper>strong{font-size:20px}.captionPaper section{margin:24px auto;text-align:left}.captionPaper section h3{font-size:inherit;margin:0 0 6px;padding-inline-start:calc(max(6em,30%) + 12px)}
 .captionPaper section h3 button{padding:0;font-weight:inherit}

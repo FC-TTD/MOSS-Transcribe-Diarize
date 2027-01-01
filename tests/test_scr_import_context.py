@@ -1558,6 +1558,12 @@ def test_candidate_approval(tmp_path,entry):
         page.wait_for_function('!media.seeking && stamp(now())==="00:00:08:00"')
         print('交付空白定位毫秒',round((perf_counter()-started)*1000))
         assert paper.get_attribute('aria-current')=='true'
+        assert paper.evaluate('(row)=>getComputedStyle(row).backgroundColor')=='rgb(225, 240, 229)'
+        assert cell.evaluate("(cell)=>getComputedStyle(cell,'::after').content")=='none'
+        page.evaluate('gotoFrame(12)')
+        page.wait_for_function("!media.seeking && document.querySelector('#scheduleDelivery tr[aria-current=true]')?.textContent.includes('出发。')")
+        assert paper.get_attribute('aria-current') is None
+        assert paper.evaluate('(row)=>getComputedStyle(row).backgroundColor')=='rgba(0, 0, 0, 0)'
         page.locator('#docRange .rangeAxis').press('Meta+z')
         page.wait_for_function("!updating && $('message').textContent.startsWith('已撤销')")
         assert writes[-1][0]=='undo'
