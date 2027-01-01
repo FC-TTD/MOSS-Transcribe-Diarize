@@ -1395,6 +1395,7 @@ def test_candidate_approval(tmp_path,entry):
     source=dict(title='海岛来信',revision=1,frame_rate=dict(numerator=24000,denominator=1001,drop_frame=False),
         cues=[dict(text=t,role='解说',start=f'00:00:0{s}:00',end=None,id='cue'+str(s),reel='R1')
               for s,t in [(0,'出发。'),(3,'好嘞，祝你顺利，船长！'),(8,'再见。')]])
+    source['cues'][-1]['role']='测试角色甲'
     job=service.scr_import.import_project(source)
     job.update(id=JOB,origin='00:00:00:00',scr_relative_source=True)
     service.scr_attach_media(job,Path('test.mov'),'e'*64,12,True)
@@ -1439,7 +1440,9 @@ def test_candidate_approval(tmp_path,entry):
                 'Accept-Ranges':'bytes','Content-Range':f'bytes {start}-{len(content)-1}/{len(content)}'})
         if name==JOB:return r.fulfill(json=service.review_view(job))
         if name=='source-review':return r.fulfill(path=SITE/'index.html')
-        if name.endswith(('.css','.js')) and (SITE/name).exists():return r.fulfill(path=TRIAL/name if (TRIAL/name).exists() else SITE/name)
+        if name.endswith(('.css','.js')):
+            asset=TRIAL/name if (TRIAL/name).exists() else SITE/name
+            if asset.exists():return r.fulfill(path=asset)
         return r.fulfill(json=dict(scope=dict(project=TASK,director=True),items=[],notes={},rows=[],versions=[]))
 
     with play() as p:
@@ -1465,6 +1468,12 @@ def test_candidate_approval(tmp_path,entry):
         page.evaluate("sourceWorkflowType=''")
         mark.evaluate("()=>{job.scr_scenario='foreign';refreshSourceWorkflow()}")
         assert preview.count()==0
+        role=frame.locator('.sourceRoleCell .bookRole').get_by_text('测试角色甲',exact=True)
+        for width in (1400,390):
+            page.set_viewport_size(dict(width=width,height=880))
+            assert role.evaluate('(name)=>name.getClientRects().length')==1
+            assert role.evaluate('(name)=>name.parentElement.offsetWidth')<=110
+        page.set_viewport_size(dict(width=1400,height=880))
         assert page.locator('#docRange > .railControls .railHeadTools .rangeZoomSlider').is_visible()
         assert page.locator('#docRange .railEditTools #exitCandidate').count()==1
         source_line=frame.locator('#manuscriptText [data-seek-source="2"]')
@@ -1524,6 +1533,17 @@ def test_candidate_approval(tmp_path,entry):
         page.locator('#subView').click()
         paper=page.locator('#scheduleDelivery tbody tr').filter(has_text='再见。').first
         paper.wait_for()
+        paper_role=paper.locator('td').nth(1)
+        assert paper_role.inner_text()=='测试角色甲'
+        for width in (1400,390):
+            page.set_viewport_size(dict(width=width,height=820))
+            assert paper_role.evaluate('''name=>{
+              const text=document.createRange();
+              text.selectNodeContents(name.querySelector('.paperCell')||name);
+              return text.getClientRects().length===1 && name.offsetWidth<=86;
+            }''')
+            paper_role.click(trial=True)
+        page.set_viewport_size(dict(width=810,height=820))
         cell=paper.locator('td').last
         bounds=cell.bounding_box()
         started=perf_counter()

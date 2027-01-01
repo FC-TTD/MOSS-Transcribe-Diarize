@@ -1,5 +1,6 @@
 (function () {
   const tableFormats=new Set(['csv','tsv','xlsx','xls','ods']);
+  const roleHeader=/^(?:(?:中文|原文|原稿)?角色(?:名称?)?|人物|说话人|role|speaker|character)$/i;
   const timingHeader=/时间|time|\b(in|out|start|end)\b|时码|入点|出点|时间码/i;
   const dialogueHeader=/^(?:(?:中文|译文)?台词(?:原文|内容)?|原台词|(?:中文)?对白|对话|正文|文本|字幕文本|dialogue|line|text|dialog|original dialogue|original|原文|原文台词|外文台词|英文台词|英文对白)$/i;
   function isTable(job) {
@@ -29,14 +30,17 @@
     const grid=container.querySelector('#manuscriptText')||container;
     projections.set(grid,rows);
     container.classList.add('sourceSheet');
-    container.style.setProperty('--source-cols','minmax(7.4rem,1fr) minmax(6rem,1fr) minmax(9rem,4fr)');
+    container.style.setProperty('--source-cols','minmax(7.4rem,1fr) var(--scr-role-column) minmax(9rem,4fr)');
     return {table:true,header,dialogueColumn:2};
   }
   function centralCells(root,header,rows,bind){
     const labels=document.createElement('div');
-    labels.className='sourceSheetRow sourceSheetHeader';
+    labels.className='sourceSheetRow sourceSheetHeader sourceProjectedRow';
     for(const value of header.split('\t')){
-      const el=document.createElement('span');el.className='sourceSheetCell';el.textContent=value;labels.append(el);
+      const el=document.createElement('span');
+      el.className='sourceSheetCell';el.textContent=value;
+      if(roleHeader.test(value))el.classList.add('sourceRoleCell');
+      labels.append(el);
     }
     const nodes=Array.from(root.querySelectorAll('.sourceSheetRow'));
     const first=nodes.findIndex((_,i)=>rows.has(i));
@@ -44,7 +48,7 @@
       const source=rows.get(index);
       if(!source)continue;
       const wrapper=document.createElement('span');
-      wrapper.className='sourceSheetRow';
+      wrapper.className='sourceSheetRow sourceProjectedRow';
       wrapper.dataset.sheetRow=String(index+1);
       const at=document.createElement('span'),role=document.createElement('span');
       at.className='sourceSheetCell sourceTimecode';
@@ -53,7 +57,7 @@
         const part=document.createElement('span');part.style.display='block';part.textContent=time;at.append(part);
       }
       if(!at.childNodes.length)at.textContent='—';
-      role.className='sourceSheetCell';role.textContent=source.role||(source.anonymous?'':'未注明角色');
+      role.className='sourceSheetCell sourceRoleCell';role.textContent=source.role||(source.anonymous?'':'未注明角色');
       if(source.candidate){role.classList.add('videoHintRole');role.title='候选角色，待确认'}
       line.before(wrapper);
       if(index===first)wrapper.before(labels);
@@ -91,7 +95,6 @@
     const count=Math.max(1,...job.lines.map(line=>line.split('\t').length));
     const header=job.lines.find(line=>line.includes('\t')&&line.split('\t').some(cell=>dialogueHeader.test(cell.trim())));
     const cells=header?.split('\t')||[];
-    let reclaimed=0,roleColumn=-1;
     const weights=Array.from({length:count},(_,column)=>{
       const label=cells[column]||'';
       if(dialogueHeader.test(label.trim()))return 'minmax(8rem,4fr)';
@@ -104,22 +107,14 @@
             const match=value.match(pair);
             return match?Math.max(match[1].length,match[3].length):value.length;
           })));
-          reclaimed+=8*(Math.min(32,characters)-width);
           return (width*8+18)+'px';
         }
         return (Math.min(characters,32)*8+18)+'px';
       }
-      if(/角色|人物|speaker|character|role/i.test(label)){
-        roleColumn=column;
-        return 'minmax('+Math.max(88,[...label.trim()].length*16+40)+'px,1fr)';
-      }
+      if(roleHeader.test(label.trim()))return 'var(--scr-role-column)';
       if(!header&&column===count-1)return 'minmax(8rem,3fr)';
       return 'minmax(4.2rem,1fr)';
     });
-    if(roleColumn>=0&&reclaimed>0){
-      const minimum=Math.max(88,[...cells[roleColumn].trim()].length*16+40);
-      weights[roleColumn]='minmax('+(minimum+reclaimed)+'px,1fr)';
-    }
     if(table&&job.lines.some(line=>line.includes('\t')))container.style.setProperty('--source-cols',weights.join(' '));
     else container.style.removeProperty('--source-cols');
     const chinese=cells.findIndex(cell=>/^(?:中文台词|中文对白|译文台词)$/.test(cell.trim()));
@@ -142,6 +137,7 @@
     function addCell() {
       cell=document.createElement('span');
       cell.className='sourceSheetCell';
+      if(roleHeader.test(labels[column]?.trim()||''))cell.classList.add('sourceRoleCell');
       if(dialogueHeader.test(labels[column]?.trim()||''))cell.classList.add('sourceDialogueCell');
       if(line!==header&&timingHeader.test(labels[column]||''))cell.classList.add('sourceTimecode');
       column++;
@@ -180,7 +176,7 @@
     }
   }
   function roleCell(lineNode,header){
-    const index=header?.split('\t').findIndex(label=>/^((?:中文)?角色名?|人物|说话人|role|speaker|character)$/i.test(label.trim()));
+    const index=header?.split('\t').findIndex(label=>roleHeader.test(label.trim()));
     return index>=0?lineNode.children[index]:null;
   }
   // A projected role is always an interactive source badge, including blank roles.
