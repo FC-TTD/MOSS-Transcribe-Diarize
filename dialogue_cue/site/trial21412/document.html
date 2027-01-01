@@ -3753,7 +3753,7 @@ async function showScheduleDelivery(visible) {
    if(!pair||cue.added)return;
    for(const span of cue.spans||[cue])if(!sourceIntervals.has(span.line))sourceIntervals.set(span.line,pair);
   });
-  const entries=workingPaperRows(data,showReviewEdits,content);
+  const entries=workingPaperRows(data,showReviewEdits,content).filter(entry=>visible||!entry.section);
   const recordPositions=new Set();
   entries.forEach(({values:row,index:i,section,reviewCue})=>{
    const line=body.insertRow();

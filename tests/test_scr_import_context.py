@@ -1436,7 +1436,9 @@ def test_candidate_approval(tmp_path,entry):
                 ).replace('<title>','<meta name="ttd-scr-workspace" content="1"><title>'))
         if name=='json' and '/recording-document/' in r.request.url:
             with patch.object(service.scr_workspace,'enabled',return_value=True):
-                return r.fulfill(json=service.rec_script_document(job,False,'json'))
+                document=service.rec_script_document(job,False,'json')
+                assert document['sections']
+                return r.fulfill(json=document)
         if name=='workspace':
             return r.fulfill(json=dict(service.editor_view(job,True),scr_delivery=dict(project=TASK),scr_role='editor',
                 scr_account='fiction',scr_scenario='foreign',scr_analysis='ready',scr_fixed_script=True,scr_preview_mp4=True))
@@ -1540,6 +1542,7 @@ def test_candidate_approval(tmp_path,entry):
         page.locator('#subView').click()
         paper=page.locator('#scheduleDelivery tbody tr').filter(has_text='再见。').first
         paper.wait_for()
+        assert page.locator('#scheduleDelivery tbody tr > th').count()==0
         paper_role=paper.locator('td').nth(1)
         assert paper_role.inner_text()=='测试角色甲'
         for width in (1400,390):
