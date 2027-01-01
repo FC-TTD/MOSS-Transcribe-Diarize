@@ -675,17 +675,56 @@ body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuTogg
 body.scrEditor main>header #download:disabled{color:#bfd2cb;opacity:.65}
 body.scrEditor .panel{background:var(--scr-paper)}
 body.scrEditor #docRange .syncSpeech button[data-segment]{
- background:var(--range-dialogue-fill);color:#664605;border-color:#9ab5a4
+ background:var(--range-dialogue-fill);color:#5c3b00;border-color:#9ab5a4
 }
 body.scrEditor #docRange .syncSpeech button[data-segment].onAir{
  background:var(--range-dialogue-playing-fill);color:#ffedb4;border-color:#397a5a
 }
-body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.timelineTransport #videoControls){
-  background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line);
+body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.screen:not(.hasPicture)~.timelineTransport #videoControls),
+body.scrEditor #workspace .screen:not(.hasPicture)~.timelineTransport :is(#videoControls :is(button,select):not(#play),#mute){
+  background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line)
 }
-body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.timelineTransport #videoControls) :is(button,select):not(#play),
-body.scrEditor #workspace .timelineTransport #mute{
-  background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line);
+body.scrEditor #workspace>aside:has(>.screen.hasPicture){
+  --scr-video-controls:#263b32;--scr-video-border:#4b665a;
+  --scr-video-button:#354c42;--scr-video-hover:#476459;--scr-video-ink:#eff8f3
+}
+body.scrEditor #workspace .screen.hasPicture:not(:fullscreen,.actorExpanded){
+  border-color:var(--scr-video-border);border-bottom-color:var(--scr-video-controls);border-radius:8px 8px 0 0
+}
+body.scrEditor #workspace .screen.hasPicture~.timelineTransport{
+  background:var(--scr-video-controls);color:var(--scr-video-ink);
+  border-color:var(--scr-video-border);border-top-color:var(--scr-video-controls);border-radius:0
+}
+body.scrEditor #workspace .screen.hasPicture>.bar{
+  background:var(--scr-video-controls)
+}
+body.scrEditor #workspace .screen.hasPicture+#pictureDivider:focus-visible{
+  outline-color:#b8f1d5
+}
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport)
+:is(#auditionGroup button,#videoControls :is(button,select),#mute,#timingSettingsToggle){
+  color-scheme:dark;background:var(--scr-video-button);border-color:#6d8b7e;color:var(--scr-video-ink)
+}
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport)
+:is(#auditionGroup button,#videoControls :is(button,select),#mute,#timingSettingsToggle):is(:hover,:focus-visible):enabled{
+  background:var(--scr-video-hover);border-color:#92b8ac
+}
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport)
+:is(#auditionGroup button,#videoControls :is(button,select),#mute,#timingSettingsToggle):focus-visible{
+  outline:2px solid #b8f1d5;outline-offset:1px
+}
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport)
+:is(#auditionGroup>.listen[aria-pressed=true],#mute[aria-expanded=true],#timingSettingsToggle[aria-expanded=true]){
+  background:#3b6352;color:#dcffec;border-color:#8bbda7
+}
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport) #mute[data-muted] svg{
+  color:#c4d8d0
+}
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport) #videoControls #play{
+  background:#285f49;border-color:#75a48f;color:white
+}
+body.scrEditor #workspace :is(.screen.hasPicture>.bar,.screen.hasPicture~.timelineTransport) #videoControls #play:is(:hover,:focus-visible){
+  background:#397656;border-color:#a5d3be
 }
 body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine{color:var(--scr-chrome-text)}
 body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine::before{border-top-color:currentColor}
