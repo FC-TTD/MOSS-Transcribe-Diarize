@@ -1,0 +1,133 @@
+"""The isolated SCR prototype imports, edits and plays real frame ranges."""
+from pathlib import Path
+import shutil
+import subprocess
+from urllib.parse import urlsplit
+
+import pytest
+
+
+def test_preview_scene_rail(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    if not shutil.which("ffmpeg") or not (
+        shutil.which("google-chrome") or Path("/Applications/Google Chrome.app").exists()
+    ):
+        pytest.skip("Needs Chrome and ffmpeg")
+
+    site = Path(__file__).resolve().parents[1] / "dialogue_cue" / "site"
+    trial = site / "trial21412"
+    media = tmp_path / "synthetic.mp4"
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+         "color=c=teal:size=240x130:rate=25", "-t", "8", "-c:v", "libx264", "-pix_fmt",
+         "yuv420p", "-movflags", "faststart", str(media)],
+        check=True,
+    )
+    intervals = [[0, 25], [30, 50], [90, 120], [125, 150]]
+    rows = [
+        dict(cue_id=f"line-{i}", line=i, a=0, b=4, role="示例角色", status="ready",
+             section=section, corrected_text="对白标记")
+        for i, section in enumerate(["01 楼道", "01 楼道", "02 车内", "02 车内"])
+    ]
+    job = "a" * 32
+    data = dict(id=job, kind="media", title="分场体验", revision=3, origin="01:00:00:00",
+                rate="25", pace=5, timing="auto", scr_account="test", scr_role="reader",
+                scr_delivery=dict(project="mock"), open_frame=None, segments=[],
+                rows=rows, lines=["对白标记"] * 4, intervals=intervals, duration=8,
+                media=media.name, scr_analysis="off")
+
+    def route(request):
+        name = urlsplit(request.request.url).path.split("/")[-1]
+        if name == "document":
+            html = (trial / "document.html").read_text()
+            html = html.replace('<template id="scrCastPlaceholder"></template>', (site / "scr-cast-panel.html").read_text())
+            html = html.replace("<title>", '<meta name="ttd-scr-workspace" content="1"><title>')
+            return request.fulfill(content_type="text/html", body=html)
+        if name == "source-review":
+            return request.fulfill(content_type="text/html", path=site / "index.html")
+        if name in ("workspace", "result"):
+            return request.fulfill(json=data)
+        if name == "media":
+            contents = media.read_bytes()
+            headers = {"Accept-Ranges": "bytes"}
+            byte_range = request.request.headers.get("range")
+            if byte_range:
+                first, _, last = byte_range.removeprefix("bytes=").partition("-")
+                start, end = int(first), min(int(last) if last else len(contents)-1, len(contents)-1)
+                headers["Content-Range"] = f"bytes {start}-{end}/{len(contents)}"
+                return request.fulfill(status=206, content_type="video/mp4", headers=headers, body=contents[start:end+1])
+            return request.fulfill(content_type="video/mp4", headers=headers, body=contents)
+        if name.endswith((".js", ".css")) and (site / name).is_file():
+            return request.fulfill(path=(trial / name) if (trial / name).is_file() else site / name)
+        return request.fulfill(json=dict(items=[], rows=[], projects=[], versions=[], project="mock"))
+
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1500, "height": 920})
+        page.set_default_timeout(8000)
+        page.on("pageerror", lambda error: print("Page error:", error))
+        page.route("**/*", route)
+        page.goto("http://fixture.test/apps/scr-wan-test/candidate/document#" + job)
+        page.wait_for_function("sourceMedia.readyState >= 2 && docRange.sceneRail && !docRange.sceneRail.element.hidden")
+        page.evaluate("docRange.zoomAt(200,100,.5)")
+
+        def model():
+            return page.evaluate("docRange.sceneRail.scenes")
+
+        assert [(s["title"], s["a"], s["b"]) for s in model()] == [
+            ("01 楼道", 0, 50), ("02 车内", 90, 150)
+        ]
+        scale = page.locator(".sceneScale")
+        rect = scale.bounding_box()
+        lane = page.locator("#docRange .rangeViewport").bounding_box()
+        assert abs(rect["x"] - lane["x"]) <= 1
+        assert rect["height"] == 26
+        assert page.locator(".sceneRail").bounding_box()["height"] == 26
+        assert page.locator("#docRange .rangeHead strong").count() == 0
+
+        def frame_x(at):
+            return scale.evaluate("(el,at)=>el.getBoundingClientRect().left+(at-docRange.lo)/docRange.span*el.clientWidth", at)
+
+        def drag(x, y, target):
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(target, y, steps=6)
+            page.mouse.up()
+
+        page.get_by_role("button", name="手动圈场").click()
+        assert page.get_by_role("button", name="手动圈场").get_attribute("aria-pressed") == "true"
+        drag(frame_x(58), rect["y"] + 12, frame_x(74))
+        manual = model()[1]
+        assert manual["source"] == "manual" and (manual["a"], manual["b"]) == (58, 74)
+
+        active = page.locator(".sceneBlock[data-active=true]")
+        for edge, target in (("a", 54), ("b", 79)):
+            hit = active.locator(f'[data-edge="{edge}"]').bounding_box()
+            x, y = hit["x"] + hit["width"] / 2, hit["y"] + hit["height"] / 2
+            page.mouse.click(x, y)
+            original = model()[1][edge]
+            assert original == (58 if edge == "a" else 74)
+            drag(x, y, x + frame_x(target) - frame_x(original))
+        assert (model()[1]["a"], model()[1]["b"]) == (54, 79)
+
+        active.locator(".sceneName").click()
+        try:
+            page.wait_for_function("!sourceMedia.seeking && now()===54", timeout=4000)
+        except playwright.TimeoutError as exc:
+            state = page.evaluate("({at:now(),head,t:media.currentTime,ready:media.readyState,source:media.src,seek:media.seeking})")
+            raise AssertionError(state) from exc
+        page.get_by_role("button", name="试听整场").click()
+        page.wait_for_function("!sourceMedia.paused && previewEnd===79")
+        page.wait_for_function("sourceMedia.paused && !sourceMedia.seeking && now()===79 && previewEnd===null")
+
+        page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-宽屏.png")
+        page.set_viewport_size({"width": 420, "height": 900})
+        assert page.locator(".sceneRail").bounding_box()["height"] == 26
+        page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-窄屏.png")
+        page.reload()
+        page.wait_for_function("docRange.sceneRail?.scenes.length===3")
+        assert (model()[1]["a"], model()[1]["b"]) == (54, 79)
+        page.goto("http://fixture.test/document#" + job)
+        page.wait_for_selector("#workspace", state="visible")
+        assert page.locator(".sceneRail").count() == 0
+        browser.close()

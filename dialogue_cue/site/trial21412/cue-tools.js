@@ -621,6 +621,221 @@ class CueWaveform {
 }
 
 // Frame coordinates are relative to the media start. Hosts supply the timecode base.
+/* Prototype scenes are independent of the editable script and use its frame clock. */
+class ScrSceneRail {
+ constructor(range, options){
+  this.range=range;this.options=options;this.scenes=[];this.blocks=new Map();this.selected=null;
+  this.element=document.createElement('div');this.element.className='sceneRail';this.element.hidden=true;
+  this.element.innerHTML='<div class="sceneTools"><strong>分场</strong><button type="button" data-scene-add aria-label="手动圈场" title="在分场标尺上拖动圈场">＋</button><button type="button" data-scene-play aria-label="试听整场" title="试听整场" disabled>▶</button></div><div class="sceneScale" tabindex="0" aria-label="分场标尺，可拖动空白区域圈场"><span class="scenePrompt"></span><span class="sceneGhost" hidden></span></div><span class="sceneAnnouncement" role="status"></span>';
+  this.scale=this.element.querySelector('.sceneScale');
+  this.add=this.element.querySelector('[data-scene-add]');
+  this.play=this.element.querySelector('[data-scene-play]');
+  this.prompt=this.element.querySelector('.scenePrompt');
+  this.ghost=this.element.querySelector('.sceneGhost');
+  this.announce=this.element.querySelector('.sceneAnnouncement');
+  range.querySelector('.rangeAxis').after(this.element);
+  this.add.onclick=()=>{this.armed=!this.armed;this.keyboardStart=null;this.refreshTools();if(this.armed)this.scale.focus({preventScroll:true})};
+  this.play.onclick=()=>this.selected&&options.listen(this.selected);
+  this.scale.onpointerdown=e=>this.startDrag(e);
+  this.scale.onpointermove=e=>this.moveDrag(e);
+  this.scale.onpointerup=e=>this.finishDrag(e);
+  this.scale.onlostpointercapture=()=>this.cancelDrag();
+  this.scale.onkeydown=e=>this.keydown(e);
+ }
+ segmentsFromScript(rows, intervals, max){
+  const groups=[];
+  let last=null;
+  rows.forEach((row,index)=>{
+   if(['excluded','merged'].includes(row.status))return;
+   const title=String(row.section??'').trim();
+   if(!title||/^R\d+$/i.test(title)){last=null;return}
+   if(last?.title!==title){last={title,a:Infinity,b:-Infinity};groups.push(last)}
+   const pair=intervals[index];
+   if(!pair||!Number.isSafeInteger(pair[0])||!Number.isSafeInteger(pair[1])||pair[1]<=pair[0])return;
+   last.a=Math.min(last.a,pair[0]);last.b=Math.max(last.b,pair[1]);
+  });
+  const result=[];
+  for(const group of groups.filter(s=>Number.isFinite(s.a)).sort((a,b)=>a.a-b.a)){
+   const a=Math.max(0,group.a,result.at(-1)?.b??0),b=Math.min(max,group.b);
+   if(a<b)result.push({a,b,title:group.title,source:'script'});
+  }
+  return result;
+ }
+ load(source){
+  this.storageKey=source.key;
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(source.key))}catch{}
+  this.scenes=this.segmentsFromScript(source.rows,source.intervals,source.max);
+  if(Array.isArray(saved)){
+   let last=0;
+   this.scenes=saved.filter(s=>{
+    if(!s||!Number.isSafeInteger(s.a)||!Number.isSafeInteger(s.b)||s.a<last||s.b<=s.a||s.b>source.max||typeof s.title!=='string')return false;
+    last=s.b;return true;
+   });
+  }
+  this.selected=null;this.armed=false;this.keyboardStart=null;
+  this.redraw();
+ }
+ persist(){
+  try{localStorage.setItem(this.storageKey,JSON.stringify(this.scenes))}
+  catch{this.announce.textContent='浏览器无法保存分场，刷新后将还原。'}
+ }
+ refreshTools(){
+  this.add.setAttribute('aria-pressed',String(Boolean(this.armed)));
+  this.play.disabled=!this.selected||!this.options.canListen();
+  this.prompt.textContent=this.armed?'拖动圈场，或用 Enter 标记起止点':this.scenes.length?'':'拖动空白处圈场';
+ }
+ describe(scene){
+  const {stamp,rate}=this.range.config;
+  const seconds=(scene.b-scene.a)/rate;
+  const duration=seconds>=60?Math.floor(seconds/60)+' 分 '+(seconds%60).toFixed(1)+' 秒':seconds.toFixed(2)+' 秒';
+  return {duration,tip:scene.title+' · '+stamp(scene.a)+' – '+stamp(scene.b)+' · '+duration+(scene.source==='script'?' · 来自台本':'')};
+ }
+ redraw(){
+  for(const block of this.blocks.values())block.remove();
+  this.blocks.clear();
+  for(const scene of this.scenes){
+   const block=document.createElement('div');block.className='sceneBlock';
+   block.innerHTML='<button type="button" class="sceneName"></button><button type="button" class="sceneGrip" data-edge="a" aria-label="调整分场入点"></button><button type="button" class="sceneGrip" data-edge="b" aria-label="调整分场出点"></button>';
+   block.scene=scene;
+   const name=block.firstElementChild;
+   name.onclick=()=>{this.select(scene);this.options.seek(scene.a)};
+   name.ondblclick=()=>{if(this.options.canListen())this.options.listen(scene)};
+   this.scale.append(block);this.blocks.set(scene,block);
+   this.label(scene);
+  }
+  this.refreshTools();this.render();
+ }
+ label(scene){
+  const block=this.blocks.get(scene),{duration,tip}=this.describe(scene);
+  block.firstElementChild.textContent=scene.title+' · '+duration;
+  block.firstElementChild.title=tip;
+  block.firstElementChild.setAttribute('aria-label',tip);
+  for(const grip of block.querySelectorAll('[data-edge]'))grip.title=(grip.dataset.edge==='a'?'入点 ':'出点 ')+this.range.config.stamp(scene[grip.dataset.edge]);
+ }
+ select(scene){
+  this.selected=scene;this.refreshTools();this.render();
+ }
+ paint(){
+  const source=this.options.source();
+  this.element.hidden=!source;
+  if(!source)return;
+  this.source=source;
+  if(this.storageKey!==source.key){
+   this.load(source);
+   queueMicrotask(()=>{
+    if(this.storageKey===source.key&&this.range.config){
+     this.range.zoomAt(Math.min(source.max,this.range.config.rate*45),0,0);
+    }
+   });
+  }
+  this.render();
+ }
+ render(){
+  const {lo,hi,span,position}=this.range;
+  if(!span||!this.source)return;
+  for(const [scene,block] of this.blocks){
+   const {a,b}=this.drag?.scene===scene?this.drag.proposed:scene;
+   block.hidden=a>=hi||b<=lo;
+   if(block.hidden)continue;
+   block.dataset.active=String(scene===this.selected);
+   block.dataset.current=String(a<=position&&position<b);
+   block.dataset.source=scene.source;
+   block.firstElementChild.setAttribute('aria-pressed',String(scene===this.selected));
+   block.style.left=(Math.max(a,lo)-lo)*100/span+'%';
+   block.style.width=(Math.min(b,hi)-Math.max(a,lo))*100/span+'%';
+   block.children[1].hidden=a<lo;block.children[2].hidden=b>hi;
+  }
+  const ghost=this.drag&&!this.drag.scene&&this.drag.proposed;
+  this.ghost.hidden=!ghost||ghost.a===ghost.b;
+  if(!this.ghost.hidden){
+   this.ghost.style.left=(ghost.a-lo)*100/span+'%';
+   this.ghost.style.width=(ghost.b-ghost.a)*100/span+'%';
+  }
+ }
+ gap(frame){
+  if(this.scenes.some(s=>s.a<=frame&&frame<s.b))return null;
+  return [this.scenes.findLast(s=>s.b<=frame)?.b??0,this.scenes.find(s=>s.a>frame)?.a??this.source.max];
+ }
+ limits(scene,edge){
+  const index=this.scenes.indexOf(scene);
+  return edge==='a'?[this.scenes[index-1]?.b??0,scene.b-1]:[scene.a+1,this.scenes[index+1]?.a??this.source.max];
+ }
+ frame(x){
+  const rect=this.scale.getBoundingClientRect();
+  const fraction=Math.max(0,Math.min(1,(x-rect.left)/rect.width));
+  return Math.round(Math.max(0,Math.min(this.source.max,this.range.lo+fraction*this.range.span)));
+ }
+ startDrag(event){
+  if(event.button!==0||!event.isPrimary||!this.options.canEdit())return;
+  const edge=event.target.closest('[data-edge]')?.dataset.edge;
+  const block=event.target.closest('.sceneBlock');
+  if(!edge&&block)return;
+  const scene=edge?block.scene:null,at=this.frame(event.clientX),limits=scene?this.limits(scene,edge):this.gap(at);
+  if(!limits)return;
+  event.preventDefault();
+  this.options.pause();
+  this.scale.setPointerCapture(event.pointerId);
+  if(scene)this.select(scene);
+  this.drag={id:event.pointerId,x:event.clientX,at,scene,edge,limits,proposed:scene?{a:scene.a,b:scene.b}:{a:at,b:at}};
+ }
+ moveDrag(event){
+  const drag=this.drag;
+  if(!drag||drag.id!==event.pointerId)return;
+  const [min,max]=drag.limits,frame=this.frame(event.clientX);
+  const target=drag.scene?drag.scene[drag.edge]+frame-drag.at:frame;
+  const at=Math.max(min,Math.min(max,target));
+  if(drag.scene)drag.proposed[drag.edge]=at;
+  else if(Math.abs(event.clientX-drag.x)>=4)drag.proposed={a:Math.min(at,drag.at),b:Math.max(at,drag.at)};
+  this.render();
+ }
+ finishDrag(event){
+  const drag=this.drag;
+  if(!drag||drag.id!==event.pointerId)return;
+  this.moveDrag(event);
+  this.drag=null;
+  if(drag.scene)this.update(drag.scene,drag.proposed);
+  else if(drag.proposed.a<drag.proposed.b)this.create(drag.proposed.a,drag.proposed.b);
+  this.render();
+ }
+ cancelDrag(){
+  if(!this.drag)return;
+  this.drag=null;this.render();
+ }
+ create(a,b){
+  let number=this.scenes.length+1;
+  while(this.scenes.some(s=>s.title==='手动分场 '+number))number++;
+  const scene={a,b,title:'手动分场 '+number,source:'manual'};
+  this.scenes.push(scene);this.scenes.sort((first,second)=>first.a-second.a);
+  this.selected=scene;this.armed=false;this.keyboardStart=null;
+  this.persist();this.redraw();this.announce.textContent='已圈选'+scene.title;
+ }
+ update(scene,{a,b}){
+  scene.a=a;scene.b=b;this.label(scene);this.persist();this.render();
+ }
+ keydown(event){
+  if(event.key==='Escape'&&(this.armed||this.drag)){
+   event.stopPropagation();this.cancelDrag();this.armed=false;this.keyboardStart=null;this.refreshTools();return;
+  }
+  if(!this.options.canEdit())return;
+  const edge=event.target.dataset.edge;
+  if(edge&&['ArrowLeft','ArrowRight'].includes(event.key)){
+   event.preventDefault();event.stopPropagation();
+   const scene=event.target.closest('.sceneBlock').scene;
+   const [min,max]=this.limits(scene,edge);
+   const delta=(event.key==='ArrowLeft'?-1:1)*(event.shiftKey?10:1);
+   this.update(scene,{a:scene.a,b:scene.b,[edge]:Math.max(min,Math.min(max,scene[edge]+delta))});
+  }else if(this.armed&&event.target===this.scale&&event.key==='Enter'){
+   event.preventDefault();event.stopPropagation();
+   const at=Math.round(this.range.position);
+   if(this.keyboardStart===null){this.keyboardStart=at;this.announce.textContent='已标记一点，请定位另一端后再按 Enter';return}
+   const a=Math.min(at,this.keyboardStart),b=Math.max(at,this.keyboardStart),gap=this.gap(a);
+   if(a<b&&gap&&b<=gap[1])this.create(a,b);
+   else this.announce.textContent='所选范围与已有分场重叠，或没有有效长度。';
+  }
+ }
+}
+
 customElements.define('cue-range',class extends HTMLElement{
  connectedCallback(){
   if(this.lanes)return;
@@ -1362,6 +1577,7 @@ customElements.define('cue-range',class extends HTMLElement{
   const live=this.config.live?.(this.config.row,this.position),pair=live===undefined?this.pair:live;
   this.querySelector('output').textContent=pair&&pair[0]!=null?stamp(pair[0])+' → '+stamp(pair[1])+' · '+((pair[1]-pair[0])/rate).toFixed(2)+' 秒':'待定位';
   const axis=this.querySelector('.rangeAxis');axis.setAttribute('aria-valuenow',this.position);axis.setAttribute('aria-valuetext',stamp(this.position));axis.setAttribute('aria-valuemax',this.config.seekMax??this.config.max);axis.children[1].textContent=stamp(this.browsing?Math.round((this.lo+this.hi)/2):this.position);axis.firstElementChild.textContent=this.lo>=0?stamp(Math.round(this.lo)):"";axis.lastElementChild.textContent=stamp(Math.round(this.hi));
+  this.sceneRail?.paint();
   const pixelsPerFrame=this.lanes.clientWidth/this.span;
   const occupied=[],hints=[];
   this.items.forEach((item,i)=>{
