@@ -37,6 +37,7 @@ const CueTools=(()=>{
  :is(#sortForm,.cueDialog) .roleChoices .castBadge,.bookRole.castBadge,#stage .castBadge:not(:empty){background:var(--badge-fill);color:#f1f4ef;
  color:color-mix(in srgb,var(--actor-color,#e4e9e5) 72%,white);
  box-shadow:inset 0 0 0 1px rgba(230,240,236,.19);text-shadow:none}
+ :where(.bookRole).castBadge{border-radius:4px;padding:2px 5px;margin-inline-end:.4em;font-weight:600}
  #stage .castBadge:not(:empty){border-radius:4px;padding:1px 5px}
  .cueDialog{box-sizing:border-box;width:min(460px,94vw);max-height:88dvh;overflow:auto;padding:18px;border:1px solid #b9c9bf;border-radius:10px;background:white;color:#233c30;font:14px/1.5 system-ui,sans-serif}.cueDialog::backdrop{background:#182d2366}.cueDialog h2{margin:0 0 9px;font-size:17px}.cueDialog .colGroup{margin:7px 0;border:1px solid #ccdad1;border-radius:6px;padding:6px 10px}.cueDialog label{display:inline-flex;align-items:center;gap:4px;margin:3px 9px 3px 0;font-size:14px}.cueDialog input[type=checkbox]{width:16px;height:16px;accent-color:#275d47}.cueDialog textarea{width:100%;min-height:56px;font:inherit}.cueDialog p{margin:6px 0}.cueDialog .tip{font-size:13px;color:#52695c}.cueDialog footer{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}.cueDialog button,.cueSeam button{font:inherit;border:1px solid #a4b9ab;border-radius:5px;background:white;color:#274735;padding:4px 8px;cursor:pointer}.cueDialog button.primary{background:#215941;color:white}.cueSeam{display:flex;justify-content:flex-end;align-items:center;gap:4px;position:absolute;right:8px;bottom:0;transform:translateY(50%);z-index:2}.cueSeam button{font-size:12px;line-height:18px;padding:1px 6px}.cueSeam button:disabled{opacity:.48;cursor:default}.cueSeam[hidden]{display:none}
  [data-export-icon]::before{content:"";display:inline-block;width:1.1em;height:1.1em;vertical-align:-.17em;margin-right:.3em;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m-4-8 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5'/%3E%3C/svg%3E") center/contain no-repeat}
@@ -838,7 +839,7 @@ class ScrSceneRail {
   for(const match of text.matchAll(new RegExp(patterns.join('|'),'gu'))){
    parts.push(text.slice(last,match.index));
    const badge=document.createElement('span'),name=mapping.get(match[0]);
-   badge.className='sceneRoleBadge';badge.textContent=name;
+   badge.className='bookRole sceneRoleBadge';badge.textContent=name;
    this.options.colorRole(badge,name);
    parts.push(badge);last=match.index+match[0].length;
   }

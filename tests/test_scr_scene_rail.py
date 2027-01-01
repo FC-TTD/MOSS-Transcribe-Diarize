@@ -126,6 +126,12 @@ def test_preview_scene_rail(tmp_path):
         assert header.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")==page.locator(".sceneBlock").first.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")
         assert header.locator('.sceneRoleBadge').inner_text()=="示例角色"
         assert header.locator('.sceneRoleBadge').get_attribute('data-kind') is not None
+        assert header.evaluate('e=>getComputedStyle(e).backgroundColor')==first_block.evaluate('e=>getComputedStyle(e).backgroundColor')
+        role_badge=header.locator('.sceneRoleBadge.bookRole.castBadge')
+        assert role_badge.evaluate("e=>getComputedStyle(e).backgroundColor")=="rgba(11, 65, 52, 0.91)"
+        assert role_badge.evaluate("e=>getComputedStyle(e).borderRadius")=="4px"
+        assert role_badge.evaluate("e=>getComputedStyle(e).fontWeight")=="600"
+        assert role_badge.evaluate("e=>getComputedStyle(e).fontSize")=="16px"
         assert first_block.evaluate("e=>getComputedStyle(e).boxShadow").startswith(
             first_block.locator(".sceneName").evaluate("e=>getComputedStyle(e).color"))
         switcher.click()
@@ -139,6 +145,7 @@ def test_preview_scene_rail(tmp_path):
         header.click()
         page.evaluate("gotoFrame(88);run()")
         page.wait_for_function("!sourceMedia.paused && now()>=90 && document.querySelector('.sceneCurrentNote').textContent==='车内交接通行证。'")
+        assert header.evaluate('e=>getComputedStyle(e).backgroundColor')==page.locator('.sceneBlock').nth(1).evaluate('e=>getComputedStyle(e).backgroundColor')
         page.evaluate("pause()")
         page.locator("#workspace > aside").screenshot(path=tmp_path / "场景卡-折叠.png")
         page.evaluate("gotoFrame(0);docRange.zoomAt(200,100,.5)")

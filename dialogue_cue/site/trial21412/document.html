@@ -307,11 +307,9 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  :is(.sceneRail,.sceneCard) [data-tone="2"]{--scene-fill:#e7ddcd;--scene-edge:#b09b81;--scene-ink:#635140}
  :is(.sceneRail,.sceneCard) [data-tone="3"]{--scene-fill:#e6dff0;--scene-edge:#a99abb;--scene-ink:#574569}
  .sceneBlock,.sceneGhost{position:absolute;inset-block:0;overflow:hidden}
- .sceneBlock{border-inline-end:1px solid #f0f4f1;background:color-mix(in srgb,var(--scene-fill) 65%,white)}
- .sceneBlock:nth-child(even){background:color-mix(in srgb,var(--scene-fill) 45%,white)}
- .sceneBlock{box-shadow:inset 0 -1px var(--scene-ink)}
- .sceneBlock[data-current=true]{box-shadow:inset 0 -2px var(--scene-ink)}
- .sceneBlock[data-active=true]{background:var(--scene-fill)}
+ :is(.sceneBlock,.sceneCard>summary,.sceneCardItem){--scene-surface:color-mix(in srgb,var(--scene-fill) 65%,white)}
+ .sceneBlock{border-inline-end:1px solid #f0f4f1;background:var(--scene-surface);box-shadow:inset 0 -1px var(--scene-ink)}
+ .sceneBlock[data-current=true],.sceneBlock[data-active=true]{box-shadow:inset 0 -2px var(--scene-ink)}
  .sceneName{display:block;width:100%;height:100%;padding:0 4px;border:0;border-radius:0;background:transparent;color:var(--scene-ink);font:500 12px ui-monospace,monospace;text-align:left;white-space:nowrap;cursor:pointer}
  .sceneGrip{position:absolute;inset-block:0;width:min(7px,26%);padding:0;border:0;border-radius:0;background:transparent;cursor:ew-resize}
  .sceneGrip:is(:hover,:focus-visible,:active){background:var(--scene-edge)}
@@ -320,6 +318,8 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .sceneGhost{pointer-events:none;background:#b9daca;border-inline:1px solid #497e68}
  .scenePrompt{position:absolute;inset:2px 5px auto;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:22px;color:#46675a}
  #mediaChapters.sceneCard>summary{display:flex;align-items:center;gap:7px;min-width:0;padding:6px 9px;font-size:13px}
+ #mediaChapters.sceneCard>summary[data-tone]:not([data-tone=""]){background:var(--scene-surface);border-radius:7px 7px 0 0}
+ #mediaChapters.sceneCard:not([open])>summary[data-tone]:not([data-tone=""]){border-radius:7px}
  .sceneCard>summary::marker{content:''}
  .sceneCard>summary::before{content:'';flex:none;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid #638075}
  .sceneCard[open]>summary::before{transform:rotate(90deg)}
@@ -330,10 +330,10 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .sceneCard #chapterItems{border-top:1px solid #dbe6e0}
  .sceneCard #chapterItems p{margin:0;padding:8px 10px;font-size:12px}
  .sceneCard #chapterItems .sceneCardItem{width:100%;flex-wrap:wrap;align-items:baseline;text-align:left;color:var(--scene-ink);border-left:3px solid var(--scene-edge)}
- .sceneCard #chapterItems .sceneCardItem[aria-current=true]{background:var(--scene-fill)}
+ .sceneCard #chapterItems .sceneCardItem[aria-current=true]{background:var(--scene-surface)}
  .sceneCardItem span{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
  .sceneCardItem small{flex:1 0 100%;font-size:12px}
- .sceneRoleBadge{display:inline-block;padding:0 3px;border-radius:3px;background:var(--actor-color);color:#172a23;font-weight:650;white-space:nowrap}
+ .sceneRoleBadge{font-size:var(--manuscript-size,16px);white-space:nowrap}
  .sceneAnnouncement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
  .timelinePanel .syncReview .rangeHead{min-height:34px;padding:0 2px 4px;border-bottom:1px solid #d4e0d8}
  .timelinePanel .syncReview .rangeHead:not(:has(>.syncIO:not([hidden]))){display:none}
