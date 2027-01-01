@@ -105,7 +105,7 @@ window.ScrDelivery = (() => {
     .reviewSheet .reviewRoleButton{cursor:pointer;font:inherit;white-space:normal;text-align:start}
     .reviewSheet .reviewRoleButton:not(.castBadge){border:1px solid #a8bcb1;padding:2px 5px}
     .reviewSheet .reviewRoleButton:focus-visible{outline:2px solid #41876a;outline-offset:2px}
-    .reviewSheet .castBadge{background:#295247;color:var(--actor-color,#fff);padding:1px 4px;border-radius:4px;font-weight:600}
+    .reviewSheet .castBadge{background:var(--badge-fill,#295247);color:var(--actor-color,#fff);box-shadow:inset 0 0 0 1px var(--badge-edge,#ffffff30);padding:1px 4px;border-radius:4px;font-weight:600}
     .reviewSheet .sourceTimecode{font:12px/1.65 ui-monospace,monospace;padding-inline:3px;white-space:nowrap}
     @media(prefers-color-scheme:light){
       #workspace[data-scr-desk=dubbing] .reviewToolbar{background:#e5f3fa;color:#154962;border-bottom:1px solid #bedbe9;padding:9px}

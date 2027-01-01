@@ -79,6 +79,28 @@ def test_preview_scene_rail(tmp_path):
         page.route("**/*", route)
         page.goto("http://fixture.test/apps/scr-wan-test/candidate/document#" + job)
         page.wait_for_function("sourceMedia.readyState >= 2 && docRange.sceneRail && !docRange.sceneRail.element.hidden")
+        picture=page.locator("#stage")
+        divider=page.locator("#pictureDivider")
+        original_height=picture.bounding_box()["height"]
+        def pull_from_edge(edge, reverse):
+            rect=divider.bounding_box()
+            x=rect["x"]+rect["width"]/2
+            page.mouse.move(x,rect["y"]+rect["height"]/2)
+            page.mouse.down()
+            page.mouse.move(x,edge,steps=5)
+            boundary_height=picture.bounding_box()["height"]
+            page.mouse.move(x,edge+reverse)
+            retreat_height=picture.bounding_box()["height"]
+            page.mouse.up()
+            assert abs(retreat_height-boundary_height-reverse)<=1
+            return boundary_height
+        minimum=pull_from_edge(4,14)
+        assert minimum>=148
+        maximum=pull_from_edge(916,-14)
+        assert maximum>minimum
+        assert page.locator("#lowerPane").bounding_box()["height"]>=180
+        divider.dblclick()
+        assert abs(picture.bounding_box()["height"]-original_height)<=1
         page.evaluate("docRange.zoomAt(200,100,.5)")
 
         def model():
@@ -205,14 +227,42 @@ def test_preview_scene_rail(tmp_path):
         assert groups[1].locator("button, select").evaluate_all("(controls)=>controls.map(c=>c.id)") == [
             "stepBack", "play", "stepNext", "step", "speed"
         ]
-        assert groups[2].locator("#mute + .railHeadTools").count() == 1
+        assert groups[2].locator("#mute").count()==1
+        assert groups[2].locator(".railHeadTools:last-child > .rangeScrollFollow + .railZoom:last-child").count()==1
         assert groups[0].get_by_role("button",name="试听区段").locator("svg path").get_attribute("d") == (
             "M2 3v10M14 3v10M5.5 4l5.5 4-5.5 4z"
         )
-        play_width=groups[1].locator("#play").bounding_box()["width"]
-        assert play_width>=90
+        play=groups[1].locator("#play")
+        assert play.bounding_box()["width"]>=90
+        assert play.evaluate("e=>getComputedStyle(e,'::before').width")=="17px"
         for select in groups[1].locator("select").all():
             assert select.bounding_box()["width"]<=54
+        sound=toolbar.get_by_role("button",name="音量",exact=True)
+        sound.click()
+        volume=page.get_by_role("slider",name="播放音量")
+        assert volume.evaluate("e=>getComputedStyle(e).writingMode")=="vertical-lr"
+        volume.press("Home")
+        assert page.evaluate("media.muted && media.volume===0")
+        volume.press("ArrowUp")
+        assert page.evaluate("!media.muted && media.volume>0")
+        volume.press("End")
+        assert page.evaluate("!media.muted && media.volume===1")
+        volume.press("Escape")
+        assert not volume.is_visible()
+
+        page.evaluate("gotoFrame(30);setSelected(1);setRangeEditor(1)")
+        listen=page.get_by_role("button",name="试听区段")
+        listen.click()
+        page.wait_for_function("rangeLoopStart===30 && previewEnd===50 && !media.paused && now()>=43")
+        page.wait_for_function("rangeLoopStart===30 && !media.paused && now()>=30 && now()<43")
+        assert listen.get_attribute("aria-pressed")=="true"
+        listen.click()
+        page.wait_for_function("media.paused && rangeLoopStart===null && previewEnd===null")
+        assert listen.get_attribute("aria-pressed")=="false"
+        play.click()
+        page.wait_for_function("!media.paused && now()>50")
+        play.click()
+        page.wait_for_function("media.paused")
         toolbar.screenshot(path=tmp_path / "SCR播放控制栏-宽屏.png")
         page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-宽屏.png")
         page.set_viewport_size({"width": 390, "height": 900})
@@ -222,6 +272,14 @@ def test_preview_scene_rail(tmp_path):
             box = group.bounding_box()
             assert bounds["x"] <= box["x"] and box["x"] + box["width"] <= bounds["x"] + bounds["width"] + 1
         toolbar.screenshot(path=tmp_path / "SCR播放控制栏-窄屏.png")
+        divider.focus()
+        divider.press("Home")
+        narrow_min=picture.bounding_box()["height"]
+        assert narrow_min>=100
+        divider.press("End")
+        assert picture.bounding_box()["height"]>narrow_min
+        assert page.locator("#lowerPane").bounding_box()["height"]>=100
+        divider.dblclick()
         assert page.locator(".sceneRail").bounding_box()["height"] == 24
         page.locator("#workspace > aside").screenshot(path=tmp_path / "SCR分场标尺-窄屏.png")
         page.reload()

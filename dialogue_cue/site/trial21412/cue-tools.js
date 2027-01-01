@@ -35,8 +35,8 @@ const CueTools=(()=>{
  .castBadge[data-kind="Walla"]{--badge-fill:rgba(83,49,20,.91)}
 
  :is(#sortForm,.cueDialog) .roleChoices .castBadge,.bookRole.castBadge,#stage .castBadge:not(:empty){background:var(--badge-fill);color:#f1f4ef;
- color:color-mix(in srgb,var(--actor-color,#e4e9e5) 72%,white);
- box-shadow:inset 0 0 0 1px rgba(230,240,236,.19);text-shadow:none}
+ color:var(--actor-color,#e4e9e5);
+ box-shadow:inset 0 0 0 1px var(--badge-edge,rgba(230,240,236,.19));text-shadow:none}
  :where(.bookRole).castBadge{border-radius:4px;padding:2px 5px;margin-inline-end:.4em;font-weight:600}
  #stage .castBadge:not(:empty){border-radius:4px;padding:1px 5px}
  .cueDialog{box-sizing:border-box;width:min(460px,94vw);max-height:88dvh;overflow:auto;padding:18px;border:1px solid #b9c9bf;border-radius:10px;background:white;color:#233c30;font:14px/1.5 system-ui,sans-serif}.cueDialog::backdrop{background:#182d2366}.cueDialog h2{margin:0 0 9px;font-size:17px}.cueDialog .colGroup{margin:7px 0;border:1px solid #ccdad1;border-radius:6px;padding:6px 10px}.cueDialog label{display:inline-flex;align-items:center;gap:4px;margin:3px 9px 3px 0;font-size:14px}.cueDialog input[type=checkbox]{width:16px;height:16px;accent-color:#275d47}.cueDialog textarea{width:100%;min-height:56px;font:inherit}.cueDialog p{margin:6px 0}.cueDialog .tip{font-size:13px;color:#52695c}.cueDialog footer{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}.cueDialog button,.cueSeam button{font:inherit;border:1px solid #a4b9ab;border-radius:5px;background:white;color:#274735;padding:4px 8px;cursor:pointer}.cueDialog button.primary{background:#215941;color:white}.cueSeam{display:flex;justify-content:flex-end;align-items:center;gap:4px;position:absolute;right:8px;bottom:0;transform:translateY(50%);z-index:2}.cueSeam button{font-size:12px;line-height:18px;padding:1px 6px}.cueSeam button:disabled{opacity:.48;cursor:default}.cueSeam[hidden]{display:none}
@@ -561,7 +561,10 @@ const CueTools=(()=>{
  function colorBadge(badge,name,job){
   badge.classList.add('castBadge');
   badge.dataset.kind=roleKind(name,job.role_library);badge.title=badge.dataset.kind;
-  badge.style.setProperty('--actor-color',job.actor_colors?.[name]||'#e4e9e5');
+  const color=job.actor_colors?.[name];
+  badge.style.setProperty('--actor-color',color||'#e4e9e5');
+  badge.style.setProperty('--badge-fill',color?'color-mix(in srgb,var(--actor-color) 34%,#101c1d)':'');
+  badge.style.setProperty('--badge-edge',color?'color-mix(in srgb,var(--actor-color) 58%,transparent)':'');
  }
  function undoIcon(){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
