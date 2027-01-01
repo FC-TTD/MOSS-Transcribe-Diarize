@@ -265,7 +265,6 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  #pictureDivider:focus-visible{outline:1px solid #3e6451;outline-offset:2px}
  #workspace.sizingPicture{cursor:row-resize;user-select:none}#workspace.sizingPicture iframe{pointer-events:none}
  @media(max-width:760px){aside:has(>.hasPicture){height:52dvh}#workspace:has(.panel.reviewOpen) aside:has(>.hasPicture){height:48dvh}}
- .railControls{display:contents}
  #auditionGroup{justify-self:start;display:flex;align-items:center;gap:3px;white-space:nowrap}
  .timingActions{justify-self:end;display:flex;align-items:center;gap:5px}
  .timingToolbar :is(button,select){box-sizing:border-box;min-height:30px}
@@ -292,17 +291,16 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  }
 
 
- .syncReview .railControls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;width:100%;padding:6px 0}
- .syncReview .railEditTools{display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}
- .syncReview .railControls .rangeStatus{flex-basis:100%;min-width:0;line-height:1.25;overflow-wrap:anywhere}
- .syncReview .railControls .rangeStatus:empty{display:none}
- .syncReview .railControls button{margin:0;white-space:nowrap;border-radius:4px;height:28px;min-height:0}
+ .railControls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;padding:3px 0 5px}
+ .railEditTools{display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;min-width:0}
+ .railControls button{margin:0;white-space:nowrap;border-radius:4px;height:28px;min-height:0}
+ .syncReview .rangeFoot:not(:has(>#locationTools:not([hidden]),>.rangeStatus:not(:empty))){display:none}
  .syncReview .bookTools{padding:2px;border:1px solid #c5d4ca;border-radius:6px;background:white}
  .syncReview .bookTools button{border:0;background:transparent}.syncReview .bookTools button:hover:enabled{background:#e5efe8}
  .rangeScrollFollow svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
  .rangeScrollFollow[aria-pressed=true]{background:#dcece3;border-color:#59836c;color:#245843}
- .railHeadTools{display:none;align-items:center;gap:4px}
- aside:has(.syncReview) .railHeadTools,.railZoom{display:flex;align-items:center;gap:3px}
+ .railHeadTools{display:none;flex:none;margin-inline-start:auto}
+ .syncReview .railHeadTools,.railZoom{display:flex;align-items:center;gap:3px}
  .railZoom .rangeZoom{display:block;width:26px;min-height:26px;padding:0}
  .railZoom .rangeZoomSlider{display:block;width:clamp(38px,10cqw,76px);min-width:0;height:26px;padding:0;accent-color:#87aa97}
  .railHeadTools>.rangeScrollFollow{display:grid;place-items:center;width:28px;height:28px;padding:0}
@@ -5211,7 +5209,6 @@ showRangeFollowState();
 const railHeadTools=document.createElement('div');
 railHeadTools.className='railHeadTools';
 railHeadTools.append(rangeScrollFollow,zoomTools);
-document.querySelector('.timingActions').append(railHeadTools);
 rangeEditor.querySelector('.rangeHead>strong').remove();
 // This draft is enabled only in the isolated SCR web candidate.
 if(/^\/apps\/scr-wan-test\/(?:candidate|story)\//.test(location.pathname)){
@@ -5242,8 +5239,8 @@ rangeEditor.listenButton.title='循环试听区段，再点停止';
 rangeEditor.listenButton.setAttribute('aria-pressed','false');
 $('nextCue').before(rangeEditor.listenButton);
 railEditTools.append(trackTools,$('exitCandidate'),rangeEditor.querySelector('.rangeUndo'));
-controls.append(railEditTools,rangeEditor.querySelector('.rangeStatus'));
-rangeEditor.querySelector('.rangeFoot').append(controls);
+controls.append(railEditTools,railHeadTools);
+rangeEditor.prepend(controls);
 rangeEditor.append(trackPanel);
 const trackWords=$('trackWords'),trackHint=trackPanel.querySelector('[role=status]'),trackSubmit=trackPanel.querySelector('[type=submit]');
 let trackDraft=null,mergingTrack=false;

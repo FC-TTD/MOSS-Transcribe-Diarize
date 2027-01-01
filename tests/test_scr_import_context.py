@@ -1465,7 +1465,7 @@ def test_candidate_approval(tmp_path,entry):
         page.evaluate("sourceWorkflowType=''")
         mark.evaluate("()=>{job.scr_scenario='foreign';refreshSourceWorkflow()}")
         assert preview.count()==0
-        assert page.locator('.timingActions .railHeadTools .rangeZoomSlider').is_visible()
+        assert page.locator('#docRange > .railControls .railHeadTools .rangeZoomSlider').is_visible()
         assert page.locator('#docRange .railEditTools #exitCandidate').count()==1
         source_line=frame.locator('#manuscriptText [data-seek-source="2"]')
         source_line.wait_for()
