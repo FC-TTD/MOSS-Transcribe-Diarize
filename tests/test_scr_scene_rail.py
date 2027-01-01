@@ -47,6 +47,11 @@ def test_preview_scene_rail(tmp_path):
             return request.fulfill(content_type="text/html", path=site / "index.html")
         if name in ("workspace", "result"):
             return request.fulfill(json=data)
+        if name == "chapters":
+            return request.fulfill(json={"status":"done","items":[
+                dict(start=0,end=2,summary="楼道里两人核对到达时间。"),
+                dict(start=3.6,end=6,summary="车内交接通行证。"),
+            ]})
         if name == "media":
             contents = media.read_bytes()
             headers = {"Accept-Ranges": "bytes"}
@@ -94,6 +99,28 @@ def test_preview_scene_rail(tmp_path):
             page.mouse.move(target, y, steps=6)
             page.mouse.up()
 
+        card = page.locator("#mediaChapters")
+        header = card.locator("summary")
+        scene_list = card.locator("#chapterItems")
+        page.wait_for_function("document.querySelector('.sceneCurrentNote').textContent==='楼道里两人核对到达时间。'")
+        assert not card.evaluate("e=>e.open")
+        assert not scene_list.is_visible()
+        assert header.locator(".sceneCurrentTitle").inner_text()=="01 楼道"
+        assert page.locator(".sceneName").first.inner_text()==""
+        assert header.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")==page.locator(".sceneBlock").first.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")
+        header.click()
+        assert scene_list.is_visible()
+        assert scene_list.get_by_role("button").count()==2
+        page.locator("#workspace > aside").screenshot(path=tmp_path / "场景列表-展开.png")
+        assert scene_list.locator('[aria-current="true"]').inner_text().find("01 楼道")>=0
+        scene_list.get_by_role("button", name="02 车内", exact=False).click()
+        page.wait_for_function("now()===90 && document.querySelector('.sceneCurrentTitle').textContent==='02 车内'")
+        header.click()
+        page.evaluate("gotoFrame(88);run()")
+        page.wait_for_function("!sourceMedia.paused && now()>=90 && document.querySelector('.sceneCurrentNote').textContent==='车内交接通行证。'")
+        page.evaluate("pause()")
+        page.locator("#workspace > aside").screenshot(path=tmp_path / "场景卡-折叠.png")
+        page.evaluate("gotoFrame(0);docRange.zoomAt(200,100,.5)")
         page.get_by_role("button", name="手动圈场").click()
         assert page.get_by_role("button", name="手动圈场").get_attribute("aria-pressed") == "true"
         drag(frame_x(58), rect["y"] + 12, frame_x(74))

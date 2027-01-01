@@ -625,6 +625,15 @@ class CueWaveform {
 class ScrSceneRail {
  constructor(range, options){
   this.range=range;this.options=options;this.scenes=[];this.blocks=new Map();this.selected=null;
+  this.summaries=[];this.sceneRows=new Map();
+  this.panel=options.panel;this.panel.classList.add('sceneCard');this.panel.open=false;
+  this.cardHeader=this.panel.querySelector('summary');
+  this.cardHeader.innerHTML='<strong class="sceneCurrentTitle"></strong><span class="sceneCurrentNote"></span><span class="sceneCurrentDuration"></span>';
+  this.currentTitle=this.cardHeader.querySelector('.sceneCurrentTitle');
+  this.currentNote=this.cardHeader.querySelector('.sceneCurrentNote');
+  this.currentDuration=this.cardHeader.querySelector('.sceneCurrentDuration');
+  this.sceneList=this.panel.querySelector('#chapterItems');
+  this.panel.querySelector('#makeChapters').hidden=true;
   this.element=document.createElement('div');this.element.className='sceneRail';this.element.hidden=true;
   this.element.innerHTML='<div class="sceneTools"><strong>分场</strong><button type="button" data-scene-add aria-label="手动圈场" title="在分场标尺上拖动圈场">＋</button><button type="button" data-scene-play aria-label="试听整场" title="试听整场" disabled>▶</button></div><div class="sceneScale" tabindex="0" aria-label="分场标尺，可拖动空白区域圈场"><span class="scenePrompt"></span><span class="sceneGhost" hidden></span></div><span class="sceneAnnouncement" role="status"></span>';
   this.scale=this.element.querySelector('.sceneScale');
@@ -657,7 +666,7 @@ class ScrSceneRail {
   const result=[];
   for(const group of groups.filter(s=>Number.isFinite(s.a)).sort((a,b)=>a.a-b.a)){
    const a=Math.max(0,group.a,result.at(-1)?.b??0),b=Math.min(max,group.b);
-   if(a<b)result.push({a,b,title:group.title,source:'script'});
+   if(a<b)result.push({a,b,title:group.title,source:'script',tone:result.length%4});
   }
   return result;
  }
@@ -671,7 +680,7 @@ class ScrSceneRail {
    this.scenes=saved.filter(s=>{
     if(!s||!Number.isSafeInteger(s.a)||!Number.isSafeInteger(s.b)||s.a<last||s.b<=s.a||s.b>source.max||typeof s.title!=='string')return false;
     last=s.b;return true;
-   });
+   }).map((scene,index)=>({...scene,tone:[0,1,2,3].includes(scene.tone)?scene.tone:index%4}));
   }
   this.selected=null;this.armed=false;this.keyboardStart=null;
   this.redraw();
@@ -697,18 +706,73 @@ class ScrSceneRail {
   for(const scene of this.scenes){
    const block=document.createElement('div');block.className='sceneBlock';
    block.innerHTML='<button type="button" class="sceneName"></button><button type="button" class="sceneGrip" data-edge="a" aria-label="调整分场入点"></button><button type="button" class="sceneGrip" data-edge="b" aria-label="调整分场出点"></button>';
-   block.scene=scene;
+   block.scene=scene;block.dataset.tone=scene.tone;
    const name=block.firstElementChild;
    name.onclick=()=>{this.select(scene);this.options.seek(scene.a)};
    name.ondblclick=()=>{if(this.options.canListen())this.options.listen(scene)};
    this.scale.append(block);this.blocks.set(scene,block);
    this.label(scene);
   }
-  this.refreshTools();this.render();
+  this.refreshTools();this.render();this.drawSceneList();
+ }
+ setSummaries(items){
+  this.summaries=items;
+  if(this.source)this.drawSceneList();
+ }
+ describeContent(scene){
+  const rate=this.range.config.rate;
+  const notes=this.summaries.filter(item=>{
+   const middle=(item.start+item.end)*rate/2;
+   return scene.a<=middle&&middle<scene.b;
+  });
+  const summaries=[...new Set(notes.map(item=>item.brief||item.summary).filter(Boolean))];
+  const related=[...new Set(notes.flatMap(item=>item.related||[]).map(item=>item.episode+' · '+item.text))];
+  if(summaries.length)return {text:summaries.join('；'),related};
+  const index=this.source.intervals.findIndex((pair,i)=>pair&&scene.a<=pair[0]&&pair[0]<scene.b&&
+   !['excluded','merged'].includes(this.source.rows[i]?.status));
+  const text=index>=0?this.options.line(index):'';
+  return {text:text?'台词：'+text:'暂无场景说明',related:[]};
+ }
+ drawSceneList(){
+  this.sceneRows.clear();
+  for(const scene of this.scenes){
+   const row=document.createElement('button'),time=document.createElement('time');
+   const title=document.createElement('strong'),note=document.createElement('span');
+   row.type='button';row.className='sceneCardItem';row.dataset.tone=scene.tone;
+   time.textContent=this.range.config.stamp(scene.a);
+   title.textContent=scene.title;
+   const description=this.describeContent(scene);
+   note.textContent=description.text;
+   row.append(time,title,note);
+   if(description.related.length){
+    const related=document.createElement('small');
+    related.textContent='关联事件 · '+description.related.join(' ／ ');
+    row.append(related);
+   }
+   row.onclick=()=>{this.select(scene);this.options.seek(scene.a)};
+   this.sceneRows.set(scene,row);
+  }
+  if(this.sceneRows.size)this.sceneList.replaceChildren(...this.sceneRows.values());
+  else{
+   const empty=document.createElement('p');empty.textContent='暂无分场，可在上方标尺圈场。';
+   this.sceneList.replaceChildren(empty);
+  }
+  this.showCurrent(this.range.position,true);
+ }
+ showCurrent(frame,force=false){
+  if(!this.source)return;
+  const scene=this.scenes.find(item=>item.a<=frame&&frame<item.b);
+  if(!force&&this.current===scene)return;
+  this.sceneRows.get(this.current)?.removeAttribute('aria-current');
+  this.current=scene;
+  this.sceneRows.get(scene)?.setAttribute('aria-current','true');
+  this.cardHeader.dataset.tone=scene?.tone??'';
+  this.currentTitle.textContent=scene?.title||(this.scenes.length?'当前位置未分场':'场景');
+  this.currentNote.textContent=scene?this.describeContent(scene).text:this.scenes.length?'':'在上方标尺拖动圈场';
+  this.currentDuration.textContent=scene?this.describe(scene).duration:'';
  }
  label(scene){
-  const block=this.blocks.get(scene),{duration,tip}=this.describe(scene);
-  block.firstElementChild.textContent=scene.title+' · '+duration;
+  const block=this.blocks.get(scene),{tip}=this.describe(scene);
   block.firstElementChild.title=tip;
   block.firstElementChild.setAttribute('aria-label',tip);
   for(const grip of block.querySelectorAll('[data-edge]'))grip.title=(grip.dataset.edge==='a'?'入点 ':'出点 ')+this.range.config.stamp(scene[grip.dataset.edge]);
@@ -718,7 +782,7 @@ class ScrSceneRail {
  }
  paint(){
   const source=this.options.source();
-  this.element.hidden=!source;
+  this.element.hidden=this.panel.hidden=!source;
   if(!source)return;
   this.source=source;
   if(this.storageKey!==source.key){
@@ -729,7 +793,7 @@ class ScrSceneRail {
     }
    });
   }
-  this.render();
+  this.render();this.showCurrent(this.range.position);
  }
  render(){
   const {lo,hi,span,position}=this.range;
@@ -805,13 +869,15 @@ class ScrSceneRail {
  create(a,b){
   let number=this.scenes.length+1;
   while(this.scenes.some(s=>s.title==='手动分场 '+number))number++;
-  const scene={a,b,title:'手动分场 '+number,source:'manual'};
+  const before=this.scenes.findLast(s=>s.b<=a),after=this.scenes.find(s=>s.a>=b);
+  const tone=[0,1,2,3].find(value=>value!==before?.tone&&value!==after?.tone);
+  const scene={a,b,title:'手动分场 '+number,source:'manual',tone};
   this.scenes.push(scene);this.scenes.sort((first,second)=>first.a-second.a);
   this.selected=scene;this.armed=false;this.keyboardStart=null;
   this.persist();this.redraw();this.announce.textContent='已圈选'+scene.title;
  }
  update(scene,{a,b}){
-  scene.a=a;scene.b=b;this.label(scene);this.persist();this.render();
+  scene.a=a;scene.b=b;this.label(scene);this.persist();this.render();this.drawSceneList();
  }
  keydown(event){
   if(event.key==='Escape'&&(this.armed||this.drag)){
