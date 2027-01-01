@@ -801,9 +801,8 @@ class ScrSceneRail {
  sceneCode(scene){
   const task=this.task;
   const episode=String(task?.episode??task?.code??task?.name??'').match(/(?:^|\bEP\s*|第\s*)(\d{1,4})(?=$|\s|集|[_.-])/i)?.[1];
-  const asset=this.options.mediaAt(scene.a);
-  const reel=asset.reel??asset.name?.match(/(?:^|[\s_.-])R(\d{1,4})(?=$|[\s_.-])/i)?.[1];
-  return [episode&&'E'+episode.padStart(2,'0'), reel!=null&&'R'+String(reel).padStart(2,'0')].filter(Boolean).join('·');
+  const order=String(this.scenes.indexOf(scene)+1).padStart(2,'0');
+  return episode?'E'+episode.padStart(2,'0')+'·'+order:order;
  }
  sceneDescription(scene){
   const description=this.describeContent(scene);

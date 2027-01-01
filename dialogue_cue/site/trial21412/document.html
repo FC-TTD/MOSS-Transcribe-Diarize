@@ -5000,10 +5000,6 @@ if(/^\/apps\/scr-wan-test\/(?:candidate|story)\//.test(location.pathname)){
   line:index=>words(index),
   roleRows:()=>d?.rows||[],
   colorRole:(badge,name)=>CueTools.colorBadge(badge,name,d),
-  mediaAt:at=>{
-   const item=reelList()?.findLast(reel=>reel.start<=at);
-   return {name:item?.file.name||d.scr_media_name||d.media,reel:item?.number};
-  },
   source:()=>{
    if(!d||!intervals)return null;
    const max=hasPlayback()?Math.floor(rangeEditor.config.max):lastCueEnd();
