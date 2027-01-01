@@ -226,7 +226,8 @@ main>header{max-width:900px;margin-inline:auto}
 .bookRole{background:#354b44;color:#efd3ed;border-radius:4px;padding:2px 5px;margin-right:.4em;font-weight:600;cursor:pointer}
 #manuscript mark{border:0;border-radius:3px;padding:1px 0;color:inherit;cursor:pointer;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .unassignedNote{display:block;font-size:12px;text-decoration:underline;margin-top:2px}.bookNonDialogue{background:transparent}.bookMatched{background:var(--dialogue-approved-fill)}.bookPending{background:var(--dialogue-candidate-fill)}.bookPerformance{background:#ede0f7}
-#manuscript .bookCurrent,#manuscript .bookPicked{outline:2px solid #397a5a;outline-offset:1px}
+#manuscript :is(.bookCurrent,.bookPicked,.railSourceSelected){outline:2px solid #397a5a;outline-offset:1px}
+#manuscript :is(.bookPicked,.railSourceSelected){outline-offset:-2px}
 #manuscript .bookAir{box-shadow:inset 0 -3px #467a58}
 #marginNotes{position:relative;margin:0;padding:0;border:0;background:none;overflow:visible}
 .marginComment{position:absolute;left:0;width:100%;text-align:left;font:13px/1.5 system-ui;overflow-wrap:anywhere;background:#f4edf8;color:#573c68;border:0;border-left:2px solid #b390c3;border-radius:2px;padding:5px 7px}
@@ -242,7 +243,6 @@ main>header{max-width:900px;margin-inline:auto}
 .marginComment .ico,.noteCardWork .workNoteIcon{width:1em;height:1em;vertical-align:-.13em;margin-inline-end:.35em}
 .noteCard:has(>.noteCardWork:first-child)::before{border-color:var(--work-note-edge)}
 .noteCard>.noteHistory{display:block;width:100%;margin:0;background:#ededed;color:#696969;border:0;border-inline-start:2px solid #aaa;text-align:start;padding:5px 7px;font:12px/1.5 system-ui}
-#manuscript .railSourceSelected,#manuscript .bookPicked{outline:2px solid #171917;outline-offset:-2px}
 .noteHistory summary{cursor:pointer;font-weight:500}.noteHistory>div,.noteHistory>button{display:block;margin-top:4px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}.noteHistory>button{font:inherit;color:inherit;background:none;border:0;padding:0}
 .noteHistory>button.removeHistoryMark{padding:2px 8px;margin-top:6px;border:1px solid #c8d1cb;border-radius:4px;background:#f4f6f4;color:#495a50;font:12px/1.6 system-ui}.noteHistory strong{display:block;font-size:12px;font-weight:650}.noteHistory span{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 .noteCard:has(>.noteHistory:first-child)::before{border-color:#aaa}
