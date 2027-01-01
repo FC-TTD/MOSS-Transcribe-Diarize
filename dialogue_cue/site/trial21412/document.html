@@ -778,11 +778,13 @@ body.scrEditor #workspace :is(.screen.hasPicture>.bar,.pictureTransport) #videoC
  }
 }
 @container (max-width:480px){
- .pictureTransport .timingToolbar{gap:2px;margin-inline:-5px}
+ .pictureTransport .timingToolbar{gap:2px;margin-inline:-7px}
  .pictureTransport .timingToolbar :is(#auditionGroup,#stepTools,.timingActions,#pictureDisplayControls){gap:1px}
  .pictureTransport .timingToolbar :is(.cueJump,.listen,#stepBack,#stepNext,#openVideoWindow,#actorFull,#mute,.overlaySizeTrigger){width:20px;min-width:20px;padding:0}
  .pictureTransport #videoControls #play{min-width:43px;padding-inline:0}
- .pictureTransport #stepTools :is(#step,#speed){appearance:none;width:23px;text-align:center;padding-inline:0}
+ .pictureTransport #stepTools :is(#step,#speed){appearance:none;text-align:center;padding-inline:0}
+ .pictureTransport #stepTools #step{width:27px}
+ .pictureTransport #stepTools #speed{width:28px;font-size:11px}
  .pictureTransport .listen{justify-content:center}
  .pictureTransport .listenLabel{display:none}
  .pictureTransport #clock{font-size:11px;letter-spacing:-.035em}

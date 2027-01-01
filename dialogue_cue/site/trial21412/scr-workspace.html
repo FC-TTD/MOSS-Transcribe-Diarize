@@ -313,8 +313,9 @@
 body[data-notify-embedded]{margin:0;background:transparent}
 body[data-notify-embedded]>main{display:none}
 body[data-notify-embedded] #projectBoard{
- width:100%;max-width:none;max-height:100dvh;margin:0;border:0;border-radius:0;box-shadow:none
+ width:100%;min-height:100dvh;max-width:none;max-height:100dvh;margin:0;border:0;border-radius:0;box-shadow:none
 }
+body[data-notify-embedded] #projectBoard:has(#boardCard:not([hidden])){width:100%}
 body[data-notify-embedded] #projectBoard::backdrop{background:transparent;backdrop-filter:none}
 body[data-notify-embedded] #projectBoard .bar{padding:12px 16px}
 body[data-notify-embedded] #projectBoard #boardClose{background:var(--mint);color:var(--ink)}
@@ -323,6 +324,7 @@ body[data-notify-embedded] #projectBoard .imHeading{background:#006f65;color:#ff
 body[data-notify-embedded] #projectBoard .imHeading :is(.imBrand,.imName){color:inherit}
 body[data-notify-embedded] #projectBoard .imHeading .imName{margin:4px 0 0;font-size:14px}
 body[data-notify-embedded] #projectBoard .imHeading .imHeadline{margin:5px 0;font-size:22px}
+body[data-notify-embedded] #projectBoard .card>.imCopy{margin-inline:auto 0}
 @media(max-width:500px){
  body[data-notify-embedded] #projectBoard .imHeading{margin:-16px -15px 12px}
  body[data-notify-embedded] #projectBoard .card{padding-inline:12px}
