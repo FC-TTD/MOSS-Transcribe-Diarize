@@ -432,6 +432,10 @@ def test_import_browser(tmp_path):
           }
           if($('speechOverlay').textContent!=='Original speech')throw Error('No speech');
         }""")
+        caption_background='rgba(7, 21, 16, 0.32)'
+        for selector in ('#speechOverlay', '#stage.withCaptions .actorMain'):
+            assert page.locator(selector).evaluate('e=>getComputedStyle(e).backgroundColor')==caption_background
+        assert page.locator('#stage .videoCaptions').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgba(0, 0, 0, 0)'
         page.screenshot(path=tmp_path/'captions.png')
         def caption_menu(window):
             menu=window.locator('.overlaySizePanel')
@@ -489,6 +493,8 @@ def test_import_browser(tmp_path):
         page.locator('#actorFull').click()
         page.wait_for_function("document.fullscreenElement||actorScreen.classList.contains('actorExpanded')")
         caption_menu(page)
+        for selector in ('#speechOverlay','#stage.withCaptions .actorMain'):
+            assert page.locator(selector).evaluate('e=>getComputedStyle(e).backgroundColor')==caption_background
         smaller.click()
         assert group.locator('output').inner_text()=='190%'
         page.screenshot(path=tmp_path/'overlay-full.png')
@@ -516,6 +522,8 @@ def test_import_browser(tmp_path):
              speech.getBoundingClientRect().bottom < innerHeight*.4 &&
              dialogue.getBoundingClientRect().top > innerHeight*.6;
         }''')
+        for selector in ('#speech','#dialogue'):
+            assert popup.locator(selector).evaluate('e=>getComputedStyle(e).backgroundColor')==caption_background
         popup_menu.get_by_role('checkbox',name='原声转写').uncheck()
         assert not popup.locator('#speech').is_visible()
         assert page.locator('#speechOverlay').is_visible()

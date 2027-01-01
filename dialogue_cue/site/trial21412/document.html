@@ -68,7 +68,7 @@
 .screen.hasPicture .actorCurrent,.screen.hasPicture #parallelCues{position:relative;z-index:1;color:white}
 .screen.hasPicture #stage{display:grid;grid-template:1fr/1fr}
 .screen.hasPicture #stage>*{grid-area:1/1}
-.screen.hasPicture .videoCaptions{align-self:end;justify-self:center;margin-bottom:2%;max-width:94%;background:#10201899;border-radius:4px;padding:2px 6px}
+.screen.hasPicture .videoCaptions{align-self:end;justify-self:center;margin-bottom:2%;max-width:94%;background:var(--scr-caption-background);border-radius:4px;padding:2px 6px}
 .videoCaptions{display:contents}.screen.hasPicture .videoCaptions{display:flex;flex-direction:column;align-items:center;justify-content:center;width:max-content}
 .screen.hasPicture .videoCaptions .actorCurrent{display:contents}
 .screen.hasPicture .videoCaptions :is(.actorMain,#parallelCues){min-width:0;max-width:100%;overflow-wrap:anywhere}
@@ -79,7 +79,7 @@
 .screen.hasPicture #actorNote{order:1;flex:0 0 100%;white-space:normal;text-wrap:pretty}
 .screen.hasPicture .actorMain:has(#subtitle:empty):has(#actorRole:empty){display:none}
 .screen.hasPicture .actorCurrent{width:100%}.screen.hasPicture #subtitle,.screen.hasPicture #parallelCues{font-size:clamp(14px,1.5vw,24px);color:white;text-shadow:0 1px 3px black}
-.screen.hasPicture #speechOverlay{white-space:pre-line;align-self:start;justify-self:center;margin:2% 3%;font-size:clamp(13px,1.4vw,21px);background:#15221db3;color:white;padding:1px 6px;border-radius:3px}
+.screen.hasPicture #speechOverlay{white-space:pre-line;align-self:start;justify-self:center;margin:2% 3%;font-size:clamp(13px,1.4vw,21px);background:var(--scr-caption-background);color:white;padding:1px 6px;border-radius:3px}
 #speechOverlay:empty,.screen:not(.hasPicture) #speechOverlay{display:none}
 .screen.hasPicture:is(:fullscreen,.actorExpanded) #sourceMedia{height:100%;max-height:none}.screen.hasPicture:is(:fullscreen,.actorExpanded) #stage{max-height:none}
 .workspaceTabs{display:flex;align-items:center;gap:3px}.workspaceTabs button{min-height:30px;font-size:13px}.workspaceTabs [aria-pressed=true]{background:#245d46;border-color:#245d46;color:white}
@@ -606,7 +606,7 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #workspace #stage.withCaptions .videoCaptions{position:absolute;inset:auto 3% 3%;width:94%;max-width:94%;margin:0;display:flex;align-items:center;flex-direction:column;justify-content:flex-start;padding:0;max-height:38%;overflow:auto;z-index:2;font:500 max(12px,calc(clamp(12px,2.6cqw,21px) * var(--overlay-size,1)))/1.3 system-ui;background:none;color:white;text-shadow:0 1px 3px #000}
 #workspace #stage.withCaptions .actorCurrent{display:contents}
 #workspace #stage.withCaptions .actorMain{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1lh auto;align-items:center;justify-content:center;gap:0 .4em;max-width:100%;text-align:center}
-#workspace #stage.withCaptions :is(.actorMain,#speechOverlay,#parallelCues,#actorNote):not(:empty){max-width:100%;margin:0;padding:1px 5px;border-radius:4px;background:#071510bc;overflow-wrap:anywhere;box-sizing:border-box}
+#workspace #stage.withCaptions :is(.actorMain,#speechOverlay,#parallelCues,#actorNote):not(:empty){max-width:100%;margin:0;padding:1px 5px;border-radius:4px;background:var(--scr-caption-background);overflow-wrap:anywhere;box-sizing:border-box}
 #workspace #stage.withCaptions .actorMain:has(#subtitle:empty){display:none}
 #workspace #stage.withCaptions #speechOverlay:not(:empty){display:block}
 #workspace #stage.withCaptions #speechOverlay{position:absolute;top:3%;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;max-height:36%;overflow:auto;z-index:2;text-align:center;line-height:1.3;text-shadow:0 1px 3px #000;font-size:min(var(--speech-fit,100px),max(12px,calc(clamp(12px,2.2cqw,18px) * var(--overlay-size,1))));color:#ffe6ae;white-space:pre-line}
@@ -658,6 +658,7 @@ body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine::bef
 }
 </style>
 <style id="scrOverlayControlStyle">
+:root{--scr-caption-background:rgb(7 21 16 / 32%)}
 .overlaySize{display:inline-flex;flex:none;align-items:center;color:#f4faf6;font:500 13px system-ui,sans-serif}
 .overlaySize button{position:static;border:1px solid #ffffff36;border-radius:5px;background:#ffffff20;color:inherit;cursor:pointer}
 .overlaySize button:hover:enabled,.overlaySizeTrigger[aria-expanded=true]{background:#ffffff38}
