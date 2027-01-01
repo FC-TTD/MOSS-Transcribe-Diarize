@@ -615,7 +615,7 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 #workspace #stage.withCaptions #locateCaption{font-size:max(12px,calc(clamp(14px,1.5vw,24px) * var(--overlay-size,1)))}
 #workspace #stage.withCaptions #actorRole{grid-column:1;grid-row:1;margin:0;line-height:1.12;padding:1px 4px;font-size:max(12px,calc(12px * var(--overlay-size,1)));max-width:22cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 #workspace #stage.withCaptions .videoCaptions:not(:has(#subtitle:not(:empty),#parallelCues:not(:empty),#actorNote:not(:empty))){display:none}
-#workspace .screen[data-caption-context] #stage.withCaptions .videoCaptions:has(.captionContext:not(:empty)){
+#workspace .screen[data-caption-context] #stage.withCaptions .videoCaptions:has(:is(#captionPrev,#captionNext):not(:empty)){
  --caption-context-role:clamp(44px,8cqw,72px);
  display:flex;align-items:stretch;width:max-content;margin-inline:auto;max-height:52%;padding:2px 5px;border-radius:4px;background:var(--scr-caption-background)
 }
