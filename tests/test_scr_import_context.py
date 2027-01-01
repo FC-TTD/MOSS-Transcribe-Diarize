@@ -61,6 +61,53 @@ def test_full_original(foreign,mode):
     assert service.editor_view(job,True)['lines']==original
 
 
+@pytest.mark.parametrize('entrypoint',['original','delivery','document'])
+def test_non_role_classifies_matching_source_field(tmp_path,monkeypatch,entrypoint):
+    content=('时间码\t角色\t中文台词\n00:00:01\t动作说明\t跑到门口。\n'
+             '00:00:03\t船长\t靠岸吧。\n00:00:05\t动作说明\t拉开门。\n'
+             '00:00:07\t\t无角色台词。')
+    job=service.scr_document('海岛.tsv',content.encode(),'25','00:00:00:00','auto')
+    job.update(id=JOB,scr_scenario='original',scr_director_confirmation=True)
+    if entrypoint!='document':
+        service.scr_attach_media(job,Path('synthetic.mp4'),'e'*64,10,False)
+    for row in job['rows'][:3]:
+        row.update(role='船长',bound_role=True)
+    if entrypoint=='original':
+        job['rows'][0].update(status='excluded',kind='non_dialogue')
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    service.save(job)
+    original=service.record(JOB)['rows']
+    assert len(original)==4
+    def write(action,row=None,**fields):
+        current=service.record(JOB)
+        payload=dict(revision=current['revision'],action=action,**fields)
+        if row is not None:
+            payload.update(row=row,cue_id=current['rows'][row]['cue_id'])
+        if entrypoint=='original':
+            service.edit_current_job(JOB,payload,None)
+        else:
+            service.save_document(JOB,payload)
+        return service.record(JOB)
+    marked=write('bind_role' if entrypoint=='original' else 'document_role',0,role_disposition='non_role')
+    assert marked['lines']==content.splitlines()
+    resulting=marked['rows']+marked.get('other_rows',[]) if entrypoint=='document' else marked['rows']
+    by_id={row['cue_id']:row for row in resulting}
+    for i in (0,2):
+        before=original[i]
+        row=by_id[before['cue_id']]
+        assert (row['role_disposition'],row['status'],row['kind'])==('non_role','excluded','non_dialogue')
+        for field in ('in','out','source_values'):
+            assert row.get(field)==before.get(field)
+    assert by_id[original[1]['cue_id']]==original[1]
+    assert by_id[original[3]['cue_id']]==original[3]
+    assert {row['cue_id'] for row in service.editor_view(marked)['rows']}=={original[i]['cue_id'] for i in (1,3)}
+    assert not ({original[i]['cue_id'] for i in (0,2)} & {row['cue_id'] for row in service.formal_view(marked)['rows']})
+    assert write('undo')['rows']==original
+    redone=write('redo')
+    assert redone['rows']==marked['rows']
+    assert redone.get('other_rows')==marked.get('other_rows')
+
+
 def test_bilingual_columns_and_offsets():
     text='Timecode\tCharacter\tDialogue\t中文台词\t备注\n00:00:21\tGuide\tWelcome\t欢迎\t欢迎'
     job=service.scr_document('双语.tsv',text.encode(),'25','00:00:00:00','auto')

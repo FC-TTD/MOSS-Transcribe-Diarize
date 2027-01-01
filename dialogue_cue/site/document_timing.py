@@ -181,19 +181,21 @@ def add_subtitle(d, body):
 def change_groups(d, groups, allow_reset=False):
     if not isinstance(groups,list) or not groups or not all(g in GROUPS for g in groups):
         raise ValueError('至少选一种字幕内容')
+    def included(row):
+        return row['group'] in groups and not (row['status']=='excluded' and row.get('role_disposition')=='non_role')
     if any(r.get('added') for r in d['rows']+d.get('other_rows',[])):
         # Authored cues carry explicit times. Keep existing edit points across category changes.
         for r,p in zip(d['rows'],d['intervals']):r['held_interval']=p
         catalog=sorted(d['rows']+d.get('other_rows',[]),key=lambda r:r['order'])
-        if not any(r['group'] in groups for r in catalog):raise ValueError('请选择至少一类有内容的台词')
-        d.update(rows=[r for r in catalog if r['group'] in groups],
-                 other_rows=[r for r in catalog if r['group'] not in groups],groups=groups)
+        if not any(included(r) for r in catalog):raise ValueError('请选择至少一类有内容的台词')
+        d.update(rows=[r for r in catalog if included(r)],
+                 other_rows=[r for r in catalog if not included(r)],groups=groups)
         assign(d,[r.get('held_interval') for r in d['rows']])
         return
     if d['timing']=='auto' and d['intervals']!=automatic(d,d['pace']) and not allow_reset:
         raise ValueError('组合变化后，将按当前速度重新计算已手调的时间码')
     catalog = sorted(d['rows'] + d['other_rows'], key=lambda r:r['order'])
-    chosen = [r for r in catalog if r['group'] in groups]
+    chosen = [r for r in catalog if included(r)]
     if not chosen:
         raise ValueError('所选内容没有可上字幕的句子')
     pairs = {r['order']:p for r,p in zip(d['rows'],d['intervals'])}
@@ -210,7 +212,7 @@ def change_groups(d, groups, allow_reset=False):
     for row in catalog:
         if row['order'] in pairs:
             row['held_interval'] = pairs[row['order']] if d['timing']=='tap' else None
-    d.update(rows=chosen, other_rows=[r for r in catalog if r['group'] not in groups],
+    d.update(rows=chosen, other_rows=[r for r in catalog if not included(r)],
              groups=[g for g in GROUPS if g in groups])
     assign(d,automatic(d,d['pace']) if d['timing']=='auto' else intervals)
 

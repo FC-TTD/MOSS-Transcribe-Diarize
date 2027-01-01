@@ -954,7 +954,7 @@ async function writeRow(action,i,direction,cursor,extra,keepView){
    if(target>=0)openCue(target);else clearEditor();
   }else clearEditor();
   el('pairs').scrollTop=scroll;
-  const labels={book_margin_note:'原稿批注已保存',book_candidate:'已标记台词',heading_role:'角色已保存',book_words:'台词修改已保存',book_dialogue:'已标为台词',book_non_dialogue:'已标为非台词',excerpt_note:'备注已保存',resolve_speech:'转写处理已保存，可撤销',edit_note:'备注已保存',bind_role:'角色已绑定',source_note:'已加入逐句备注',adopt_selection:'已采用所选 '+(body.rows?.length||0)+' 句，可撤销',split:'已拆成两句，请核对时间区间',exclude_note:'已设为文档说明，配音台词本将跳过这行',merge:'已并入上一句',undo:'已撤销上一步',screen_caption:'已标为字幕',restore_dialogue:'已转回候选对白',unconfirm:'已转回待确认',accept_match:job.rows[i]?.role?'已确认对白':'时段已确认，角色待补'};
+  const labels={book_margin_note:'原稿批注已保存',book_candidate:'已标记台词',heading_role:'角色已保存',book_words:'台词修改已保存',book_dialogue:'已标为台词',book_non_dialogue:'已标为非台词',excerpt_note:'备注已保存',resolve_speech:'转写处理已保存，可撤销',edit_note:'备注已保存',bind_role:body.role_disposition==='non_role'?'已将同字段的内容标为非台词':'角色已绑定',source_note:'已加入逐句备注',adopt_selection:'已采用所选 '+(body.rows?.length||0)+' 句，可撤销',split:'已拆成两句，请核对时间区间',exclude_note:'已设为文档说明，配音台词本将跳过这行',merge:'已并入上一句',undo:'已撤销上一步',screen_caption:'已标为字幕',restore_dialogue:'已转回候选对白',unconfirm:'已转回待确认',accept_match:job.rows[i]?.role?'已确认对白':'时段已确认，角色待补'};
   if(action==='book_candidate'){
    const cue=job.rows[job.classified_row];
    if(body.ranges?.length>1)labels[action]='已逐句标记';

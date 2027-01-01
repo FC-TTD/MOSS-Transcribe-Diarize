@@ -108,6 +108,58 @@ def role_edit_fields(body):
     return dict(role=name.strip(), role_disposition=''), kind
 
 
+def source_role_field(row):
+    source = row.get('source_values', {})
+    return (source.get('role', row.get('non_role_field', row.get('role'))) or '').strip()
+
+
+def non_role_rows(rows, selected):
+    """Use the imported role cell even when the review role has been renamed."""
+    if selected.get('screen_hint'):
+        raise ValueError('独立上屏提示请单独编辑')
+    field = source_role_field(selected)
+    return [(index, row) for index, row in enumerate(rows)
+            if row is selected or (field and not selected.get('added') and not row.get('added')
+                                   and row['status'] != 'merged' and not row.get('screen_hint')
+                                   and source_role_field(row) == field)]
+
+
+def mark_non_role(row):
+    row['non_role_field'] = source_role_field(row)
+    row.pop('speaker_parts', None)
+    row.update(role='', role_disposition='non_role', bound_role=True, role_conflict=False, role_edited=True,
+               status='excluded', kind='non_dialogue', human_confirmed=False, reason='非台词')
+
+
+def classify_media_role(job, selected):
+    matches = non_role_rows(job['rows'], selected)
+    change = dict(workspace=True, label='标为非角色', length=len(job['rows']),
+                  settings=copy.deepcopy(job.get('subtitle_settings')),
+                  rows=[(index, copy.deepcopy(row)) for index, row in matches])
+    if selected.get('added'):
+        change['added'] = copy.deepcopy(job['added_subtitles'])
+        mark_non_role(selected)
+    for _, row in matches:
+        mark_non_role(row)
+    return change
+
+
+def classify_document_role(document, selected):
+    rows = document['rows']
+    catalog = rows + document.get('other_rows', [])
+    matches = non_role_rows(catalog, selected)
+    removed = {index for index, _ in matches}
+    for index, row in matches:
+        mark_non_role(row)
+        if index < len(rows):
+            row['held_interval'] = document['intervals'][index]
+            document.setdefault('other_rows', []).append(row)
+    kept = [(row, interval) for index, (row, interval) in enumerate(zip(rows, document['intervals']))
+            if index not in removed]
+    document['rows'] = [row for row, _ in kept]
+    document['intervals'] = [interval for _, interval in kept]
+
+
 def role_type(value):
     if not isinstance(value, str):
         return None
@@ -4909,7 +4961,15 @@ def save_document(key:str,body:dict,request:Request=None):
                     raise ValueError('请选择有效的台词行')
                 fields, kind = role_edit_fields(body)
                 entry=d['rows'][idx]
-                if media:
+                if fields['role_disposition']=='non_role':
+                    if media:
+                        raw=(next(c for c in job['added_subtitles'] if c['added_id']==entry['added_id'])
+                             if entry.get('added') else job['rows'][entry['source']])
+                        job.setdefault('undo_stack',[]).append(classify_media_role(job,raw))
+                    else:
+                        if d.get('open_frame') is not None:raise ValueError('请先完成当前拍点')
+                        classify_document_role(d,entry)
+                elif media:
                     change=dict(label='编辑角色',role_library=dict(job.get('role_library',{})))
                     if entry.get('added'):
                         change.update(workspace=True,rows=[],length=len(job['rows']),settings=copy.deepcopy(job.get('subtitle_settings')),
@@ -4920,10 +4980,11 @@ def save_document(key:str,body:dict,request:Request=None):
                         entry=job['rows'][source]
                         change.update(index=source,before=copy.deepcopy(entry))
                     job.setdefault('undo_stack',[]).append(change)
-                if kind:
-                    job.setdefault('role_library',{})[fields['role']]=kind
-                entry.update(**fields,bound_role=True,role_conflict=False,role_edited=True)
-                entry.pop('speaker_parts',None)
+                if fields['role_disposition']!='non_role':
+                    if kind:
+                        job.setdefault('role_library',{})[fields['role']]=kind
+                    entry.update(**fields,bound_role=True,role_conflict=False,role_edited=True)
+                    entry.pop('speaker_parts',None)
             elif action=='line':
                 idx=body['row'];text=body['text'].strip();role=body['role'].strip()
                 if type(idx)!=int or not 0<=idx<len(d['rows']) or not (text or body.get('note','').strip()) or len(text)>12000 or len(role)>200:
@@ -6101,6 +6162,9 @@ def classify_manuscript(d, body, references=None, cancelled=None):
             recover_sheet_source(d,[rows[-1]])
             references = None
     row = rows[idx]
+    if dialogue and row.get('role_disposition')=='non_role':
+        row.pop('role_disposition')
+        row.pop('non_role_field',None)
     if dialogue and row.get('source_values'):
         if references is None:
             references = scr_import.cue_references(d)
@@ -6533,6 +6597,8 @@ def edit_current_job(key,body,request):
                 row.pop('speaker_parts',None)
                 row.update(role='',role_disposition='',bound_role=True,role_conflict=False,role_edited=True,
                            status='ready',human_confirmed=True,reason='人工确认')
+            elif action=='bind_role' and body.get('role_disposition')=='non_role':
+                change=classify_media_role(d,row)
             elif action=='bind_role':
                 if row['status']=='excluded':
                     raise ValueError('请选择有效的台词行')
@@ -6618,6 +6684,9 @@ def edit_current_job(key,body,request):
             elif action=='screen_caption':
                 row.update(status='excluded',kind='screen_caption',human_confirmed=False,reason='画面字幕')
             elif action=='restore_dialogue':
+                if row.get('role_disposition')=='non_role':
+                    row.pop('role_disposition')
+                    row.pop('non_role_field',None)
                 row.pop('subtitle_group',None)
                 row.pop('kind',None)
                 row.update(status='review',human_confirmed=False,reason='待核对对白')

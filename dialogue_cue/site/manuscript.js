@@ -390,6 +390,7 @@ const manuscript = (() => {
     const r=job.rows[hit?.i],perf=addition?.note||hit.note;
     const m=node('mark',perf?'bookPerformance':hit.unmarked?'bookNonDialogue':CueTools.pendingCandidate(r)?'bookPending':'bookMatched',value);
     m.tabIndex=0;
+    if(!perf&&r.role_disposition==='non_role')m.title='非台词';
     if(perf){
      lineNode.append(m);
      m.dataset.hintOwner=addition?.added.added_id??hit.i;
@@ -471,7 +472,7 @@ const manuscript = (() => {
    if(sheet?.table){
     scrSourceTable.cells(lineNode,line,n+1,sheet.header);
     const cell=scrSourceTable.roleCell(lineNode,sheet.header);
-    const target=items.find(span=>!span.note&&!span.added&&cue(span.i));
+    const target=items.find(span=>!span.note&&!span.added&&(cue(span.i)||job.rows[span.i].role_disposition==='non_role'));
     const headingCell=job.scr_scenario==='original'&&heading&&line!==sheet.header&&
      [...lineNode.children].find(part=>part.textContent.trim().split(/[（(【\[［:：]/,1)[0].trim()===heading||Boolean(job.heading_names?.[n]&&part.textContent.trim()));
     if(headingCell){

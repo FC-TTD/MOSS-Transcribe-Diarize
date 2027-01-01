@@ -540,7 +540,11 @@ const CueTools=(()=>{
    disposition.add(new Option('未注明角色','unnamed'));
    disposition.add(new Option('非角色','non_role'));
    disposition.value=row.role_disposition||'';
+   const scope=node('small','','同一任务中，此原文角色字段对应的内容将标为非台词。');
+   if(row.added||!(row.source_values?.role??row.non_role_field??row.role)?.trim())scope.textContent='本行内容将标为非台词。';
+   disposition.parentElement.after(scope);
    disposition.onchange=()=>{
+    scope.hidden=disposition.value!=='non_role';
     name.disabled=toggle.disabled=group.disabled=!!disposition.value;
     if(disposition.value)expand(false);
    };

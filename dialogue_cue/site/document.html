@@ -1972,7 +1972,7 @@ async function openDocumentRole(index){
  const row=d.rows[index],dialog=CueTools.modal('编辑角色'),form=document.createElement('form');
  dialog.setAttribute('aria-label','编辑角色');dialog.classList.add('annotationDialog');form.classList.add('annotationForm');
  dialog.append(form);
- const read=CueTools.roleFields(form,row.role||'',episodeRoleCounts(row.role),d);
+ const read=CueTools.roleFields(form,row.role||'',episodeRoleCounts(row.role),d,row);
  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';cancel.onclick=()=>dialog.close();
  const save=document.createElement('button');save.textContent='保存';
  const status=document.createElement('p'),actions=document.createElement('footer');actions.className='sortActions';
@@ -1981,10 +1981,10 @@ async function openDocumentRole(index){
  actions.append(cancel,save);form.append(status,actions);
  form.onsubmit=async event=>{
   event.preventDefault();save.disabled=true;
-  try{const fields=read();if(fields.name!==row.role||fields.role_type!==CueTools.roleKind(row.role,d.role_library)){
+  try{const fields=read();if(fields.role_disposition==='non_role'||fields.role_disposition!==(row.role_disposition||'')||fields.name!==row.role||fields.role_type!==CueTools.roleKind(row.role,d.role_library)){
     await store({action:'document_role',row:index,...fields});await reload()
    }
-   dialog.close();if(nextIndex!==null)await openDocumentRole(nextIndex)
+   dialog.close();if(nextIndex!==null&&fields.role_disposition!=='non_role')await openDocumentRole(nextIndex)
   }
   catch(error){status.textContent=error.message;}finally{save.disabled=false;}
  };
@@ -2001,18 +2001,31 @@ function renderSCRDocument(){
    cues.get(span.line).push({...span,index});
   }
  }
+ const nonDialogue=new Map();
+ for(const row of d.other_rows||[]){
+  if(row.added||row.role_disposition!=='non_role')continue;
+  for(const span of row.spans||[row]){
+   if(!nonDialogue.has(span.line))nonDialogue.set(span.line,[]);
+   nonDialogue.get(span.line).push(span);
+  }
+ }
  const fragment=document.createDocumentFragment();
  for(const [index,line] of d.lines.entries()){
   const block=document.createElement('p');
   block.className='scrOriginalLine';
   block.dataset.line=String(index);
-  const chars=[...line],spans=cues.get(index)||[];
-  const limits=[...new Set([0,chars.length,...spans.flatMap(span=>[span.a,span.b]),
+  const chars=[...line],spans=cues.get(index)||[],excluded=nonDialogue.get(index)||[];
+  const limits=[...new Set([0,chars.length,...[...spans,...excluded].flatMap(span=>[span.a,span.b]),
    ...(table.table?scrSourceTable.positions(line):[])])].filter(point=>point>=0&&point<=chars.length).sort((a,b)=>a-b);
   for(let n=1;n<limits.length;n++){
    const a=limits[n-1],b=limits[n],copy=chars.slice(a,b).join('');
    const match=copy!=='\t'&&spans.find(span=>span.a<=a&&span.b>=b);
-   if(!match){block.append(copy);continue;}
+   if(!match){
+    if(copy!=='\t'&&excluded.some(span=>span.a<=a&&span.b>=b)){
+     const plain=document.createElement('span');plain.title='非台词';plain.textContent=copy;block.append(plain);
+    }else block.append(copy);
+    continue;
+   }
    const cue=document.createElement('mark');
    cue.className=intervals[match.index]?'scrOriginalMatched':'scrOriginalPending';
    cue.dataset.cueIndex=String(match.index);
@@ -2030,7 +2043,10 @@ function renderSCRDocument(){
   if(table.table){
    scrSourceTable.cells(block,line,index+1,table.header);
    const cell=scrSourceTable.roleCell(block,table.header);
-   if(cell&&spans.length&&line!==table.header){
+   if(cell&&excluded.length&&!spans.length&&line!==table.header){
+    const badge=scrSourceTable.roleLabel(cell);
+    badge.textContent='非角色';badge.title='非台词';block.dataset.filterRole='非角色';
+   }else if(cell&&spans.length&&line!==table.header){
     const idx=spans[0].index,badge=scrSourceTable.roleLabel(cell),role=d.rows[idx].role||'';
     block.dataset.filterRole=role;CueTools.colorBadge(badge,role,d);
     badge.tabIndex=0;badge.setAttribute('role','button');badge.setAttribute('aria-label','绑定角色 · '+role);
@@ -2349,7 +2365,7 @@ async function editRecordingCell(data,index,column,field,visible){
    if(i<0||d.revision!==data.revision)throw Error('台本已更新，请刷新后重新选择');
    const r=d.rows[i],inputs={};
    let readRole;
-   if(roleEdit)readRole=CueTools.roleFields(form,r.role||'',episodeRoleCounts(r.role),d);
+   if(roleEdit)readRole=CueTools.roleFields(form,r.role||'',episodeRoleCounts(r.role),d,r);
    const originalText=data.client_delivery?data.rows[index+1][2]:words(i);
    for(const key of (column===0?['in','out']:column===1?[]:data.client_delivery?['text']:['text','note'])){
     const label=document.createElement('label');label.textContent=column===0?key.toUpperCase():key==='note'?'上屏信息':'台词';
@@ -2363,8 +2379,8 @@ async function editRecordingCell(data,index,column,field,visible){
      if(d.revision!==data.revision)throw Error('台本已更新，请重新核对这句台词');
      if(readRole){
       const change=readRole();
-      if(!change.name.trim())throw Error('请填写角色名');
-      if(change.name===r.role&&change.role_type===CueTools.roleKind(r.role,d.role_library)){await finish(false);return}
+      if(!change.role_disposition&&!change.name.trim())throw Error('请填写角色名');
+      if(change.role_disposition!=='non_role'&&change.role_disposition===(r.role_disposition||'')&&change.name===r.role&&change.role_type===CueTools.roleKind(r.role,d.role_library)){await finish(false);return}
       await store({action:'document_role',row:i,cue_id:cueId,...change});
      }else{
       if(!Object.entries(inputs).some(([k,input])=>input.value!==(k==='text'?originalText:r[k]||''))){await finish(false);return}
