@@ -1651,8 +1651,9 @@ function mediaTracks(){
  return {segments:d.segments,approve:approveTrackCandidate,insertions:d.speech_insertions,insert:async(k,proposal)=>{
   if(locked()||locationDraft||proposal!==d.speech_insertions?.[k])return;
   let role=proposal.role;
-  if(proposal.standalone&&!role){
-   pause();const values=await speechDetails(proposal.text);
+  if(proposal.standalone){
+   pause();tick();
+   const values=await speechDetails(proposal.text,role);
    if(!values||proposal!==d.speech_insertions?.[k])return;
    role=values.role;
   }

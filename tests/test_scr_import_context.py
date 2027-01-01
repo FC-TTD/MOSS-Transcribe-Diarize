@@ -108,6 +108,32 @@ def test_non_role_classifies_matching_source_field(tmp_path,monkeypatch,entrypoi
     assert redone.get('other_rows')==marked.get('other_rows')
 
 
+def test_speech_role_defaults_to_confirmed_manuscript_binding(tmp_path,monkeypatch):
+    job=draft()
+    service.scr_attach_media(job,Path('synthetic.mp4'),'e'*64,10,False)
+    row=job['rows'][0]
+    row.update(role='向导',bound_role=True,status='excluded',reason='人工排除',ids=[0],
+               **{'in':'00:00:01:00','out':'00:00:02:00'})
+    job['segments']=[dict(text='这是一座岛！',start=1.0,end=2.0),
+                     dict(text='这是一座岛！',start=7.0,end=8.0)]
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    service.save(job)
+    work=service.get_workspace(JOB)
+    assert work['speech_insertions'][0]['role']=='向导'
+    assert not work['speech_insertions'][1]['role']
+    unrelated=job['rows'][1]
+    duplicate=dict(row,role=unrelated['role'],ids=[])
+    context=service.speech_manuscript_context(job,[row,duplicate],{})
+    assert context[0]['role']=='向导'
+    assert service.speech_manuscript_context(job,[dict(row,ids=[]),duplicate],{})[0]['role']==''
+    assert service.speech_manuscript_context(job,[dict(row,role_disposition='non_role')],{})[0]['role']==''
+    payload=dict(action='insert_speech',revision=work['revision'],segment=0,source=None,role='船长')
+    service.save_document(JOB,payload)
+    saved=service.record(JOB)
+    assert saved['added_subtitles'][0]['role']=='船长'
+    assert saved['rows'][0]['role']=='向导' and saved['rows'][0]['status']=='excluded'
+
+
 def test_bilingual_columns_and_offsets():
     text='Timecode\tCharacter\tDialogue\t中文台词\t备注\n00:00:21\tGuide\tWelcome\t欢迎\t欢迎'
     job=service.scr_document('双语.tsv',text.encode(),'25','00:00:00:00','auto')

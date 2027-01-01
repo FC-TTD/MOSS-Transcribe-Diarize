@@ -4461,6 +4461,46 @@ def speech_key(text):
     return ''.join(ch for ch in text if ch.isalnum()).casefold()
 
 
+def speech_manuscript_context(job, rows, context):
+    """Prefer a unique, timed manuscript match over a nearby speaker hint."""
+    segments = job.get('segments', [])
+    if not segments:
+        return context
+    rate, drop, origin = dt.base(job)
+    by_text = {}
+    for row in rows:
+        if row['status']=='merged' or not row.get('in') or not row.get('out'):
+            continue
+        text = speech_key(dialogue_text(job, row))
+        if not text:
+            continue
+        try:
+            start, end = (frame(row[key], rate, drop)-origin for key in ('in','out'))
+        except ValueError:
+            continue
+        by_text.setdefault(text, []).append((start, end, row))
+    for k, segment in enumerate(segments):
+        start = Fraction(str(segment['start'])) * rate
+        end = Fraction(str(segment['end'])) * rate
+        matches = [row for a,b,row in by_text.get(speech_key(segment['text']), ()) if a<end and start<b]
+        if not matches:
+            continue
+        linked = [row for row in matches if k in row.get('ids', ())]
+        candidates = linked or matches
+        if len(candidates)!=1:
+            context[k] = {**context.get(k, {}), 'role': ''}
+            continue
+        row, = candidates
+        role = row.get('role') or ''
+        eligible = (not row.get('kind') and not row.get('screen_hint') and not row.get('role_disposition')
+                    and not row.get('role_conflict') and not re.search(r'[/／]', role)
+                    and (row['status'] in ('ready','review') or row.get('reason') in ('人工排除','从交付字幕删除')))
+        spans = source_spans(row)
+        anchor = spans[0] if len(spans)==1 else {'line': row['line']}
+        context[k] = dict(**anchor, role=role if eligible else '')
+    return context
+
+
 def speech_insert_offset(text, segments, ids, k, start, interval):
     """Choose a gap in the current subtitle without rewriting either string."""
     ordered = sorted(set(ids) | {k}, key=lambda i: (segments[i]['start'], i))
@@ -5758,7 +5798,7 @@ def review_view(d):
                             (owner:=note_owner(d,[dict(line=line,a=0,b=len(text))])) is not None}
     public['track_comments']=project_insertions(d,display_rows)
     public['rows']=display_rows
-    context=speech_additions.contexts(d,structure)
+    context=speech_manuscript_context(d,display_rows,speech_additions.contexts(d,structure))
     public['speech_context']=context
     public['added_subtitles']=speech_additions.decorate(d,context)
     public['actor_colors']=actor_colors(display_rows+[{'role':name} for name in [*roles.values(),*(ctx['role'] for ctx in structure[1].values())]])
