@@ -152,6 +152,7 @@ def test_preview_scene_rail(tmp_path):
         assert header.evaluate("e=>getComputedStyle(e,'::before').alignSelf")=="center"
         assert header.locator(".sceneCardCode").inner_text()=="E03·01"
         assert header.locator(".sceneCardCode").evaluate("e=>getComputedStyle(e).fontWeight")=="400"
+        assert header.locator(".sceneCardCode").evaluate("e=>getComputedStyle(e).fontSize")=="11px"
         assert header.locator(".sceneCurrentNote").evaluate("e=>getComputedStyle(e).fontWeight")=="400"
         assert page.locator(".sceneName").all_inner_texts()==["E03·01","E03·02"]
         first_block=page.locator(".sceneBlock").first
