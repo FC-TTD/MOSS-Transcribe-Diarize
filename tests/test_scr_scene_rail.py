@@ -237,6 +237,8 @@ def test_preview_scene_rail(tmp_path):
         assert page.locator("#docRange .rangeFoot .railEditTools").count()==0
         assert toolbar.bounding_box()["y"]<controls.bounding_box()["y"]<page.locator(".rangeAxis").bounding_box()["y"]
         assert edit.bounding_box()["x"]+edit.bounding_box()["width"]<view.bounding_box()["x"]
+        undo=edit.locator(".rangeUndo").bounding_box()
+        assert 12<=view.bounding_box()["x"]-undo["x"]-undo["width"]<=75
         assert groups[0].get_by_role("button",name="试听区段").locator("svg path").get_attribute("d") == (
             "M2 3v10M14 3v10M5.5 4l5.5 4-5.5 4z"
         )

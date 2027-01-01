@@ -293,6 +293,9 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
 
  .railControls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;padding:3px 0 5px}
  .railEditTools{display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;min-width:0}
+ @container(min-width:521px){
+  .syncReview .railEditTools{justify-content:flex-end;padding-inline-end:clamp(12px,6cqw,60px)}
+ }
  .railControls button{margin:0;white-space:nowrap;border-radius:4px;height:28px;min-height:0}
  .syncReview .rangeFoot:not(:has(>#locationTools:not([hidden]),>.rangeStatus:not(:empty))){display:none}
  .syncReview .bookTools{padding:2px;border:1px solid #c5d4ca;border-radius:6px;background:white}
