@@ -385,6 +385,20 @@ def test_import_browser(tmp_path):
         assert original.locator('.inlineSentence').count()==2
         assert original.locator('.inlineTimeBreak').count()==2
 
+        mute=page.locator('#mute')
+        volume=page.locator('#playbackVolumePanel')
+        mute.click()
+        volume.locator('input').press('ArrowDown')
+        assert volume.is_visible()
+        page.locator('#name').click()
+        assert not volume.is_visible()
+        mute.click()
+        sheet.click(position={'x':2,'y':10})
+        assert not volume.is_visible()
+        page.wait_for_function("document.getElementById('mute').getAttribute('aria-expanded')==='false'")
+        page.evaluate('gotoFrame(120)')
+        page.wait_for_function('!media.seeking && now()===120')
+
         step=page.locator('.timingToolbar #step')
         assert step.input_value()=='2'
         assert step.locator('option').all_inner_texts()==['2秒','5秒','10秒','20秒']
@@ -486,6 +500,8 @@ def test_import_browser(tmp_path):
         }''')
         context.check()
         assert page.locator('.screen[data-caption-context]').count()==1
+        for badge in page.locator('#stage .actorRoleLabel:visible').all():
+            assert badge.evaluate('e=>getComputedStyle(e).boxShadow')=='none'
         dialogue.uncheck()
         assert context.is_disabled()
         assert not page.locator('#stage .captionContext:visible').count()

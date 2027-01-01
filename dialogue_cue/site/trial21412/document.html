@@ -764,7 +764,8 @@ main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #caption
  display:flex;align-items:baseline;gap:.4em;flex:none;min-width:0;max-width:100%;color:rgb(255 255 255 / 72%);
  font-size:max(12px,.65em);font-weight:400;line-height:1.3;text-shadow:0 1px 3px #000
 }
-.captionContext .actorRoleLabel{flex:none;padding:0 4px;border-radius:3px;background:var(--badge-fill,#183d35);color:var(--actor-color,#e4e9e5);box-shadow:inset 0 0 0 1px var(--badge-edge,#ffffff30)}
+.captionContext .actorRoleLabel{flex:none;padding:0 4px;border-radius:3px;background:var(--badge-fill,#183d35);color:var(--actor-color,#e4e9e5)}
+#workspace #stage .castBadge:not(:empty){box-shadow:none}
 .captionContext .actorContextText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 <main><header><h1 id="name">文稿排时</h1><span id="recDeskTitle" hidden>REC 对白录音复核</span><div class="scrHeaderStatus"><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><span id="pictureProgress" role="status"></span></div><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><button id="printScript" type="button" hidden>打印</button><button type="button" id="mediaMenuToggle" aria-label="媒体文件" aria-haspopup="dialog" aria-controls="qcImportDialog" hidden><span id="mediaMenuName">媒体文件</span></button><button id="download" class="primary" data-export-icon disabled>导出</button><a class="link" id="backProjects" href="./" hidden>项目管理</a></div></header>
@@ -4325,6 +4326,15 @@ function togglePlaybackVolume(button){
 volumePanel.addEventListener('toggle',()=>{
  const open=volumePanel.matches(':popover-open');
  for(const id of ['mute','list-mute'])$(id)?.setAttribute('aria-expanded',String(open&&$(id)===volumeTrigger));
+});
+function dismissPlaybackVolume(event){
+ if(!volumePanel.matches(':popover-open'))return;
+ const path=event.composedPath();
+ if(!path.includes(volumePanel)&&!path.includes(volumeTrigger))volumePanel.hidePopover();
+}
+document.addEventListener('pointerdown',dismissPlaybackVolume,true);
+frame.addEventListener('load',()=>{
+ frame.contentDocument?.addEventListener('pointerdown',dismissPlaybackVolume,true);
 });
 volumeSlider.oninput=()=>{
  const level=volumeSlider.valueAsNumber/100;
