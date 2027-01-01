@@ -299,6 +299,7 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
   .syncReview .railEditTools{justify-content:flex-end;padding-inline-end:clamp(12px,6cqw,60px)}
  }
  .railControls button{margin:0;white-space:nowrap;border-radius:4px;height:28px;min-height:0}
+ .railEditTools .trackReadOnly{color:#536a5e;font-size:12px}
  .syncReview .rangeFoot:not(:has(>#locationTools:not([hidden]),>.rangeStatus:not(:empty))){display:none}
  .syncReview .bookTools{padding:2px;border:1px solid #c5d4ca;border-radius:6px;background:white}
  .syncReview .bookTools button{border:0;background:transparent}.syncReview .bookTools button:hover:enabled{background:#e5efe8}
@@ -1208,12 +1209,12 @@ function mark(closeOnly=false){
  changed();if(anchor===null)tick();
 }
 function undoLabel(){
- if(updating||busy||blocked||saved!==changes)return '';
+ if(d?.scr_role==='reader'||updating||busy||blocked||saved!==changes)return '';
  return punch?'本次重拍':d?.undo_label||'';
 }
 function undo(){return workspaceHistory(false)}
 async function workspaceHistory(redo){
- if(usesReviewTimeline())return;
+ if(usesReviewTimeline()||d?.scr_role==='reader')return;
  if(locked()&&!$('docRange').pending)return;
  await cellQueue;if(cellError)return;
  if(locationDraft){moveLocationHistory(redo);return}
@@ -2068,7 +2069,7 @@ function updateTools(){
  }
  $('apply').disabled=!d.rows.length||updating||blocked||busy;
  syncTrackTools();
- addButton.disabled=!!punch||updating||busy||blocked||opened!==null||$('docRange').failed;
+ addButton.disabled=d.scr_role==='reader'||!!punch||updating||busy||blocked||opened!==null||$('docRange').failed;
  const unavailable=!!punch||updating||busy||blocked||opened!==null, row=d.rows[selected],prev=d.rows[selected-1];
  $('tools').hidden=!d.split_version;$('upgrade').hidden=Boolean(d.split_version);
  if(d.split_version)rowNodes.forEach((n,i)=>{
@@ -2246,7 +2247,7 @@ async function modify(payload,index){
  if(keepTimeline){range.inert=true;range.panTo(viewLeft)}
  try{
   try{if(await CueTools.resolveSplit(payload,d.rows[payload.row],()=>{
-   $('message').textContent='正在保存'+(({split:'拆句',merge:'合并',merge_selected:'合并',line:'编辑',track_delete:'删除'})[payload.action]||'调整')+'…';
+   $('message').textContent='正在保存'+(({split:'拆句',merge:'合并',merge_selected:'合并',line:'改词',track_delete:'删除'})[payload.action]||'调整')+'…';
    return store(payload);
   })===false)return false}
   catch(e){
@@ -5303,7 +5304,9 @@ rangeEditor.listenButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16">
 rangeEditor.listenButton.title='循环试听区段，再点停止';
 rangeEditor.listenButton.setAttribute('aria-pressed','false');
 $('nextCue').before(rangeEditor.listenButton);
-railEditTools.append(trackTools,$('exitCandidate'),rangeEditor.querySelector('.rangeUndo'));
+const trackReadOnly=document.createElement('span');
+trackReadOnly.className='trackReadOnly';trackReadOnly.textContent='只读 · 无台本编辑权限';trackReadOnly.hidden=true;
+railEditTools.append(trackReadOnly,trackTools,$('exitCandidate'),rangeEditor.querySelector('.rangeUndo'));
 controls.append(railEditTools,railHeadTools);
 rangeEditor.prepend(controls);
 rangeEditor.append(trackPanel);
@@ -5325,7 +5328,9 @@ function reviewMergeRows(){
  return rows;
 }
 function syncTrackTools(){
- if(reviewRoute&&activeDesk==='delivery'){
+ const readOnly=d?.scr_role==='reader';
+ trackReadOnly.hidden=!readOnly;
+ if(readOnly||reviewRoute&&activeDesk==='delivery'){
   if(trackDraft)closeTrackPanel();
   for(const button of trackTools.children)button.disabled=true;
   return;
@@ -5335,7 +5340,6 @@ function syncTrackTools(){
   if(trackDraft?.review&&(trackDraft.revision!==reviewRevision||trackDraft.cue!==current?.id))closeTrackPanel();
   for(const button of trackTools.children){
    const action=button.dataset.action;
-   if(action==='line')button.textContent='改词';
    if(action==='merge')button.textContent=many?'合并（'+rangeEditor.picks.size+'）':'合并';
    button.disabled=!reviewTimingEditable||Boolean(rangeEditor.pending)||(
     action==='merge'?reviewMergeRows().length<2:action==='add'?false:
@@ -5343,7 +5347,6 @@ function syncTrackTools(){
   }
   return;
  }
- trackTools.querySelector('[data-action=line]').textContent='编辑';
  const i=rangeEditor.config?.row,editable=hasMedia()&&Number.isInteger(i)&&i>=0&&d?.rows[i]&&!rangeEditor.config.readOnly&&!rangeEditor.config.recording&&!locationDraft&&!newCue;
  if(trackDraft&&(trackDraft.i!==i||!editable||d.revision!==trackDraft.revision))closeTrackPanel();
  for(const b of trackTools.children){
@@ -5428,7 +5431,7 @@ async function openTrackPanel(action,button){
  if(action==='line'&&row.screen_hint&&reviewOpen){frame.contentWindow.editAuxiliaryHint?.(row.added_id);return}
  closeTrackPanel();trackDraft={action,i,revision:d.revision};
  button.setAttribute('aria-expanded','true');trackPanel.hidden=false;
- const names={line:'编辑交付台词',split:'选择拆分位置',track_delete:'删除交付台词'};
+ const names={line:'改词',split:'选择拆分位置',track_delete:'删除交付台词'};
  trackPanel.querySelector('label').textContent=(row.screen_hint&&action==='line'?'编辑上屏提示':names[action])+(row.role?' · '+row.role:'');
  trackWords.readOnly=action!=='line';trackWords.value=row.screen_hint?row.note:words(i);
  trackHint.textContent=action==='track_delete'?'原稿旁将保留删句记录。':'';
@@ -5441,7 +5444,7 @@ async function openTrackPanel(action,button){
   updateTrackPreview();
  }
 }
-for(const [action,label,title] of [['line','编辑','修改选中的交付台词'],['split','拆句','在光标处拆为两句'],['merge','合并','将选中句并入上一句'],['track_delete','删句','从交付字幕中删除'],['add','✎ 加句','新增交付字幕']]){
+for(const [action,label,title] of [['line','改词','修改选中的交付台词'],['split','拆句','在光标处拆为两句'],['merge','合并','将选中句并入上一句'],['track_delete','删句','从交付字幕中删除'],['add','✎ 加句','新增交付字幕']]){
  const b=document.createElement('button');b.type='button';b.dataset.action=action;b.textContent=label;b.title=title;
  if(action!=='add'&&action!=='merge'){b.setAttribute('aria-controls','trackEditor');b.setAttribute('aria-expanded','false')}
  b.onclick=action==='merge'?e=>{if(e.detail<=1)mergeTrack()}:()=>openTrackPanel(action,b);trackTools.append(b);
@@ -5559,6 +5562,7 @@ trackPanel.onsubmit=async e=>{
 rangeEditor.addEventListener('rangechange',syncTrackTools);
 rangeEditor.addEventListener('rangepicks',()=>{closeTrackPanel();syncTrackTools()});
 addButton.onclick=async()=>{
+ if(d?.scr_role==='reader')return;
  if(newCue){$('words').focus();return}
  if(punch||opened!==null||!await clean()||newCue)return;
  pause();const limit=maxFrame(),start=Math.min(now(),limit-1);

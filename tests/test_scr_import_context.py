@@ -1595,13 +1595,13 @@ def test_candidate_approval(tmp_path,entry):
         page.evaluate("d.rows[1].ids=[0];delete d.rows[1].foreign_align")
         bar.click(button='right')
         menu=page.get_by_role('menu',name='字幕条操作')
-        for label in ('对齐原声','编辑','拆句','合并','删句','加句','撤销'):
+        for label in ('对齐原声','改词','拆句','合并','删句','加句','撤销'):
             assert menu.get_by_role('menuitem',name=label).count()==1
         menu.get_by_role('menuitem',name='对齐原声').click()
         page.wait_for_function("!docRange.pending && intervals[1][0]===81 && intervals[1][1]===116")
         assert writes[-1]==('range',pair,row['cue_id'])
         bar.click(button='right')
-        menu.get_by_role('menuitem',name='编辑',exact=True).click()
+        menu.get_by_role('menuitem',name='改词',exact=True).click()
         assert page.locator('#trackEditor').is_visible()
         page.locator('#trackEditor .dismiss').click()
         page.locator('#reviewView').click()
