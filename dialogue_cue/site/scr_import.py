@@ -557,13 +557,27 @@ def cue_references(job):
     return refs
 
 
-def video_roles(segments, summaries=()):
+def video_roles(segments, summaries=(), rows=()):
     """Untrusted hints only. Do not assign a speaker's inferred name to the script."""
     declared = {}
+    confirmed = {}
+    speaker_groups = {}
+    for row in rows:
+        ids = row.get('ids') or []
+        if (not row.get('role') or not (row.get('role_edited') or row.get('bound_role'))
+                or row.get('kind') or row.get('status') not in ('ready','review') or len(ids)!=1
+                or not 0 <= ids[0] < len(segments)):
+            continue
+        index = ids[0]
+        speaker = segments[index].get('speaker')
+        if speaker not in (None, ''):
+            confirmed.setdefault(str(speaker), {}).setdefault(row['role'],index)
     hints = []
     for i, segment in enumerate(segments):
         text = segment.get('text', '').strip()
         speaker = segment.get('speaker')
+        if speaker not in (None, ''):
+            speaker_groups.setdefault(str(speaker),len(speaker_groups)+1)
         match = re.search(r'(?:^|[，。！？、\s])(?:我叫|我是)([\u4e00-\u9fff]{2,4})(?=[，。！？、\s]|$)', text)
         if match and speaker not in (None, ''):
             declared.setdefault(str(speaker), {}).setdefault(match[1], i)
@@ -571,14 +585,18 @@ def video_roles(segments, summaries=()):
     for i, segment in enumerate(segments):
         speaker = segment.get('speaker')
         names = declared.get(str(speaker), {})
-        if i and not hints[i]:
+        manual = confirmed.get(str(speaker), {})
+        if not hints[i] and len(manual)==1 and set(names)<=set(manual):
+            name, at = next(iter(manual.items()))
+            hints[i].append((name,at,'同一说话人的其他台词已确认角色'))
+        if i and not hints[i] and len(manual)<=1:
             prev = segments[i-1]
             call = re.match(r'^([小老][\u4e00-\u9fff]|[\u4e00-\u9fff]{1,2}(?:队|总|医生|老师))[，！、]', prev['text'].strip())
             if (call and 0 <= segment['start']-prev['end'] <= 4 and
                     re.match(r'^(好|嗯|是|收到|知道|明白|在)', segment['text'].strip())):
                 conflict = (speaker not in (None, '') and prev.get('speaker') == speaker) or (names and call[1] not in names)
                 hints[i].append((call[1], i-1, '紧接点名应答' + ('；说话人标签冲突，请核听' if conflict else '')))
-        if not hints[i] and len(names) == 1:
+        if not hints[i] and len(names) == 1 and not manual:
             name, at = next(iter(names.items()))
             hints[i].append((name, at, '同一说话人自报身份'))
     # Restrict summary evidence to the matching scene. Never turn a mere mention into an assignment.
@@ -593,4 +611,14 @@ def video_roles(segments, summaries=()):
             for j, (name, at, why) in enumerate(hints[i]):
                 if name in summary:
                     hints[i][j] = (name, at, why+'；段落总结提及'+name)
-    return [dict(name=h[0][0], segment=h[0][1], reason=h[0][2]) if h else {} for h in hints]
+    result = []
+    for segment, hint in zip(segments,hints):
+        group = speaker_groups.get(str(segment.get('speaker')))
+        if hint:
+            name, at, why = hint[0]
+            result.append(dict(name=name,segment=at,reason=why))
+        elif group is not None:
+            result.append(dict(speaker_group=group,reason='原声分出了同一说话人，姓名依据不足'))
+        else:
+            result.append({})
+    return result

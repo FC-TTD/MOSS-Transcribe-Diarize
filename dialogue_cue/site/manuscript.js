@@ -616,7 +616,7 @@ const manuscript = (() => {
     const i=card.videoRow,r=job.rows[i],hint=r.video_hint||{};
     const done=Boolean(r.bound_role||r.role_edited);
     const box=node('div','videoEvidence');box.dataset.done=String(done);
-    box.append(node('strong','',done?(r.role_disposition?roleText(i):r.role?'已确认 · '+r.role:'已确认 · 无角色'):hint.name?'候选 · '+hint.name:'角色可留空'));
+    box.append(node('strong','',done?(r.role_disposition?roleText(i):r.role?'已确认 · '+r.role:'已确认 · 无角色'):hint.name?'候选 · '+hint.name:hint.speaker_group?'说话人 '+hint.speaker_group:'角色可留空'));
     if(!done)box.append(node('small','',hint.reason||'可直接交接，也可补充角色'));
     const play=(label,source)=>button(label,event=>{
      const bounds=window.frameElement.getBoundingClientRect(),at=event.currentTarget.getBoundingClientRect();

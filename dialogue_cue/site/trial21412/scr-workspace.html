@@ -6,7 +6,7 @@
   <title>台本审校 · 项目管理</title>
   <link rel="stylesheet" href="./scr-workspace.css">
   <script src="./scr-review-settings.js" defer></script>
-  <script src="./scr-workspace.js?v=draft-flow-1" defer></script>
+  <script src="./scr-workspace.js?v=transcript-workflow-1" defer></script>
   <link rel="stylesheet" href="./scr-source-table.css">
   <script src="./cue-tools.js" defer></script>
   <script src="./scr-delivery.js" defer></script>
@@ -399,7 +399,7 @@ body[data-notify-embedded] #projectBoard .card>.imCopy{margin-inline:auto 0}
 #taskDetail .flowStatus p,#taskDetail .flowStatus button{margin:0;font-size:15px}
 .flowStatus p:empty,.flowGo:empty{display:none}
 .flowStatus .flowTools{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-left:auto}
-.flowStatus .flowTools button{padding:3px 0;color:var(--tone);background:none;border:0;font-weight:550}
+.flowStatus .flowTools button{padding:5px 10px;color:var(--tone);background:var(--wash);border:1px solid var(--edge);font-weight:550;white-space:nowrap}
 .flowTools button:hover{text-decoration:underline;text-underline-offset:4px}
 #taskDetail .flowStatus #importRuns{order:2;flex:1 0 100%}
 #taskDetail .flowStatus #taskProgress{margin:0;font-size:15px}
@@ -580,12 +580,13 @@ body[data-notify-embedded] #projectBoard .card>.imCopy{margin-inline:auto 0}
 #batchDialog .batchFooterButtons{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-left:auto}
 .taskHeadingBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:10px}
 .taskHeadingBar #tasksHeading{border:0;padding:0;margin:0;white-space:nowrap}
-.taskHeadingBar #batch{margin:0 0 0 auto;min-height:34px;padding:5px 9px;font-size:14px;white-space:nowrap}
+.taskHeadingActions{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.taskHeadingActions button{min-height:34px;padding:5px 9px;font-size:14px;white-space:nowrap}
 @media(max-width:460px){
  .taskHeadingBar{gap:4px}
  .taskHeadingBar #tasksHeading{font-size:15px}
  .taskHeadingBar #addtasks{width:18px}
- .taskHeadingBar #batch{padding-inline:5px;font-size:13px}
+ .taskHeadingActions button{padding-inline:5px;font-size:13px}
 }
 /* C 松石主题。现有布局与播放器区域沿用原尺寸。 */
 :root{
@@ -675,7 +676,10 @@ body:has(#workspace:not([hidden])) > .header #logout{
       <section aria-labelledby="tasksHeading">
         <div class="taskHeadingBar">
           <h2 id="tasksHeading">任务 <button type="button" id="addtasks" aria-label="新建任务">＋</button></h2>
-          <button id="batch" hidden>批量导入</button>
+          <div class="taskHeadingActions">
+            <button id="flowDefault" type="button" hidden>项目默认类型</button>
+            <button id="batch" type="button" hidden>批量导入</button>
+          </div>
         </div>
         <div id="tasks" class="items"></div>
       </section>
@@ -696,7 +700,7 @@ body:has(#workspace:not([hidden])) > .header #logout{
               <div class="flowMeta"><strong id="flowName"></strong><small id="flowSubtitle"></small></div>
               <div class="flowGo"><a class="primary" id="open" hidden>进入审校</a></div>
               <div class="flowStatus"><strong id="flowProgress"></strong><span id="flowMode"></span><p class="muted" id="permission"></p>
-              <div class="flowTools"><button id="flowEdit" type="button">修改类型</button><button id="flowDefault" type="button">项目默认</button></div>
+              <div class="flowTools"><button id="flowEdit" type="button" hidden>修改任务类型</button></div>
             <div id="importRuns" hidden>
               <div id="taskProgress" hidden><span id="taskMessage" role="status"></span>
                 <button type="button" id="taskAction" hidden></button>

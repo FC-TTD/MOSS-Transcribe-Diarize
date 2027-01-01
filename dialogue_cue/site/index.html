@@ -1541,19 +1541,20 @@ for(const id of ['role','reviewWords','reviewNote'])el(id).addEventListener('cha
   finally{savingFields--}
  });
 });
-window.refreshSourceReview=async(source,keepTrack=false,keepReading=false)=>{
+window.refreshSourceReview=async(source,keepTrack=false,keepReading=false,refreshHints=false)=>{
  if(keepReading){
   const list=el('pairs'),top=list.scrollTop;
-  try{return await manuscript.keepPosition(()=>window.refreshSourceReview(source,keepTrack))}
+  try{return await manuscript.keepPosition(()=>window.refreshSourceReview(source,keepTrack,false,refreshHints))}
   finally{list.scrollTop=top}
  }
  if(!embedded||saving||savingFields)return;const fresh=await(await api('./api/jobs/'+key)).json();
- if(fresh.revision!==job?.revision){const idx=rowIndex;job=fresh;render();prepareComparison();if(idx!==null&&job.rows[idx]&&job.rows[idx].status!=='merged'&&job.rows[idx].reason!=='从交付字幕删除')showRow(idx,keepTrack);else clearEditor()}
+ const hintsChanged=refreshHints&&fresh.rows.some((row,i)=>JSON.stringify(row.video_hint)!==JSON.stringify(job?.rows[i]?.video_hint));
+ if(fresh.revision!==job?.revision||hintsChanged){const idx=rowIndex;job=fresh;render();prepareComparison();if(idx!==null&&job.rows[idx]&&job.rows[idx].status!=='merged'&&job.rows[idx].reason!=='从交付字幕删除')showRow(idx,keepTrack);else clearEditor()}
  syncPicture();
  return job.rows[source];
 };
 if(document.body.classList.contains('scrSourcePanel'))el('bookList').hidden=true;
 el('bookList').onclick=()=>{const on=document.body.classList.toggle('listTools');el('bookList').textContent=on?'回到原稿':'分行展示';if(!on)manuscript.focus(rowIndex)};
-</script><script src="./scr-source-table.js"></script><script src="./manuscript.js"></script><script>
+</script><script src="./scr-source-table.js"></script><script src="./manuscript.js?v=transcript-workflow-1"></script><script>
 if(/^[a-f0-9]{32}$/.test(key))load();
 </script><script src="./batch.js?v=create2"></script></html>

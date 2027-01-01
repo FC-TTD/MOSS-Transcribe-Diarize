@@ -443,17 +443,20 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pollA
 
 const flowNames={original:'中文片配音',foreign:'外语片译制',video:'音视频转文档'};
 function configuredFlow(task){
-  return task?.workflow?.type||lookup(task?.parent_id)?.workflow?.type||'';
+  return task?.workflow?.type||lookup(task?.parent_id)?.workflow?.type||task?.inherited_type||'';
 }
 function activeFlow(task){
   return configuredFlow(task)||(task?.ready?task.draft_scenario:'')||'';
 }
+const assignedTask=item=>Boolean(item?.unit_kind||item?.parent_id);
 let flowTarget=null;
 function editFlow(item){
+  if(!item)return;
   flowTarget=item;
-  el('flowTitle').textContent=item.name+(item.parent_id?' · 修改任务类型':' · 项目默认类型');
-  el('followFlow').hidden=!item.parent_id;
-  el('flowMessage').textContent='用于后续导入，保留当前稿件和录音记录。';
+  const single=assignedTask(item);
+  el('flowTitle').textContent=item.name+(single?' · 修改任务类型':' · 项目默认类型');
+  el('followFlow').hidden=!single||!item.workflow?.type;
+  el('flowMessage').textContent=single?'只修改当前任务，保留已有稿件和录音记录。':'应用到跟随项目的任务，单独设置过的任务保留自己的类型。';
   for(const button of el('flowOptions').querySelectorAll('[data-kind]')){
     button.setAttribute('aria-pressed',String(button.dataset.kind===activeFlow(item)));
   }
@@ -485,14 +488,15 @@ function renderFlow(root,task){
   const target=task||root,kind=activeFlow(target);
   const choose=!batch&&root?.role==='owner'&&!root.workflow?.type&&!task?.workflow?.type&&!task?.ready&&!task?.source_available&&!task?.job;
   el('flowChoices').hidden=!choose;
-  el('flowEdit').hidden=!target||target.role==='reader'||(!target.parent_id&&target.role!=='owner');
-  el('flowDefault').hidden=!task?.parent_id||!root||root.role!=='owner';
-  el('flowEdit').textContent=target?.parent_id?'修改类型':'项目类型';
+  el('flowEdit').hidden=!task||!assignedTask(task)||!['owner','editor'].includes(task.role);
+  el('flowDefault').hidden=!!batch||root?.role!=='owner';
+  el('flowDefault').disabled=busy;
+  el('flowDefault').title=root?.workflow?.type?'项目默认 · '+flowNames[root.workflow.type]:'批量设置项目内任务类型';
   const unresolved=target?.ready?'暂无法读取类型':'未设置类型';
   el('flowName').textContent=flowNames[kind]||unresolved;
   const tile=el('flowChoices').querySelector('[data-kind="'+(kind||'original')+'"]');
   const mode=!configuredFlow(target)&&target?.draft_scenario?'当前稿件':
-    target?.parent_id?(target.workflow?.type?'单独设置':'跟随项目'):'项目默认';
+    assignedTask(target)?(target.workflow?.type?'单独设置':'跟随项目'):'项目默认';
   el('flowMode').textContent=kind?mode:'';
   el('flowSubtitle').textContent=kind?tile.querySelector('small').textContent:'';
   el('flowEdit').title=kind?mode+' · 修改当前类型':'设置任务类型';
@@ -552,7 +556,8 @@ function draw() {
   el('open').target = importing ? '_blank' : '_self';
   el('episodes').hidden=!batch||!project||imports.some(item=>!item.done)||!tasks.some(item=>(item.ready||item.source_available)&&item.role!=='reader');
   el('submitImport').hidden=!el('episodes').hidden;
-  el('batchTypeField').hidden=root?.role!=='owner';
+  el('batchTypeField').hidden=!root;
+  el('batchType').disabled=root?.role!=='owner';
   el('batchNameField').hidden=root?.role!=='owner';
   if(batch)el('batchType').value=root?.workflow?.type||'';
   el('batchCount').textContent=batch&&imports.length?'已导入 '+imports.filter(item=>item.done).length+' / '+imports.length+' 份':'';
@@ -964,7 +969,7 @@ function waitingForImport(item) {
 }
 function updateImportButton() {
   const pending = imports.filter(item => !item.done);
-  el('submitImport').disabled = busy || !pending.length || pending.some(item=>waitingForImport(item)||!item.validColumnTime())||(!el('batchTypeField').hidden&&!lookup(project)?.workflow?.type);
+  el('submitImport').disabled = busy || !pending.length || pending.some(item=>waitingForImport(item)||!item.validColumnTime())||(lookup(project)?.role==='owner'&&!lookup(project)?.workflow?.type);
 }
 function suggestedBatchTarget(entry, tasks, root) {
   const {file,group,origin}=entry;
@@ -1368,7 +1373,7 @@ el('import').onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
   const pending = imports.filter(item => !item.done);
-  if (!pending.length || pending.some(item=>waitingForImport(item)||!item.validColumnTime()) || (!el('batchTypeField').hidden&&!lookup(project)?.workflow?.type)) return;
+  if (!pending.length || pending.some(item=>waitingForImport(item)||!item.validColumnTime()) || (lookup(project)?.role==='owner'&&!lookup(project)?.workflow?.type)) return;
   const targets = pending.map(item => item.target.value === 'new' ? 'new:' + item.taskNameForFile.normalize('NFKC').toLowerCase() : item.target.value);
   const invalidSettings=pending.find(item=>!item.start.checkValidity()||!item.target.checkValidity());
   if(invalidSettings){
@@ -2310,7 +2315,7 @@ el('reanalyzeTask').onclick=()=>{
   el('reanalyzeSummary').textContent=scrSettings.task.name+' · '+el('importScenario').selectedOptions[0].textContent;
   el('forceField').hidden=!scrSettings.can_rematch||scrSettings.scenario==='video';
   el('forceTranscribe').checked=false;
-  el('reanalyzeImpact').textContent=scrSettings.scenario==='video'&&scrSettings.can_rematch?'沿用已有原声转写，生成候选稿供核对，保留当前稿。':scrSettings.can_rematch?'默认复用已有转写重新匹配。先核对候选稿，再决定是否采用。':'使用当前素材识别原声并匹配台本。';
+  el('reanalyzeImpact').textContent=scrSettings.scenario==='video'?'生成逐句转写文档并分析角色。已有原声转写和人工修改会保留。':scrSettings.can_rematch?'默认复用已有转写重新匹配。先核对候选稿，再决定是否采用。':'使用当前素材识别原声并匹配台本。';
   reanalyzeConfirm.showModal();
 };
 el('cancelReanalysis').onclick=()=>reanalyzeConfirm.close();

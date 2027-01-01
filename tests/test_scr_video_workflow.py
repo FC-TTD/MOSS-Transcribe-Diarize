@@ -21,6 +21,8 @@ def test_independent_workflow(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as e:
         s.choose_workflow(TASK,dict(type='original',revision=0),None)
     assert e.value.status_code==409
+    child['unit_kind']='episode'
+    del child['parent_id']
     s.choose_workflow(TASK,dict(type='',revision=1),None)
     assert not s.read_workflow(TASK)['type']
     child['role']='reader'
@@ -273,3 +275,226 @@ def test_project_continuity_reads_current_authorized_heads(tmp_path,monkeypatch)
     units[:]=units[:1]
     assert result()['name']=='周队'
     assert 'related' not in s.chapter_list(JOB,req)['items'][0]
+
+
+def test_legacy_audio_analysis_enters_configured_transcript_workflow(tmp_path,monkeypatch):
+    monkeypatch.setattr(s,'STATE',tmp_path)
+    monkeypatch.setattr(s,'scr_trial',lambda *_:True)
+    monkeypatch.setattr(s.scr_workspace,'enabled',lambda:True)
+    parent=TASK[:-1]+'1'
+    members=[dict(id=parent,role='owner'),dict(id=TASK,role='editor',parent_id=parent)]
+    scope=dict(project=TASK,role='editor',job=JOB)
+    monkeypatch.setattr(s.scr_workspace,'iam',lambda _request,path:members if path=='/v1/scr-workspace' else scope)
+    jobs=[]
+    monkeypatch.setattr(s.pool,'submit',lambda fn,*args:jobs.append((fn,args)))
+    summarized=[]
+    monkeypatch.setattr(s,'start_chapters',lambda d:summarized.append(d['id']))
+    req=SimpleNamespace(state=SimpleNamespace(scr_delivery=scope,scr_role='editor'))
+    s.choose_workflow(parent,dict(type='video',revision=0),req)
+    draft=dict(id=JOB,revision=2,status='待校对',kind='media',rate='25',origin='01:00:00:00',
+               duration=5,media='demo.wav',scr_media_only=True,scr_scenario='original',scr_analysis='ready',
+               lines=['我是周队。','我接到了。','出发。'],rows=[],segments=[])
+    for i,(text,speaker,role) in enumerate(zip(draft['lines'],['S1','S2','S1'],['S1','张姐','S1'])):
+        draft['segments'].append(dict(text=text,start=i,end=i+1,speaker=speaker))
+        draft['rows'].append(dict(line=i,a=0,b=len(text),order=i,cue_id=str(i+1)*32,
+            role=role,role_edited=i==1,subtitle_text=text,status='review',ids=[i],
+            **{'in':f'01:00:0{i}:00','out':f'01:00:0{i+1}:00'}))
+    s.save(draft)
+    original=(tmp_path/JOB).read_bytes()
+    staged=dict(draft)
+    s.scr_revision.mark(staged,draft,'旧模式的候选')
+    staged['scr_analysis']='ready'
+    s.scr_reel.put(s.proposal_path(JOB),staged)
+    assert s.read_scr_timecode(TASK,req)['scenario']=='video'
+    assert (tmp_path/JOB).read_bytes()==original
+
+    result=s.analyze_existing(JOB,dict(scenario='video',revision=2),req)
+    assert result['transcript_activated']
+    assert (tmp_path/(JOB+'.before-transcript-2')).read_bytes()==original
+    assert len(list(tmp_path.glob(JOB+'.prior-workflow-*')))==1
+    fn,args=jobs.pop()
+    fn(*args)
+
+    current=s.record(JOB)
+    assert current['scr_scenario']=='video' and current['scr_analysis']=='ready'
+    assert current['segments']==draft['segments'] and current['lines']==draft['lines']
+    assert summarized==[JOB]
+    assert [[row[k] for k in ('cue_id','in','out')] for row in current['rows']]==[
+        [row[k] for k in ('cue_id','in','out')] for row in draft['rows']]
+    assert [row['role'] for row in current['rows']]==['','张姐','']
+    view=s.review_view(current)
+    assert view['rows'][2]['video_hint']['name']=='周队'
+    assert view['rows'][2]['video_hint']['segment']==0
+    assert not s.proposal_path(JOB).exists()
+
+    revision=current['revision']
+    s.analyze_existing(JOB,dict(scenario='video',revision=revision),req)
+    fn,args=jobs.pop()
+    fn(*args)
+    assert s.record(JOB)['rows']==current['rows']
+    assert len(summarized)==2
+    assert not s.proposal_path(JOB).exists()
+
+
+def test_role_analysis_shows_a_speaker_group_until_name_is_supported():
+    segments=[dict(text='我去开门。',speaker='voice-a',start=i,end=i+1) for i in range(2)]
+    segments.append(dict(text='单独一段。',start=3,end=4))
+    hints=s.scr_import.video_roles(segments,[dict(start=0,end=4,summary='周队出现')])
+    assert [hint.get('speaker_group') for hint in hints]==[1,1,None]
+    assert not any(hint.get('name') for hint in hints)
+    rows=[dict(status='ready',role='周队',role_edited=True,ids=[0])]
+    hint=s.scr_import.video_roles(segments,rows=rows)[1]
+    assert hint==dict(name='周队',segment=0,reason='同一说话人的其他台词已确认角色')
+
+
+def test_legacy_review_reloads_into_transcript_table(tmp_path,monkeypatch):
+    from test_scr_import_context import SITE, TRIAL
+    from urllib.parse import urlparse
+    play=pytest.importorskip('playwright.sync_api').sync_playwright
+    monkeypatch.setattr(s,'STATE',tmp_path)
+    monkeypatch.setattr(s,'scr_trial',lambda *_:True)
+    monkeypatch.setattr(s.scr_workspace,'enabled',lambda:True)
+    scope=dict(project=TASK,role='editor',job=JOB)
+    req=SimpleNamespace(state=SimpleNamespace(scr_delivery=scope,scr_role='editor',author='fiction'))
+    member=dict(id=TASK,role='owner',job=JOB,ready=True,workflow=dict(type='video'),name='虚构项目')
+    monkeypatch.setattr(s.scr_workspace,'iam',lambda _request,path:[member] if path=='/v1/scr-workspace' else scope)
+    monkeypatch.setattr(s.pool,'submit',lambda fn,*args:fn(*args))
+    monkeypatch.setattr(s,'start_chapters',lambda _:None)
+    s.choose_workflow(TASK,dict(type='video',revision=0),req)
+    media=tmp_path/'fiction.mp4'
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=160x90:rate=25',
+        '-t','5','-c:v','libx264','-movflags','+faststart',str(media)],check=True)
+    segments=[dict(text='我是周队。',speaker='A',start=0,end=1),
+              dict(text='下一站见。',speaker='A',start=2,end=3),
+              dict(text='好。',speaker='B',start=3,end=4)]
+    draft=dict(id=JOB,revision=2,status='待校对',kind='media',rate='25',origin='00:00:00:00',
+               duration=5,media='fiction.mp4',scr_media_only=True,scr_scenario='original',scr_analysis='ready',
+               lines=[seg['text'] for seg in segments],segments=segments,rows=[])
+    for i,seg in enumerate(segments):
+        draft['rows'].append(dict(line=i,a=0,b=len(seg['text']),order=i,cue_id=str(i+1)*32,
+            role=seg['speaker'],subtitle_text=seg['text'],status='review',ids=[i],
+            **{'in':f"00:00:0{seg['start']}:00",'out':f"00:00:0{seg['end']}:00"}))
+    s.save(draft)
+    writes=[]
+    def route(r):
+        path=urlparse(r.request.url).path
+        name=path.rsplit('/',1)[-1]
+        if name=='document':
+            html=(TRIAL/'document.html').read_text().replace('<title>','<meta name="ttd-scr-workspace" content="1"><title>')
+            return r.fulfill(content_type='text/html',body=s.with_cast_panel(html))
+        if name=='projects':
+            return r.fulfill(json=dict(account='fiction',projects=[member]))
+        if name=='workspace':
+            d=s.record(JOB)
+            return r.fulfill(json=dict(s.get_workspace(JOB,True,req),
+                scr_scenario=d['scr_scenario'],scr_analysis=d['scr_analysis']))
+        if name==JOB:
+            return r.fulfill(json=dict(s.review_view(s.record(JOB)),scr_role='editor'))
+        if name=='dialogue-analysis' and r.request.method=='POST':
+            writes.append(r.request.post_data_json)
+            return r.fulfill(json=s.analyze_existing(JOB,writes[-1],req))
+        if name=='dialogue-analysis':
+            return r.fulfill(json=s.dialogue_analysis(JOB))
+        if name=='source-review':
+            return r.fulfill(path=SITE/'index.html')
+        if name=='media':
+            return r.fulfill(path=media,content_type='video/mp4')
+        for root in (TRIAL,SITE):
+            if name.endswith(('.css','.js')) and (root/name).is_file():
+                return r.fulfill(path=root/name)
+        return r.fulfill(json=dict(items=[],notes={},ranges={},versions=[],rows=[]))
+    with play() as browser_tools:
+        browser=browser_tools.chromium.launch(channel='chrome',headless=True)
+        page=browser.new_page(viewport=dict(width=1400,height=900))
+        page.set_default_timeout(8000)
+        page.route('**/*',route)
+        page.goto('http://fixture.test/document#'+JOB)
+        frame=page.frame_locator('#sourceReview')
+        frame.get_by_text('下一站见。',exact=True).first.wait_for()
+        assert frame.locator('.sourceProjectedRow').count()==0
+        page.locator('#scrAnalysisRetry').click()
+        page.get_by_role('button',name='开始分析',exact=True).click()
+        frame.locator('.sourceProjectedRow.sourceSheetHeader').wait_for()
+        assert [loc.inner_text() for loc in frame.locator('.sourceProjectedRow .sourceTimecode').all()]==[
+            '00:00:00:00-\n00:00:01:00','00:00:02:00-\n00:00:03:00','00:00:03:00-\n00:00:04:00']
+        evidence=frame.locator('.videoEvidence:visible')
+        assert evidence.get_by_text('候选 · 周队',exact=True).count()==2
+        assert evidence.get_by_text('说话人 2',exact=True).count()==1
+        assert evidence.get_by_role('button',name='查看依据',exact=True).count()>=1
+        previews=evidence.get_by_role('button',name='查看片段',exact=True)
+        assert previews.count()==3
+        page.wait_for_function('media.videoWidth===160')
+        previews.first.click()
+        page.locator('.cue-video-popover').wait_for()
+        page.locator('.cue-video-popover').wait_for(state='detached')
+        assert writes==[dict(revision=2,scenario='video')]
+        page.set_viewport_size(dict(width=390,height=900))
+        assert frame.get_by_text('下一站见。',exact=True).first.is_visible()
+        browser.close()
+
+
+def test_project_type_selector_and_individual_override(tmp_path,monkeypatch):
+    from test_scr_import_context import SITE, TRIAL
+    from urllib.parse import urlparse
+    play=pytest.importorskip('playwright.sync_api').sync_playwright
+    monkeypatch.setattr(s,'STATE',tmp_path)
+    monkeypatch.setattr(s,'scr_trial',lambda *_:True)
+    monkeypatch.setattr(s.scr_workspace,'enabled',lambda:True)
+    root=dict(id=TASK[:-1]+'1',role='owner',has_units=True,name='同一项目',job=None)
+    child=dict(id=TASK,role='editor',unit_kind='episode',parent_id=root['id'],name='第 1 集',job=None)
+    sibling=dict(id=TASK[:-1]+'2',role='editor',unit_kind='episode',parent_id=root['id'],name='第 2 集',job=None)
+    operator=dict(id='fixture',name='测试账号')
+    members=[root,child,sibling]
+    request=SimpleNamespace(state=SimpleNamespace(author='fixture'))
+    monkeypatch.setattr(s.scr_workspace,'iam',lambda _,path:operator if path=='/v1/me' else [dict(row) for row in members])
+    def route(r):
+        path=urlparse(r.request.url).path
+        name=path.rsplit('/',1)[-1]
+        if name=='workflow':
+            return r.fulfill(json=s.choose_workflow(path.split('/')[-2],r.request.post_data_json,request))
+        if name=='projects':
+            return r.fulfill(json=s.scr_projects(request))
+        if name=='processing':
+            return r.fulfill(json=dict(ready=False))
+        if not name:
+            return r.fulfill(path=TRIAL/'scr-workspace.html')
+        for folder in (TRIAL,SITE):
+            if name.endswith(('.css','.js')) and (folder/name).is_file():
+                return r.fulfill(path=folder/name)
+        return r.fulfill(json=dict(items=[],notes={},ranges={},versions=[],rows=[]))
+    with play() as browser_tools:
+        browser=browser_tools.chromium.launch(channel='chrome',headless=True)
+        page=browser.new_page(viewport=dict(width=1300,height=900))
+        page.set_default_timeout(6000)
+        page.route('**/*',route)
+        page.goto('http://fixture.test/?task='+TASK)
+        page.get_by_role('button',name='项目默认类型',exact=True).click()
+        page.locator('#flowOptions [data-kind="foreign"]').click()
+        page.locator('#flowDialog').wait_for(state='hidden')
+        assert s.read_workflow(root['id'])['type']=='foreign'
+        page.locator('#batch').click()
+        assert page.locator('#batchType').input_value()=='foreign'
+        page.locator('#batchType').select_option('video')
+        page.wait_for_function("!document.getElementById('batchType').disabled")
+        assert s.read_workflow(root['id'])['type']=='video'
+        page.locator('#cancelBatch').click()
+        page.get_by_text('第 1 集',exact=True).first.click()
+        assert page.locator('#flowName').inner_text()=='音视频转文档'
+        page.get_by_role('button',name='修改任务类型').click()
+        page.locator('#flowOptions [data-kind="original"]').click()
+        page.locator('#flowDialog').wait_for(state='hidden')
+        assert page.locator('#flowName').inner_text()=='中文片配音'
+        page.get_by_text('第 2 集',exact=True).first.click()
+        assert page.locator('#flowName').inner_text()=='音视频转文档'
+        page.reload()
+        page.get_by_text('第 1 集',exact=True).first.click()
+        assert page.locator('#flowName').inner_text()=='中文片配音'
+        page.get_by_role('button',name='修改任务类型').click()
+        page.get_by_role('button',name='恢复项目默认').click()
+        page.locator('#flowDialog').wait_for(state='hidden')
+        assert page.locator('#flowName').inner_text()=='音视频转文档'
+        page.set_viewport_size(dict(width=390,height=860))
+        assert page.get_by_role('button',name='修改任务类型').is_visible()
+        members.remove(root)
+        assert s.scr_projects(request)['projects'][0]['inherited_type']=='video'
+        browser.close()

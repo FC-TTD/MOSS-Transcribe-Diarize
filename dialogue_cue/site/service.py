@@ -540,7 +540,7 @@ def process_scr_media(key, proposal=False):
     with lock:
         draft = read()
         revision = draft['revision']
-    reuse=bool(proposal and draft.get('scr_reuse') and draft.get('segments'))
+    reuse=bool(draft.get('scr_reuse') and draft.get('segments'))
     changed=set(draft['scr_changed']) if reuse and 'scr_changed' in draft else None
     steps = [] if reuse else ['transcribe']
     def progress(phase, message):
@@ -563,7 +563,8 @@ def process_scr_media(key, proposal=False):
         if not foreign:
             _,heads,contexts,_=analyse(draft.get('lines',[]),manual=draft.get('heading_names'))
         speakers=[]
-        for i,row in enumerate(draft['rows']):
+        transcript = draft.get('scr_media_only') and draft.get('scr_scenario') == 'video'
+        for i,row in enumerate([] if transcript else draft['rows']):
             if changed is not None and i not in changed:continue
             if proposal and scr_revision.protected(row):continue
             line=row.get('line')
@@ -643,7 +644,7 @@ def process_scr_media(key, proposal=False):
                 candidates=scr_series.match(draft,indices,originals,speech,references,roles,correlate)
             else:
                 candidates=correlate(originals,speech,references,roles)
-        progress('save', '正在保存对照结果')
+        progress('save', '正在保存逐句时间码' if transcript else '正在保存对照结果')
     except (ValueError, OSError, httpx.HTTPError, KeyError, TypeError, IndexError,subprocess.SubprocessError) as exc:
         error=str(exc)[:220] if isinstance(exc,ValueError) else '对白分析中断（'+type(exc).__name__+'），可继续处理。'
     with lock:
@@ -726,6 +727,8 @@ def process_scr_media(key, proposal=False):
             latest['revision'] += 1
         elif not error:
             error = '分析期间台本已更新，保留人工修改。'
+        if not proposal:
+            latest.pop('scr_reuse', None)
         latest.update(scr_analysis='failed' if error else 'ready',scr_analysis_message=error, scr_analysis_at=time.time())
         write(latest)
     if not error and not proposal and latest.get('scr_scenario')=='video':
@@ -746,18 +749,65 @@ def dialogue_analysis(key:str):
     return state
 
 
+def transcript_transition(request, draft, project):
+    if (not project or not scr_trial(request) or not draft.get('media')
+            or not draft.get('scr_media_only') or draft.get('scr_scenario') == 'video'):
+        return False
+    explicit = read_workflow(project)['type']
+    if explicit:
+        return explicit == 'video'
+    members = {r['id']:r for r in scr_workspace.iam(request, '/v1/scr-workspace')}
+    parent = members.get(project, {}).get('parent_id')
+    return bool(parent and read_workflow(parent)['type'] == 'video')
+
+
+def activate_transcript(draft, key):
+    # Change the workflow of the generated draft, preserving stable cue IDs, words and timings.
+    # Legacy drafts wrote the ASR speaker tag directly into their role column.
+    prior = scr_revision.proposal(proposal_path(key))
+    archive = None
+    if prior:
+        if prior.get('scr_scenario') == 'video' or prior.get('scr_analysis') not in ('ready','failed'):
+            raise HTTPException(409,'已有候选稿，请先核对')
+        archive = STATE/(key+'.prior-workflow-'+uuid.uuid4().hex)
+    backup = STATE/(key+'.before-transcript-'+str(draft['revision']))
+    if not backup.exists():
+        scr_reel.put(backup, json.loads((STATE/key).read_bytes()))
+    for row in draft['rows']:
+        ids = row.get('ids') or []
+        if not row.get('source_values') and row.get('in') and row.get('out'):
+            row.update(transcript_line=True,subtitle_group='对白')
+        if (len(ids)==1 and 0 <= ids[0]<len(draft.get('segments', [])) and row.get('role')
+                and row['role']==draft['segments'][ids[0]].get('speaker')
+                and not any(row.get(f) for f in ('bound_role','role_edited','human_confirmed'))):
+            row['role']=''
+    draft.update(scr_reuse=bool(draft.get('segments')),revision=draft['revision']+1)
+    path=proposal_path(key)
+    if archive:
+        path.rename(archive)
+    try:
+        save(draft)
+    except Exception:
+        if archive:
+            archive.rename(path)
+        raise
+
+
 @app.post('/api/jobs/{key}/dialogue-analysis')
 def analyze_existing(key:str,body:dict,request:Request):
     if not scr_workspace.enabled() or request.state.scr_role=='reader':raise HTTPException(403)
     scenario=body.get('scenario','original')
     if scenario not in ('original','foreign','video'):raise HTTPException(422,'请选择项目类型')
+    scope = getattr(request.state,'scr_delivery',{})
+    transition = scenario=='video' and transcript_transition(request, record(key), scope.get('project'))
     with lock:
         draft=record(key)
-        if (scenario=='video')!=(draft.get('scr_scenario')=='video'):
+        transition = transition and draft.get('scr_scenario')!='video' and draft.get('scr_media_only')
+        if not transition and (scenario=='video')!=(draft.get('scr_scenario')=='video'):
             raise HTTPException(422,'音视频转文档须沿用原有分析类型')
         if not draft.get('media'):raise HTTPException(422,'请先导入音频或视频')
         if draft.get('scr_analysis') in ('queued','transcribing'):return dialogue_analysis(key)
-        if scr_trial(request) and proposal_path(key).exists():
+        if not transition and scr_trial(request) and proposal_path(key).exists():
             raise HTTPException(409,'已有候选稿，请先核对')
         if body.get('revision')!=draft['revision']:raise HTTPException(409,'台本已更新，请刷新后重试')
         if draft.get('scr_confirmed',{}).get('revision')==draft['revision']:raise HTTPException(409,'请在工作稿上识别原声')
@@ -767,8 +817,22 @@ def analyze_existing(key:str,body:dict,request:Request):
             draft['scr_scenario_explicit']=True
             draft.pop('scr_detect_scenario',None)
         draft.update(scr_analysis='queued',scr_scenario=scenario,scr_analysis_message='等待识别原声', scr_analysis_at=time.time())
+        if transition:
+            if scope.get('submitted') is not None:
+                raise HTTPException(409,'该稿已交接，请在新的工作稿中转文档')
+            activate_transcript(draft,key)
+            pool.submit(process_scr_media,key)
+            return dict(scr_analysis='queued',transcript_activated=True)
+        if (scr_trial(request) and scenario=='video' and draft.get('scr_media_only')
+                and draft.get('segments') and body.get('force') is not True):
+            if scope.get('submitted') is not None:
+                raise HTTPException(409,'该稿已交接，请在新的工作稿中转文档')
+            draft['scr_reuse']=True
+            save(draft)
+            pool.submit(process_scr_media,key)
+            return dict(scr_analysis='queued')
         if scr_trial(request) and draft.get('segments'):
-            if getattr(request.state,'scr_delivery',{}).get('submitted') is not None:
+            if scope.get('submitted') is not None:
                 raise HTTPException(409,'该稿已交接，未替换工作稿')
             fresh=body.get('force') is True
             if fresh:
@@ -1078,10 +1142,11 @@ def choose_workflow(pid:str, body:dict, request:Request):
     target = next((r for r in scr_workspace.iam(request, '/v1/scr-workspace') if r['id']==pid), None)
     if not target or target['role'] not in ('owner','editor'):
         raise HTTPException(403,'无权修改此项目或任务')
-    if not target.get('parent_id') and target['role']!='owner':
+    is_task = bool(target.get('parent_id') or target.get('unit_kind'))
+    if not is_task and target['role']!='owner':
         raise HTTPException(403,'项目默认类型由项目负责人设置')
     kind=body.get('type')
-    if kind not in ('original','foreign','video') and not (kind=='' and target.get('parent_id')):
+    if kind not in ('original','foreign','video') and not (kind=='' and is_task):
         raise HTTPException(422,'请选择台本任务类型')
     with path.with_suffix('.lock').open('a') as guard:
         fcntl.flock(guard,fcntl.LOCK_EX)
@@ -1256,20 +1321,24 @@ def scr_projects(request: Request):
     rows = scr_workspace.iam(request, '/v1/scr-workspace')
     operator = scr_workspace.iam(request, '/v1/me')
     visible = {row['id'] for row in rows}
+    trial = scr_trial(request)
     for row in rows:
-        if row.get('parent_id') not in visible:
+        parent = row.get('parent_id')
+        if parent not in visible:
+            if trial and parent:
+                row['inherited_type']=read_workflow(parent)['type']
             row.pop('parent_id', None)
         row['ready'] = bool(row['job'] and (STATE / row['job']).is_file())
         if scr_trial(request):
             row['workflow']=read_workflow(row['id'])
             if row['role']!='owner':
                 row['workflow'].pop('independent',None)
-    if scr_trial(request):
+    if trial:
         dispatch=episode_dispatch.status(request.state.author)
         flows={row['id']:row['workflow']['type'] for row in rows}
         for row in rows:
             row['dispatch']=dispatch.get(row['id'])
-            if row['ready'] and not (flows[row['id']] or flows.get(row.get('parent_id'))):
+            if row['ready'] and not (flows[row['id']] or flows.get(row.get('parent_id')) or row.get('inherited_type')):
                 path=STATE/row['job']
                 try:
                     scenario=episode_index(path,path.stat().st_mtime_ns)['scenario']
@@ -3256,7 +3325,10 @@ def read_scr_timecode(project: str, request: Request):
     draft=record(scope.get('job') or '')
     view=scr_timecode_view(draft)
     if scr_trial(request):
-        view['scenario'] = scr_import.project_scenario(draft)
+        transition = transcript_transition(request, draft, project)
+        view['scenario'] = 'video' if transition else scr_import.project_scenario(draft)
+        if transition:
+            view['transcript_transition'] = True
         view['script_clock'] = draft.get('scr_source_mode')!='untimed' and any(
             (r.get('source_values') or {}).get('in') for r in draft.get('rows',[]))
         rate,drop,origin=dt.base(draft)
@@ -4806,7 +4878,10 @@ def get_workspace(key:str,source_review:bool=False,request:Request=None):
         view['scr_delivery']=request.state.scr_delivery
         if scr_trial(request):
             view.update(scr_import.match_counts(d),recommended_scenario=scr_import.project_scenario(d))
-            view['scr_import_state']=scr_processing(request.state.scr_delivery.get('project'),request.state.author)
+            project = request.state.scr_delivery.get('project')
+            if transcript_transition(request,d,project):
+                view['scr_transcript_transition']=True
+            view['scr_import_state']=scr_processing(project,request.state.author)
             view['source_format']=d.get('source_format')
             view['scr_stream_capable']=True
             view['scr_picture_revision']=d.get('scr_media_generation','')
@@ -5725,7 +5800,7 @@ def review_view(d):
                 scenes=chapters.read(scr_media_cache(d,'chapters')).get('items',[])
             except (ValueError,OSError):
                 pass
-        suggestions=scr_import.video_roles(d['segments'],scenes)
+        suggestions=scr_import.video_roles(d['segments'],scenes,rows)
         rows=[dict(r,video_hint=suggestions[r['ids'][0]]) if len(r.get('ids',[]))==1
               and 0<=r['ids'][0]<len(suggestions) else r for r in rows]
     structure=analyse(d.get('lines',[]),{r['role'] for r in rows if r.get('role') and r.get('ids')},manual=d.get('heading_names'))
