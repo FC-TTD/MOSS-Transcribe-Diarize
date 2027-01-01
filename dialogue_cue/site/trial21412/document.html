@@ -367,6 +367,12 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  @container(max-width:390px){.syncReview .railControls{gap:3px}.syncReview .railControls button{padding:2px 4px}}
  .bookTools button[aria-expanded=true]{background:#dcece3;border-color:#59836c}
  .trackPanel{display:grid;gap:6px;margin-top:6px;border-top:1px solid #c7d7cc;padding-top:8px;font:13px system-ui}.trackPanel[hidden],cue-range:not(.syncReview) .trackPanel{display:none}
+ #trackContext{position:fixed;inset:auto;margin:0;padding:4px;min-width:148px;max-width:min(310px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;border:1px solid #7b9a8b;border-radius:6px;background:#f7faf7;color:#244538;box-shadow:0 6px 18px #172e2452}
+ #trackContext:popover-open{display:grid;gap:2px}
+ #trackContext button{padding:5px 8px;border:0;background:none;text-align:start;font-size:13px;overflow-wrap:anywhere}
+ #trackContext button:enabled:is(:hover,:focus-visible){background:#dfede5}
+ #trackContext button:disabled{opacity:.48}
+ #trackContext button:first-child{border-bottom:1px solid #cfddd5;border-radius:0}
  .trackPanel label{font-weight:600}.trackPanel textarea{box-sizing:border-box;resize:vertical;width:100%;font:14px/1.5 system-ui;color:#213e30;padding:6px 8px;border:1px solid #a8c0b2;border-radius:5px}
  .trackActions{display:flex;align-items:center;gap:5px}.trackActions span{flex:1;min-width:0;overflow-wrap:anywhere;color:#546c5f;font-size:12px}
  .trackActions button{font-size:13px}.trackActions .primary{background:#265f48;color:white}
@@ -1621,6 +1627,7 @@ function setRangeEditor(i=selected,{keepView=false}={}){
  const order=d.rows.map((_,j)=>j);
  const context=CueTools.rangeContext(order,i,trackItem),catalog=()=>order.map(trackItem);
  range.setRange({tracks:mediaTracks(),review:reviewOpen,placePending:true,selectionScope:key+'/'+d.revision,row:i,a:p?.[0]??null,b:p?.[1]??null,rate,min,max,stamp,context,catalog,waveSource:hasMedia()?url+'/waveform/':null,position:now(),recording,undo,undoLabel,
+  readOnly:d.scr_role==='reader',
   pauseEditing:()=>{previewEnd=null;pause();tick()},
   rollingSeek,seek:frame=>{
    if(recording)return;seekWorkspace(frame);
@@ -5391,6 +5398,91 @@ for(const [action,label,title] of [['line','编辑','修改选中的交付台词
  if(action!=='add'&&action!=='merge'){b.setAttribute('aria-controls','trackEditor');b.setAttribute('aria-expanded','false')}
  b.onclick=action==='merge'?e=>{if(e.detail<=1)mergeTrack()}:()=>openTrackPanel(action,b);trackTools.append(b);
 }
+const trackContext=document.createElement('div');
+trackContext.id='trackContext';
+trackContext.setAttribute('popover','auto');
+trackContext.setAttribute('role','menu');
+trackContext.setAttribute('aria-label','字幕条操作');
+rangeEditor.append(trackContext);
+let contextBand=null;
+function placeTrackContext(x,y){
+ const {width,height}=trackContext.getBoundingClientRect();
+ trackContext.style.left=Math.max(8,Math.min(x,innerWidth-width-8))+'px';
+ trackContext.style.top=Math.max(8,Math.min(y,innerHeight-height-8))+'px';
+}
+function trackMenuItem(label,action,disabled=false,title=''){
+ const button=document.createElement('button');button.type='button';button.textContent=label;
+ button.setAttribute('role','menuitem');button.disabled=disabled;button.title=title;
+ button.onclick=action;return button;
+}
+function matchingSpeech(row){
+ return [...new Set(row.ids||[])].map(id=>d.segments?.[id]).filter(segment=>
+  Number.isFinite(segment?.start)&&Number.isFinite(segment?.end)&&segment.end>segment.start)
+  .sort((a,b)=>a.start-b.start);
+}
+rangeEditor.lanes.addEventListener('contextmenu',event=>{
+ const grip=event.target.closest('[data-part]');
+ if(!grip||!rangeEditor.config||rangeEditor.config.recording||rangeEditor.pointerEditing)return;
+ const lane=grip.closest('.rangeLane'),index=Number(lane.dataset.row);
+ const item=rangeEditor.items.find(cue=>cue.row===index);
+ if(!item||item.lane!==0||item.pendingMatch||item.screenHint)return;
+ event.preventDefault();
+ const band=lane.querySelector('.rangeBand'),box=band.getBoundingClientRect();
+ const x=event.detail||event.clientX?event.clientX:box.left+box.width/2;
+ const y=event.detail||event.clientY?event.clientY:box.bottom;
+ if(trackContext.matches(':popover-open'))trackContext.hidePopover();
+ contextBand=band;
+ const activated=!locked()&&rangeEditor.activate(band);
+ if(activated&&rangeEditor.picks&&!rangeEditor.picks.has(index)){
+  rangeEditor.picks=null;rangeEditor.pickAnchor=index;rangeEditor.paintPicks();
+ }
+ syncTrackTools();
+ const canEdit=activated&&!rangeEditor.config.readOnly&&!rangeEditor.pending;
+ const canAlign=canEdit&&(rangeEditor.picks?.size??0)<2;
+ const row=d.rows[index],timing=row?.foreign_align;
+ const segments=activeDesk==='dubbing'||!row||timing?[]:matchingSpeech(row);
+ const existing=activeDesk==='dubbing'?item.alignToSpeech:
+  timing&&(row.in!==timing.in||row.out!==timing.out);
+ const apply=segment=>{
+  trackContext.hidePopover();
+  if(segment){
+   if(locked()||rangeEditor.config?.row!==index||rangeEditor.config.readOnly)return;
+   const a=Math.max(rangeEditor.config.min,Math.floor(segment.start*rate+1e-8));
+   const b=Math.min(rangeEditor.config.max,Math.ceil(segment.end*rate-1e-8));
+   if(b<=a)return;
+   rangeEditor.setPair(a,b);rangeEditor.commit();gotoFrame(a);
+  }else if(activeDesk==='dubbing')rangeEditor.config.alignTiming?.(item,lane.querySelector('.alignCue'));
+  else queueTimeline(index,null,true);
+ };
+ const align=trackMenuItem('对齐原声',()=>{
+  if(existing||segments.length===1){apply(existing?null:segments[0]);return}
+  trackContext.replaceChildren(...segments.map(segment=>trackMenuItem(
+   stamp(Math.round(segment.start*rate))+' · '+segment.text,()=>apply(segment))));
+  placeTrackContext(x,y);trackContext.firstElementChild.focus({preventScroll:true});
+ },!canAlign||!existing&&!segments.length,'将所选台词的入点和出点对齐到对应原声');
+ const actions=[...trackTools.children,rangeEditor.querySelector('.rangeUndo')];
+ trackContext.replaceChildren(align,...actions.map(button=>trackMenuItem(button.textContent.trim(),()=>{
+  trackContext.hidePopover();button.click();
+ },!canEdit||button.disabled,button.title)));
+ trackContext.showPopover({source:band});
+ placeTrackContext(x,y);
+ (trackContext.querySelector('button:enabled')||trackContext).focus({preventScroll:true});
+});
+trackContext.tabIndex=-1;
+trackContext.addEventListener('keydown',event=>{
+ const keys=['ArrowDown','ArrowUp','Home','End'];
+ if(event.key==='Escape'){
+  event.preventDefault();trackContext.hidePopover();contextBand?.focus({preventScroll:true});return;
+ }
+ if(!keys.includes(event.key))return;
+ const items=[...trackContext.querySelectorAll('button:enabled')];
+ if(!items.length)return;
+ event.preventDefault();event.stopPropagation();
+ const active=items.indexOf(document.activeElement);
+ const next=event.key==='Home'?0:event.key==='End'?items.length-1:
+  (active+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
+ items[next].focus({preventScroll:true});
+});
 trackPanel.onsubmit=async e=>{
  e.preventDefault();if(!trackDraft||trackSubmit.disabled||updating)return;
  if(trackDraft.review){

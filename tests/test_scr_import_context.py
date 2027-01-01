@@ -1537,3 +1537,37 @@ def test_candidate_approval(tmp_path,entry):
         page.locator('#docRange .rangeAxis').press('Meta+Shift+z')
         page.wait_for_function("!updating && $('message').textContent==='已重做上一步'")
         assert writes[-1][0]=='redo'
+
+        page.evaluate("""()=>{
+          gotoFrame(100);setSelected(1);setRangeEditor(1);
+          docRange.zoomAt(160,100,.5);
+        }""")
+        page.wait_for_function("!media.seeking && now()===100")
+        bar=page.locator('#docRange .rangeLane[data-row="1"] .rangeBand')
+        rect=bar.bounding_box()
+        delta=page.evaluate("12*docRange.lanes.clientWidth/docRange.span")
+        x,y=rect['x']+rect['width']/2,rect['y']+rect['height']/2
+        time_before,view_before=page.evaluate('[media.currentTime,docRange.lo]')
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(x+delta,y,steps=8)
+        page.wait_for_function("docRange.pointerEditing && docRange.pair[0]===93")
+        assert page.evaluate('media.currentTime')==time_before
+        assert abs(bar.bounding_box()['x']-rect['x']-delta)<2
+        page.mouse.up()
+        page.wait_for_function("!docRange.pending && intervals[1][0]===93 && intervals[1][1]===128")
+        assert writes[-1]==('range',[93,128],row['cue_id'])
+        assert page.evaluate('docRange.lo')==view_before
+
+        page.evaluate("d.rows[1].ids=[0];delete d.rows[1].foreign_align")
+        bar.click(button='right')
+        menu=page.get_by_role('menu',name='字幕条操作')
+        for label in ('对齐原声','编辑','拆句','合并','删句','加句','撤销'):
+            assert menu.get_by_role('menuitem',name=label).count()==1
+        menu.get_by_role('menuitem',name='对齐原声').click()
+        page.wait_for_function("!docRange.pending && intervals[1][0]===81 && intervals[1][1]===116")
+        assert writes[-1]==('range',pair,row['cue_id'])
+        bar.click(button='right')
+        menu.get_by_role('menuitem',name='编辑',exact=True).click()
+        assert page.locator('#trackEditor').is_visible()
+        assert not errors

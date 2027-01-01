@@ -1186,7 +1186,11 @@ customElements.define('cue-range',class extends HTMLElement{
     this.paintPicks();
     this.dispatchEvent(new Event('rangepicks'));return;
    }
-   if(this.config.reviewWorkspace&&this.config.readOnly){e.preventDefault();this.config.select(row);return}
+   if(this.config.readOnly){
+    e.preventDefault();this.config.select(row);
+    if(!this.config.reviewWorkspace&&this.config.row===row&&this.pair[0]!=null)this.config.locate?.(this.pair[0]);
+    return;
+   }
    const sentence=e.target.closest('.rangeSentence');
    const sentenceAt=Number(sentence?.dataset.at),sentenceEnd=Number(sentence?.dataset.end);
    const hintGesture=target.matches('.linkedHint')||target.closest('.hintLane')&&target.dataset.part==='both';
@@ -1198,21 +1202,32 @@ customElements.define('cue-range',class extends HTMLElement{
    control.classList.add('pointerFocus');
    this.pointerEditing=true;control.focus({preventScroll:true});this.lanes.dataset.dragPart=part;this.lanes.setPointerCapture(e.pointerId);
    const x=e.clientX,w=this.track.getBoundingClientRect().width,length=this.hi-this.lo,original=this.pair.slice();
+   const whole=part==='both'&&original[0]!=null;
    const from=original[0]==null?this.pendingPlacement(this.items.find(item=>item.row===row)):original;
    if(!from){delete this.lanes.dataset.dragPart;this.pointerEditing=false;this.lanes.releasePointerCapture(e.pointerId);return}
    const initialFrame=this.position,initialBrowsing=this.browsing;
    const grabOffset=initialFrame>=from[0]&&initialFrame<from[1]?initialFrame-from[0]:0;
-   const edges=config.catalog().filter(c=>c.row!==config.row&&c.a!=null&&c.b!=null);
+   const edges=whole?[]:config.catalog().filter(c=>c.row!==config.row&&c.a!=null&&c.b!=null);
    const radius=Math.min(6*length/w,Math.max(1,Math.round(config.rate*0.16)));
    this.showSnap(null);
    let dragged=false,moveFrame=0;
-   const resetOffset=()=>{this.activeLane?.style.removeProperty('transform')};
+   const movedLane=this.activeLane;
+   const resetOffset=()=>{movedLane?.style.removeProperty('transform')};
    const move=ev=>{
     if(ev.pointerId!==e.pointerId||this.config!==config)return;
     // At low zoom a whole frame can be less than three pixels.
     if(Math.abs(ev.clientX-x)>=Math.min(3,w/(2*length)))dragged=true;
     if(!dragged)return;
-    const delta=Math.round((ev.clientX-x)*length/w);
+    const drawnShift=(ev.clientX-x)*length/w;
+    if(whole){
+     const shift=Math.max(config.min-from[0],Math.min(config.max-from[1],drawnShift));
+     const frames=Math.round(shift);
+     this.pair=[from[0]+frames,from[1]+frames];
+     movedLane.style.transform='translateX('+shift*w/length+'px)';
+     if(!this.io.hidden&&this.ioRow===row)this.writeTimes(this.pair);
+     return;
+    }
+    const delta=Math.round(drawnShift);
     const snap=ev.altKey||part==='both'?null:this.findSnap(part,from,delta,edges,radius);
     this.showSnap(snap?.frame??null);this.adjust(part,snap?.delta??delta,from);
     if(config.positionDrag){
@@ -1237,10 +1252,15 @@ customElements.define('cue-range',class extends HTMLElement{
    this.lanes.onpointerup=up=>{
     if(up.pointerId!==e.pointerId)return;
     if(this.config!==config){finish();return}
-    move(up);finish();
+    move(up);
+    if(dragged&&whole&&this.dirty)config.preview?.(...this.pair,part);
+    finish();
     if(dragged){
+     if(whole&&!this.dirty)return;
+     const at=whole?this.pair[0]+grabOffset:this.position;
+     if(whole&&config.positionDrag){this.position=at;this.browsing=true}
      this.commit();
-     config.positionDrag?.(this.position,true,false);
+     config.positionDrag?.(at,true,false);
      if(!this.guide.hidden)this.guideTimer=setTimeout(()=>this.showSnap(null),260);
     }
     else if(hintGesture){
@@ -1256,8 +1276,18 @@ customElements.define('cue-range',class extends HTMLElement{
    };
    this.lanes.onpointercancel=this.lanes.onlostpointercapture=ev=>{
     if(ev.pointerId!==e.pointerId)return;
-    if(dragged&&this.config===config){this.setPair(...original);if(original[0]!=null)config.preview?.(...original,part);if(config.positionDrag){this.position=initialFrame;this.browsing=initialBrowsing;config.positionDrag(initialFrame,true,false);this.paint()}}
-    finish();this.showSnap(null);
+    finish();
+    if(dragged&&this.config===config){
+     this.setPair(...original);
+     if(!whole){
+      if(original[0]!=null)config.preview?.(...original,part);
+      if(config.positionDrag){
+       this.position=initialFrame;this.browsing=initialBrowsing;
+       config.positionDrag(initialFrame,true,false);this.paint();
+      }
+     }
+    }
+    this.showSnap(null);
    };
   };
   this.lanes.addEventListener('focusout',e=>e.target.classList.remove('pointerFocus'));
@@ -1910,7 +1940,8 @@ customElements.define('cue-range',class extends HTMLElement{
  .rangeSentence:first-child{padding-left:10px;box-shadow:none}
  .rangeBand.onAir .rangeSentence:not(.currentSentence){background:#ffffff24}
  .rangeBand.onAir .currentSentence{font-weight:700;text-decoration:underline;text-underline-offset:3px}
- .rangeLane[data-review-state=approved] .rangeBand.speechAligned{background:transparent;box-shadow:none;pointer-events:none}
+ .rangeLane[data-review-state=approved] .rangeBand.speechAligned{background:transparent;box-shadow:none}
+ cue-range[data-read-only=true] .rangeBand{cursor:pointer}
  .rangeBand.speechAligned .rangeSentence{pointer-events:auto;background:var(--cue-fill);color:#233e32;border-radius:3px;box-shadow:inset 0 0 0 1px var(--cue-edge)}
  .rangeBand.speechAligned .rangeSentence.currentSentence{background:#37765a;color:white}
  .rangeBand.hasWorkNote{padding-inline-end:14px}
