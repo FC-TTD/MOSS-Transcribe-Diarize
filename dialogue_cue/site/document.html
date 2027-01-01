@@ -289,12 +289,7 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .railZoom .rangeZoomSlider{display:block;width:clamp(38px,10cqw,76px);min-width:0;height:26px;padding:0;accent-color:#87aa97}
  .railHeadTools>.rangeScrollFollow{display:grid;place-items:center;width:28px;height:28px;padding:0}
  .timelinePanel .syncReview .rangeHead{min-height:34px;padding:0 2px 4px;border-bottom:1px solid #d4e0d8}
- .railRuler{position:relative}
- .railRuler>.railTitle{display:none}
- .syncReview.mediaTracks .railRuler>.railTitle{display:inline-flex;position:absolute;inset-inline-start:2px;inset-block:0;font-size:12px;white-space:nowrap}
- .syncReview.mediaTracks .rangeHead>strong,.timelinePanel .syncReview.mediaTracks .rangeHead:not(:has(>.syncIO:not([hidden]))){display:none}
- .syncReview :is(.rangeHead>strong,.railTitle){display:inline-flex;gap:7px;align-items:center;letter-spacing:.03em;color:#254c39}
- .syncReview :is(.rangeHead>strong,.railTitle)::before{content:'';width:14px;height:12px;border:1px solid #97ad9e;border-radius:3px;background:linear-gradient(#3e7256,#3e7256) 2px 3px/7px 2px no-repeat,linear-gradient(#3e7256,#3e7256) 5px 7px/7px 2px no-repeat}
+ .timelinePanel .syncReview .rangeHead:not(:has(>.syncIO:not([hidden]))){display:none}
  .mediaTracks .rangeLabels>span{display:flex;align-items:center;align-self:start;height:26px;margin-top:2px;padding-left:5px;border-left:3px solid #99b8a4;color:#345544;box-sizing:border-box}
  .mediaTracks .rangeLabels>span:nth-child(2){border-color:#3f795a}.mediaTracks .rangeLabels>span:last-child{border-color:#c7a458}
  .timelinePanel>#edit.adding{border:1px solid #c6d6cb;border-radius:6px;margin-top:5px}
@@ -3722,10 +3717,7 @@ railHeadTools.className='railHeadTools';
 railHeadTools.append(zoomTools,rangeScrollFollow);
 document.querySelector('.timingActions').prepend(railHeadTools);
 $('play').after($('auditionGroup'));
-const railAxis=rangeEditor.querySelector('.rangeAxis'),railRuler=document.createElement('div');
-const railTitle=rangeEditor.querySelector('.rangeHead>strong').cloneNode(true);
-railRuler.className='railRuler';railTitle.className='railTitle';
-railAxis.before(railRuler);railRuler.append(railTitle,railAxis);
+rangeEditor.querySelector('.rangeHead>strong').remove();
 $('nextCue').before(rangeEditor.listenButton);
 railEditTools.append(trackTools,rangeEditor.querySelector('.rangeUndo'));
 controls.append(railEditTools,rangeEditor.querySelector('.rangeStatus'));
