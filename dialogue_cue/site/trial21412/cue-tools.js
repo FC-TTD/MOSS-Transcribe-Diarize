@@ -635,16 +635,26 @@ class ScrSceneRail {
   this.sceneList=this.panel.querySelector('#chapterItems');
   this.panel.querySelector('#makeChapters').hidden=true;
   this.element=document.createElement('div');this.element.className='sceneRail';this.element.hidden=true;
-  this.element.innerHTML='<div class="sceneTools"><strong>分场</strong><button type="button" data-scene-add aria-label="手动圈场" title="在分场标尺上拖动圈场">＋</button><button type="button" data-scene-play aria-label="试听整场" title="试听整场" disabled>▶</button></div><div class="sceneScale" tabindex="0" aria-label="分场标尺，可拖动空白区域圈场"><span class="scenePrompt"></span><span class="sceneGhost" hidden></span></div><span class="sceneAnnouncement" role="status"></span>';
+  this.element.innerHTML='<button type="button" class="sceneSwitch" aria-controls="mediaChapters" aria-expanded="false">场次切换</button><div class="sceneScale" tabindex="0" aria-label="分场标尺，可拖动空白区域圈场"><span class="scenePrompt"></span><span class="sceneGhost" hidden></span></div><span class="sceneAnnouncement" role="status"></span>';
   this.scale=this.element.querySelector('.sceneScale');
-  this.add=this.element.querySelector('[data-scene-add]');
-  this.play=this.element.querySelector('[data-scene-play]');
+  const switcher=this.element.querySelector('.sceneSwitch');
+  const syncExpanded=()=>switcher.setAttribute('aria-expanded',String(this.panel.open));
+  switcher.onclick=()=>{
+   this.panel.open=!this.panel.open;syncExpanded();
+   if(this.panel.open)(this.sceneRows.get(this.current)||this.sceneRows.values().next().value||this.cardHeader).focus();
+  };
+  this.panel.addEventListener('toggle',syncExpanded);
+  const actions=document.createElement('div');actions.className='sceneCardActions';
+  actions.innerHTML='<button type="button" data-scene-add title="在分场标尺上拖动圈场">手动圈场</button><button type="button" data-scene-play disabled>整场试听</button>';
+  this.sceneList.after(actions);
+  this.add=actions.querySelector('[data-scene-add]');
+  this.play=actions.querySelector('[data-scene-play]');
   this.prompt=this.element.querySelector('.scenePrompt');
   this.ghost=this.element.querySelector('.sceneGhost');
   this.announce=this.element.querySelector('.sceneAnnouncement');
   range.querySelector('.rangeAxis').after(this.element);
-  this.add.onclick=()=>{this.armed=!this.armed;this.keyboardStart=null;this.refreshTools();if(this.armed)this.scale.focus({preventScroll:true})};
-  this.play.onclick=()=>this.selected&&options.listen(this.selected);
+  this.add.onclick=()=>{this.armed=!this.armed;this.keyboardStart=null;this.refreshTools();if(this.armed)this.scale.focus()};
+  this.play.onclick=()=>{const scene=this.selected||this.current;if(scene)options.listen(scene)};
   this.scale.onpointerdown=e=>this.startDrag(e);
   this.scale.onpointermove=e=>this.moveDrag(e);
   this.scale.onpointerup=e=>this.finishDrag(e);
@@ -691,7 +701,7 @@ class ScrSceneRail {
  }
  refreshTools(){
   this.add.setAttribute('aria-pressed',String(Boolean(this.armed)));
-  this.play.disabled=!this.selected||!this.options.canListen();
+  this.play.disabled=!(this.selected||this.current)||!this.options.canListen();
   this.prompt.textContent=this.armed?'拖动圈场，或用 Enter 标记起止点':this.scenes.length?'':'拖动空白处圈场';
  }
  describe(scene){
@@ -766,7 +776,7 @@ class ScrSceneRail {
   const scene=this.scenes.find(item=>item.a<=frame&&frame<item.b);
   if(!force&&this.current===scene)return;
   this.sceneRows.get(this.current)?.removeAttribute('aria-current');
-  this.current=scene;
+  this.current=scene;this.refreshTools();
   this.sceneRows.get(scene)?.setAttribute('aria-current','true');
   this.cardHeader.dataset.tone=scene?.tone??'';
   this.currentTitle.textContent=scene?.title||(this.scenes.length?'当前位置未分场':'场景');

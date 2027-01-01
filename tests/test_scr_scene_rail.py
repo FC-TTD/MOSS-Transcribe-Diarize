@@ -105,6 +105,10 @@ def test_preview_scene_rail(tmp_path):
         page.wait_for_function("document.querySelector('.sceneCurrentNote').textContent==='楼道里两人核对到达时间。'")
         assert not card.evaluate("e=>e.open")
         assert not scene_list.is_visible()
+        switcher=page.get_by_role("button",name="场次切换",exact=True)
+        assert switcher.inner_text()=="场次切换"
+        assert page.locator(".sceneRail > button").count()==1
+        assert not page.get_by_role("button",name="整场试听").is_visible()
         assert header.locator(".sceneCurrentTitle").inner_text()=="01 楼道"
         assert page.locator(".sceneName").all_inner_texts()==["01","02"]
         first_block=page.locator(".sceneBlock").first
@@ -112,8 +116,9 @@ def test_preview_scene_rail(tmp_path):
         assert first_block.evaluate("e=>getComputedStyle(e).borderRightWidth")== "1px"
         assert abs(page.locator('#docRange .rangeAxis').bounding_box()["y"]+page.locator('#docRange .rangeAxis').bounding_box()["height"]-rect["y"])<1
         assert header.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")==page.locator(".sceneBlock").first.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")
-        header.click()
+        switcher.click()
         assert scene_list.is_visible()
+        assert switcher.get_attribute("aria-expanded")=="true"
         assert scene_list.get_by_role("button").count()==2
         page.locator("#workspace > aside").screenshot(path=tmp_path / "场景列表-展开.png")
         assert scene_list.locator('[aria-current="true"]').inner_text().find("01 楼道")>=0
@@ -125,7 +130,9 @@ def test_preview_scene_rail(tmp_path):
         page.evaluate("pause()")
         page.locator("#workspace > aside").screenshot(path=tmp_path / "场景卡-折叠.png")
         page.evaluate("gotoFrame(0);docRange.zoomAt(200,100,.5)")
+        switcher.click()
         page.get_by_role("button", name="手动圈场").click()
+        rect=scale.bounding_box()
         assert page.get_by_role("button", name="手动圈场").get_attribute("aria-pressed") == "true"
         drag(frame_x(58), rect["y"] + 12, frame_x(74))
         manual = model()[1]
@@ -147,7 +154,7 @@ def test_preview_scene_rail(tmp_path):
         except playwright.TimeoutError as exc:
             state = page.evaluate("({at:now(),head,t:media.currentTime,ready:media.readyState,source:media.src,seek:media.seeking})")
             raise AssertionError(state) from exc
-        page.get_by_role("button", name="试听整场").click()
+        page.get_by_role("button", name="整场试听").click()
         page.wait_for_function("!sourceMedia.paused && previewEnd===79")
         page.wait_for_function("sourceMedia.paused && !sourceMedia.seeking && now()===79 && previewEnd===null")
 
