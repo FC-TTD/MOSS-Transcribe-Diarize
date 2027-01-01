@@ -391,10 +391,16 @@ def test_import_browser(tmp_path):
         main_step=page.locator('.timingToolbar #stepNext')
         main_step.click()
         page.wait_for_function("!media.seeking && now()===168")  # 120 + round(23.976 × 2)
+        play_button=page.locator('.timingToolbar #play')
+        assert play_button.inner_text()==''
+        assert play_button.get_attribute('aria-label')=='播放'
         main_step.press('Space')
-        page.wait_for_function("!media.paused")
+        page.wait_for_function("!media.paused && $('play').hasAttribute('data-playing')")
+        assert play_button.get_attribute('aria-label')=='暂停'
+        assert play_button.inner_text()==''
         page.keyboard.down('Space')
-        page.wait_for_function("media.paused")
+        page.wait_for_function("media.paused && !$('play').hasAttribute('data-playing')")
+        assert play_button.get_attribute('aria-label')=='播放'
         page.keyboard.down('Space')
         assert page.evaluate("media.paused")
         page.keyboard.up('Space')
@@ -409,8 +415,17 @@ def test_import_browser(tmp_path):
         badge.click()
         dialog=page.frame_locator('iframe[src*="source-review"]').get_by_role('dialog',name='编辑角色')
         dialog.wait_for()
-        dialog.get_by_text('取消',exact=True).click()
+        dialog.get_by_role('button',name='选择已有角色').click()
+        assert dialog.is_visible()
+        iframe_box=page.locator('iframe[src*="source-review"]').bounding_box()
+        page.mouse.click(iframe_box['x']+2,iframe_box['y']+2)
         dialog.wait_for(state='hidden')
+        badge.click()
+        dialog.wait_for()
+        stage_box=page.locator('#stage').bounding_box()
+        page.mouse.click(stage_box['x']+2,stage_box['y']+2)
+        dialog.wait_for(state='hidden')
+        assert page.evaluate('media.paused')
 
         sheet.locator('[data-sheet-row="1"] .sourceTimecode').click()
         assert '早于视频首帧' in page.locator('#message').text_content()

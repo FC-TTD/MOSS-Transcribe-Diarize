@@ -53,7 +53,9 @@
 #parallelCues:empty{display:none}#parallelCues{max-width:88%;font-size:clamp(18px,2.3vw,28px);font-weight:600;line-height:1.35}.parallelRole{font:13px system-ui;color:#c1e9ed;margin-right:6px}.parallelNote{font:13px/1.35 system-ui;color:#e9cafa;white-space:pre-wrap;overflow-wrap:anywhere}.screen:is(:fullscreen,.actorExpanded) #parallelCues{font-size:clamp(24px,3.5vw,80px)}
 .modeSwitch{display:inline-flex;border:1px solid #9aafa2;border-radius:5px;overflow:hidden;margin:2px 0}.modeSwitch button{border:0;border-radius:0;background:white;padding:4px 10px;font-size:13px}.modeSwitch button[aria-pressed=true]{background:#285f49;color:white}.modeSwitch button+button{border-left:1px solid #9aafa2}.modeSwitch button:focus-visible{outline-offset:-2px}.timelinePanel{container-type:inline-size}
 .timingToolbar{display:grid;grid-template-columns:minmax(max-content,1fr) max-content minmax(max-content,1fr);align-items:center;gap:6px 10px;padding:2px 0 5px}
-#videoControls #play{min-width:8em;min-height:30px;padding-inline:9px;color:#fff;background:#285f49;border-color:#285f49;font-weight:600;white-space:nowrap}
+#videoControls #play{display:inline-grid;place-items:center;min-width:8em;min-height:30px;padding-inline:9px;color:#fff;background:#285f49;border-color:#285f49}
+#videoControls #play::before{content:'';width:20px;height:20px;background:currentColor;clip-path:polygon(26% 4%,94% 50%,26% 96%)}
+#videoControls #play[data-playing]::before{clip-path:none;background:linear-gradient(to right,transparent 20%,currentColor 20% 40%,transparent 40% 60%,currentColor 60% 80%,transparent 80%)}
 #timingSettingsToggle{padding:3px 6px;font-size:12px}
 #timingSettingsToggle[aria-expanded=true]{background:#e1eee6;border-color:#799888}
 #timingSettings{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px;border:1px solid #cbd9cf;border-radius:5px}
@@ -708,7 +710,7 @@ main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #caption
   <div id="videoControls" role="group" aria-label="视频播控">
    <span class="transportTools" id="stepTools">
     <button id="stepBack" title="后退" aria-label="后退">◀│</button>
-    <button id="play" title="播放或暂停（P）">▶ 播放</button>
+    <button id="play" type="button" aria-label="播放" title="播放或暂停（P）"></button>
     <button id="stepNext" title="前进" aria-label="前进">│▶</button>
     <select id="step" aria-label="步进档位"><option value="2">2秒</option><option value="5">5秒</option><option value="10">10秒</option><option value="20">20秒</option></select>
     <select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select>
@@ -965,8 +967,14 @@ function tick(){
   if(node.value!==positionText)node.value=positionText;
  }
  if(manual)$('tap').disabled=finishingTap||updating||blocked||(!punch&&!pending&&t>=playbackEnd());
- const playLabel=anchor===null?'▶ 播放':'Ⅱ 暂停';
- for(const id of manual?['play','list-play','tapPlay']:['play','list-play'])
+ const playing=anchor!==null,play=$('play');
+ const playAction=playing?'暂停':'播放';
+ if(play.getAttribute('aria-label')!==playAction){
+  play.setAttribute('aria-label',playAction);
+  play.toggleAttribute('data-playing',playing);
+ }
+ const playLabel=playing?'Ⅱ 暂停':'▶ 播放';
+ for(const id of manual?['list-play','tapPlay']:['list-play'])
   if($(id).textContent!==playLabel)$(id).textContent=playLabel;
  if(reviewTimeline){
   const playback=activeDesk==='delivery'?confirmedReviewCatalog:reviewCatalog;

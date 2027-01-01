@@ -466,7 +466,33 @@ const CueTools=(()=>{
   if(row?.status!=='review'&&row?.status!=='ready')return undefined;
   return row.status==='review'&&row.human_confirmed!==true&&row.reason!=='人工确认';
  }
+ function dismissRoleOnOutsideClick(dialog){
+  const listeners=new AbortController(),{signal}=listeners;
+  let startedOutside=false;
+  const outside=event=>{
+   if(event.target!==dialog)return false;
+   const {left,top,right,bottom}=dialog.getBoundingClientRect();
+   return event.clientX<left||event.clientX>=right||event.clientY<top||event.clientY>=bottom;
+  };
+  const dismiss=event=>{
+   if(!dialog.open)return;
+   event.preventDefault();
+   event.stopImmediatePropagation();
+   dialog.close();
+  };
+  dialog.addEventListener('pointerdown',event=>{startedOutside=event.button===0&&outside(event)},{signal});
+  dialog.addEventListener('click',event=>{
+   if(startedOutside&&outside(event))dismiss(event);
+   startedOutside=false;
+  },{signal});
+  // A modal in the source review iframe covers only that document.
+  const host=dialog.ownerDocument.defaultView.frameElement;
+  if(host)host.ownerDocument.addEventListener('click',dismiss,{capture:true,signal});
+  dialog.addEventListener('close',()=>listeners.abort(),{once:true});
+ }
  function roleFields(sortForm,initialRole,counts,job,row=null){
+  const dialog=sortForm.closest('dialog');
+  if(dialog)dismissRoleOnOutsideClick(dialog);
   const node=(tag,cls,text)=>{const element=document.createElement(tag);if(cls)element.className=cls;if(text)element.textContent=text;return element;};
   const field=(caption,control)=>{const label=node('label','',caption);label.append(control);sortForm.append(label);return control;};
   const name=field('角色名',node('input'));name.required=true;name.maxLength=200;name.value=initialRole;
