@@ -689,7 +689,7 @@ main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #caption
     <button id="stepBack" title="后退" aria-label="后退">◀│</button>
     <button id="play" title="播放或暂停（P）">▶ 播放</button>
     <button id="stepNext" title="前进" aria-label="前进">│▶</button>
-    <select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select>
+    <select id="step" aria-label="步进档位"><option value="2">2秒</option><option value="5">5秒</option><option value="10">10秒</option><option value="20">20秒</option></select>
     <select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select>
    </span>
   </div>
@@ -4122,7 +4122,11 @@ function jumpCue(direction){
 }
 $('prevCue').onclick=()=>jumpCue(-1);$('nextCue').onclick=()=>jumpCue(1);
 window.rulerNavigationCount=()=>rulerNavigation;
-function stepBy(direction){if(punch||opened!==null)return;const step=$('step').value;gotoFrame(now()+direction*(step==='second'?Math.round(rate):Number(step)))}
+function stepBy(direction){
+ if(punch||opened!==null)return;
+ const frames=Math.round(rate*Number($('step').value));
+ gotoFrame(now()+direction*frames);
+}
 $('stepBack').onclick=()=>stepBy(-1);$('stepNext').onclick=()=>stepBy(1);
 $('speed').onchange=()=>{const playing=anchor!==null;if(playing&&!hasMedia())pause();speed=parseFloat($('speed').value);media.playbackRate=speed;if(playing&&!hasMedia())run()};
 $('mute').onclick=()=>{if(qcKind==='audio'){qcMuted=!qcMuted;qcAudio.muted=qcMuted;}else media.muted=!media.muted;const muted=qcKind==='audio'?qcMuted:media.muted;for(const id of ['mute','list-mute']){$(id).setAttribute('aria-pressed',String(muted));$(id).title=muted?'取消静音':'静音'}};

@@ -385,8 +385,12 @@ def test_import_browser(tmp_path):
         assert original.locator('.inlineSentence').count()==2
         assert original.locator('.inlineTimeBreak').count()==2
 
+        step=page.locator('.timingToolbar #step')
+        assert step.input_value()=='2'
+        assert step.locator('option').all_inner_texts()==['2秒','5秒','10秒','20秒']
         main_step=page.locator('.timingToolbar #stepNext')
         main_step.click()
+        page.wait_for_function("!media.seeking && now()===168")  # 120 + round(23.976 × 2)
         main_step.press('Space')
         page.wait_for_function("!media.paused")
         page.keyboard.down('Space')
