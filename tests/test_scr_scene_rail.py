@@ -16,7 +16,7 @@ def test_preview_scene_rail(tmp_path):
 
     site = Path(__file__).resolve().parents[1] / "dialogue_cue" / "site"
     trial = site / "trial21412"
-    media = tmp_path / "synthetic.mp4"
+    media = tmp_path / "YD17_EP03_R01.mp4"
     subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
          "color=c=teal:size=240x130:rate=25", "-t", "8", "-c:v", "libx264", "-pix_fmt",
@@ -26,7 +26,7 @@ def test_preview_scene_rail(tmp_path):
     intervals = [[0, 25], [30, 50], [90, 120], [125, 150]]
     rows = [
         dict(cue_id=f"line-{i}", line=i, a=0, b=4, role="示例角色", status="ready",
-             section=section, corrected_text="对白标记")
+             section=section, corrected_text="对白标记", source_values=dict(role="旧称"))
         for i, section in enumerate(["01 楼道", "01 楼道", "02 车内", "02 车内"])
     ]
     job = "a" * 32
@@ -47,9 +47,14 @@ def test_preview_scene_rail(tmp_path):
             return request.fulfill(content_type="text/html", path=site / "index.html")
         if name in ("workspace", "result"):
             return request.fulfill(json=data)
+        if name == "projects":
+            return request.fulfill(json={"projects":[
+                dict(id="studio",name="YD17 夜渡信号",job=None),
+                dict(id="mock",parent_id="studio",name="EP03 第三集",ready=True,job=job),
+            ]})
         if name == "chapters":
             return request.fulfill(json={"status":"done","items":[
-                dict(start=0,end=2,summary="楼道里两人核对到达时间。"),
+                dict(start=0,end=2,summary="旧称在楼道里核对到达时间。"),
                 dict(start=3.6,end=6,summary="车内交接通行证。"),
             ]})
         if name == "media":
@@ -102,20 +107,24 @@ def test_preview_scene_rail(tmp_path):
         card = page.locator("#mediaChapters")
         header = card.locator("summary")
         scene_list = card.locator("#chapterItems")
-        page.wait_for_function("document.querySelector('.sceneCurrentNote').textContent==='楼道里两人核对到达时间。'")
+        page.wait_for_function("document.querySelector('.sceneCurrentNote').textContent==='示例角色在楼道里核对到达时间。' && document.querySelector('.sceneCurrentTitle').textContent.startsWith('YD17·E03·R01·01')")
         assert not card.evaluate("e=>e.open")
         assert not scene_list.is_visible()
         switcher=page.get_by_role("button",name="场次切换",exact=True)
         assert switcher.inner_text()=="场次切换"
         assert page.locator(".sceneRail > button").count()==1
         assert not page.get_by_role("button",name="整场试听").is_visible()
-        assert header.locator(".sceneCurrentTitle").inner_text()=="01 楼道"
-        assert page.locator(".sceneName").all_inner_texts()==["01","02"]
+        assert header.locator(".sceneCurrentTitle").inner_text()=="YD17·E03·R01·01 楼道"
+        assert page.locator(".sceneName").all_inner_texts()==["YD17·E03·R01·01","YD17·E03·R01·02"]
         first_block=page.locator(".sceneBlock").first
         assert first_block.evaluate("e=>getComputedStyle(e).borderRadius")== "0px"
         assert first_block.evaluate("e=>getComputedStyle(e).borderRightWidth")== "1px"
         assert abs(page.locator('#docRange .rangeAxis').bounding_box()["y"]+page.locator('#docRange .rangeAxis').bounding_box()["height"]-rect["y"])<1
         assert header.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")==page.locator(".sceneBlock").first.evaluate("e=>getComputedStyle(e).getPropertyValue('--scene-ink')")
+        assert header.locator('.sceneRoleBadge').inner_text()=="示例角色"
+        assert header.locator('.sceneRoleBadge').get_attribute('data-kind') is not None
+        assert first_block.evaluate("e=>getComputedStyle(e).boxShadow").startswith(
+            first_block.locator(".sceneName").evaluate("e=>getComputedStyle(e).color"))
         switcher.click()
         assert scene_list.is_visible()
         assert switcher.get_attribute("aria-expanded")=="true"
@@ -123,7 +132,7 @@ def test_preview_scene_rail(tmp_path):
         page.locator("#workspace > aside").screenshot(path=tmp_path / "场景列表-展开.png")
         assert scene_list.locator('[aria-current="true"]').inner_text().find("01 楼道")>=0
         scene_list.get_by_role("button", name="02 车内", exact=False).click()
-        page.wait_for_function("now()===90 && document.querySelector('.sceneCurrentTitle').textContent==='02 车内'")
+        page.wait_for_function("now()===90 && document.querySelector('.sceneCurrentTitle').textContent==='YD17·E03·R01·02 车内'")
         header.click()
         page.evaluate("gotoFrame(88);run()")
         page.wait_for_function("!sourceMedia.paused && now()>=90 && document.querySelector('.sceneCurrentNote').textContent==='车内交接通行证。'")

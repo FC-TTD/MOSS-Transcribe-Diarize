@@ -633,7 +633,7 @@ class CueWaveform {
 class ScrSceneRail {
  constructor(range, options){
   this.range=range;this.options=options;this.scenes=[];this.blocks=new Map();this.selected=null;
-  this.summaries=[];this.sceneRows=new Map();
+  this.summaries=[];this.sceneRows=new Map();this.scope={};
   this.panel=options.panel;this.panel.classList.add('sceneCard');this.panel.open=false;
   this.cardHeader=this.panel.querySelector('summary');
   this.cardHeader.innerHTML='<strong class="sceneCurrentTitle"></strong><span class="sceneCurrentNote"></span><span class="sceneCurrentDuration"></span>';
@@ -726,8 +726,7 @@ class ScrSceneRail {
    block.innerHTML='<button type="button" class="sceneName"><span class="sceneNumber" aria-hidden="true"></span></button><button type="button" class="sceneGrip" data-edge="a" aria-label="调整分场入点"></button><button type="button" class="sceneGrip" data-edge="b" aria-label="调整分场出点"></button>';
    block.scene=scene;block.dataset.tone=scene.tone;
    const name=block.firstElementChild;
-   const number=scene.title.match(/^(?:第\s*|手动分场\s+)?(\d{1,4}[A-Z]?)(?=\s|场|[.、-]|$)/i)?.[1];
-   name.firstElementChild.textContent=(number||String(index+1)).padStart(2,'0');
+   block.number=this.sceneNumber(scene,index);
    name.onclick=()=>{this.select(scene);this.options.seek(scene.a)};
    name.ondblclick=()=>{if(this.options.canListen())this.options.listen(scene)};
    this.scale.append(block);this.blocks.set(scene,block);
@@ -760,9 +759,9 @@ class ScrSceneRail {
    const title=document.createElement('strong'),note=document.createElement('span');
    row.type='button';row.className='sceneCardItem';row.dataset.tone=scene.tone;
    time.textContent=this.range.config.stamp(scene.a);
-   title.textContent=scene.title;
+   title.textContent=this.sceneTitle(scene);
    const description=this.describeContent(scene);
-   note.textContent=description.text;
+   this.roleSummary(note,description.text);
    row.append(time,title,note);
    if(description.related.length){
     const related=document.createElement('small');
@@ -787,14 +786,68 @@ class ScrSceneRail {
   this.current=scene;this.refreshTools();
   this.sceneRows.get(scene)?.setAttribute('aria-current','true');
   this.cardHeader.dataset.tone=scene?.tone??'';
-  this.currentTitle.textContent=scene?.title||(this.scenes.length?'当前位置未分场':'场景');
-  this.currentNote.textContent=scene?this.describeContent(scene).text:this.scenes.length?'':'在上方标尺拖动圈场';
+  this.currentTitle.textContent=scene?this.sceneTitle(scene):(this.scenes.length?'当前位置未分场':'场景');
+  this.roleSummary(this.currentNote,scene?this.describeContent(scene).text:this.scenes.length?'':'在上方标尺拖动圈场');
   this.currentDuration.textContent=scene?this.describe(scene).duration:'';
+ }
+ setScope(project,task){
+  this.scope={project,task};
+  if(this.source)this.redraw();
+ }
+ sceneNumber(scene,index=this.scenes.indexOf(scene)){
+  const titleNumber=scene.title.match(/^(?:第\s*|手动分场\s+)?(\d{1,4}[A-Z]?)(?=\s|场|[.、-]|$)/i)?.[1];
+  const short=(titleNumber||String(index+1)).padStart(2,'0');
+  const {project,task}=this.scope;
+  const projectCode=String(project?.code||'').match(/^[A-Z][A-Z0-9]{1,7}$/i)?.[0]
+   ||project?.name?.match(/(?:^|[【[(])([A-Z]{1,5}\d{1,4})(?=$|[\s】)\]-])/i)?.[1];
+  const taskNumber=String(task?.episode??task?.code??task?.name??'').match(/(?:^|\bEP\s*|第\s*)(\d{1,4})(?=$|\s|集|[_.-])/i)?.[1];
+  const asset=this.options.mediaAt(scene.a);
+  const reel=asset.reel??asset.name?.match(/(?:^|[\s_.-])R(\d{1,4})(?=$|[\s_.-])/i)?.[1];
+  const pieces=[projectCode?.toUpperCase(), taskNumber&&'E'+taskNumber.padStart(2,'0'),
+                reel!=null&&'R'+String(reel).padStart(2,'0'),short].filter(Boolean);
+  return {short,full:pieces.join('·'),scoped:pieces.length>1};
+ }
+ sceneTitle(scene){
+  const number=this.sceneNumber(scene);
+  const label=scene.title.replace(/^(?:第\s*|手动分场\s+)?\d{1,4}[A-Z]?(?:场|[.、-])?\s*/i,'');
+  return number.scoped?number.full+' '+(label||'分场'):scene.title;
+ }
+ roleSummary(node,text){
+  const mapping=new Map();
+  const identities=this.options.roleRows();
+  for(const row of identities){
+   if(row.role_disposition||!row.role)continue;
+   mapping.set(row.role,row.role);
+  }
+  const ambiguous=new Set();
+  for(const row of identities){
+   const alias=row.source_values?.role?.trim(),canonical=row.role;
+   if(!alias||alias.length<2||alias===canonical||!mapping.has(canonical))continue;
+   if(mapping.has(alias)&&mapping.get(alias)!==canonical)ambiguous.add(alias);
+   else mapping.set(alias,canonical);
+  }
+  const names=[...mapping.keys()].filter(name=>!ambiguous.has(name)||mapping.get(name)===name).sort((a,b)=>b.length-a.length);
+  if(!names.length){node.textContent=text;return}
+  const patterns=names.map(name=>{
+   const escaped=name.replace(/[.*+?^\${}()|[\]\\]/g,'\\$&');
+   return /^[a-z0-9]+$/i.test(name)?'\\b'+escaped+'\\b':escaped;
+  });
+  const parts=[];
+  let last=0;
+  for(const match of text.matchAll(new RegExp(patterns.join('|'),'gu'))){
+   parts.push(text.slice(last,match.index));
+   const badge=document.createElement('span'),name=mapping.get(match[0]);
+   badge.className='sceneRoleBadge';badge.textContent=name;
+   this.options.colorRole(badge,name);
+   parts.push(badge);last=match.index+match[0].length;
+  }
+  parts.push(text.slice(last));
+  node.replaceChildren(...parts);
  }
  label(scene){
   const block=this.blocks.get(scene),{tip}=this.describe(scene);
-  block.firstElementChild.title=tip;
-  block.firstElementChild.setAttribute('aria-label',tip);
+  block.firstElementChild.title=(block.number.scoped?block.number.full+' · ':'')+tip;
+  block.firstElementChild.setAttribute('aria-label',block.firstElementChild.title);
   for(const grip of block.querySelectorAll('[data-edge]'))grip.title=(grip.dataset.edge==='a'?'入点 ':'出点 ')+this.range.config.stamp(scene[grip.dataset.edge]);
  }
  select(scene){
@@ -830,7 +883,10 @@ class ScrSceneRail {
    block.style.left=(visibleStart-lo)*100/span+'%';
    block.style.width=visibleLength*100/span+'%';
    const number=block.firstElementChild.firstElementChild;
-   number.hidden=visibleLength*pixelsPerFrame<number.textContent.length*7+8;
+   const capacity=visibleLength*pixelsPerFrame;
+   const label=capacity>=block.number.full.length*7+8?block.number.full:block.number.short;
+   if(number.textContent!==label)number.textContent=label;
+   number.hidden=capacity<label.length*7+8;
    block.children[1].hidden=a<lo;block.children[2].hidden=b>hi;
   }
   const ghost=this.drag&&!this.drag.scene&&this.drag.proposed;
