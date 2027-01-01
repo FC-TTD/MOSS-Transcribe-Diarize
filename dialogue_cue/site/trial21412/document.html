@@ -339,9 +339,8 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .sceneGhost{pointer-events:none;background:#b9daca;border-inline:1px solid #497e68}
  .scenePrompt{position:absolute;inset:2px 5px auto;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:22px;color:#46675a}
  #mediaChapters.sceneCard>summary{display:flex;align-items:baseline;gap:7px;min-width:0;padding:6px 9px;font-size:13px}
- #mediaChapters.sceneCard:not([open])>summary[data-tone]:not([data-tone=""]){background:var(--scene-surface);border-radius:7px}
- .sceneCard[open]>summary>:not(.sceneCardLabel){display:none}
- .sceneCard[open]>summary>.sceneCardLabel{color:inherit}
+ #mediaChapters.sceneCard>summary[data-tone]:not([data-tone=""]){background:var(--scene-surface);border-radius:7px 7px 0 0}
+ #mediaChapters.sceneCard:not([open])>summary[data-tone]:not([data-tone=""]){border-radius:7px}
  .sceneCard>summary::marker{content:''}
  .sceneCard>summary::before{content:'';flex:none;align-self:center;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid #638075}
  .sceneCard[open]>summary::before{transform:rotate(90deg)}
