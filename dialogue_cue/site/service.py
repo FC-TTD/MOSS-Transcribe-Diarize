@@ -1114,6 +1114,7 @@ def episode_index(path, stamp):
                 if alias and alias!=name:
                     aliases.setdefault(name,set()).add(alias)
     return dict(aliases=aliases,version=data.get('revision',0),roles=roles,count=total,
+                scenario=scr_import.project_scenario(data),
                 phase=data.get('scr_analysis_phase'),message=data.get('scr_analysis_message') or '',
                 state=data.get('scr_analysis','off'),at=data.get('scr_analysis_at') or 0,
                 generation=data.get('scr_media_generation'),cache_project=data.get('scr_cache_project'))
@@ -1265,8 +1266,17 @@ def scr_projects(request: Request):
                 row['workflow'].pop('independent',None)
     if scr_trial(request):
         dispatch=episode_dispatch.status(request.state.author)
+        flows={row['id']:row['workflow']['type'] for row in rows}
         for row in rows:
             row['dispatch']=dispatch.get(row['id'])
+            if row['ready'] and not (flows[row['id']] or flows.get(row.get('parent_id'))):
+                path=STATE/row['job']
+                try:
+                    scenario=episode_index(path,path.stat().st_mtime_ns)['scenario']
+                except (OSError,ValueError):
+                    continue
+                if scenario in ('original','foreign','video'):
+                    row['draft_scenario']=scenario
         return dict(projects=rows,name=operator['name'],account=operator['id'],stage=scr_workspace.preview(),server_queue=True,series_support=True)
     return {'projects':rows, 'name':operator['name'], 'account':operator['id'], 'stage':scr_workspace.preview()}
 

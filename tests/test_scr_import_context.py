@@ -134,6 +134,46 @@ def test_speech_role_defaults_to_confirmed_manuscript_binding(tmp_path,monkeypat
     assert saved['rows'][0]['role']=='向导' and saved['rows'][0]['status']=='excluded'
 
 
+def test_project_type_follows_configured_scope_or_existing_draft(tmp_path,monkeypatch):
+    job=draft(foreign=True)
+    job.update(source_format='project',title='海岛来信 · 译制')
+    job.pop('scr_scenario',None)
+    parent=TASK[:-1]+'1'
+    pending=TASK[:-1]+'2'
+    projects=[dict(id=parent,job=None,role='owner'),
+              dict(id=TASK,parent_id=parent,job=JOB,role='editor'),
+              dict(id=pending,parent_id=parent,job=None,role='editor')]
+    request=Request({'type':'http','headers':[]})
+    request.state.author='iam:fiction'
+    def iam(_,path,*args):
+        if path=='/v1/scr-workspace':return [dict(row) for row in projects]
+        if path=='/v1/me':return dict(name='验收',id='fiction')
+        assert path.endswith('/'+TASK)
+        return dict(job=JOB,role='editor')
+    monkeypatch.setattr(service,'STATE',tmp_path)
+    monkeypatch.setattr(service,'scr_trial',lambda _:True)
+    monkeypatch.setattr(service.scr_workspace,'enabled',lambda:True)
+    monkeypatch.setattr(service.scr_workspace,'iam',iam)
+    monkeypatch.setattr(service.episode_dispatch,'status',lambda *_:{})
+    service.save(job)
+    saved=(tmp_path/JOB).read_bytes()
+    def listing():
+        return {row['id']:row for row in service.scr_projects(request)['projects']}
+    first=listing()
+    assert first[TASK]['draft_scenario']==service.read_scr_timecode(TASK,request)['scenario']=='foreign'
+    assert 'draft_scenario' not in first[pending]
+    assert first[TASK]['workflow']['type']==first[parent]['workflow']['type']==''
+    service.choose_workflow(parent,dict(type='original',revision=0),request)
+    assert 'draft_scenario' not in listing()[TASK]
+    service.choose_workflow(TASK,dict(type='video',revision=0),request)
+    result=listing()
+    assert result[TASK]['workflow']['type']=='video' and result[parent]['workflow']['type']=='original'
+    service.choose_workflow(TASK,dict(type='',revision=1),request)
+    assert listing()[TASK]['workflow']['type']==''
+    assert service.read_scr_timecode(TASK,request)['scenario']=='foreign'
+    assert (tmp_path/JOB).read_bytes()==saved
+
+
 def test_bilingual_columns_and_offsets():
     text='Timecode\tCharacter\tDialogue\t中文台词\t备注\n00:00:21\tGuide\tWelcome\t欢迎\t欢迎'
     job=service.scr_document('双语.tsv',text.encode(),'25','00:00:00:00','auto')
@@ -1094,7 +1134,7 @@ def test_auto_nas_selection(tmp_path,monkeypatch):
         key=path.split('/')[-1]
         if key=='projects':return r.fulfill(json=dict(projects=[task,other],account='test',name='示例管理员'))
         if key=='processing':return r.fulfill(json=dict(ready=task['ready'],job=task.get('job'),state=None))
-        if key=='timecode':return r.fulfill(json=dict(id=JOB,revision=4,rate='25',origin='01:00:00:00',media_name='旧文件.mov',script_name=settings.get('filename',name_on_disk),script_source='项目台本',script_rows=342,script_revision=7,board_versions=settings.get('can_pin',True)))
+        if key=='timecode':return r.fulfill(json=dict(id=JOB,revision=4,scenario='foreign',rate='25',origin='01:00:00:00',media_name='旧文件.mov',script_name=settings.get('filename',name_on_disk),script_source='项目台本',script_rows=342,script_revision=7,board_versions=settings.get('can_pin',True)))
         if key=='bulletin':return r.fulfill(json=board)
         if key=='note':
             pins.append(r.request.post_data_json)
@@ -1155,12 +1195,15 @@ def test_auto_nas_selection(tmp_path,monkeypatch):
             page.locator('#singleSubmit').click()
             assert len(records)==1 and name in offers.pop()
             page.locator('#closeTaskImport').click()
-        task.update(ready=True,job=JOB)
+        task.update(ready=True,job=JOB,draft_scenario='foreign')
         settings['choices']=choices
         page.reload()
         page.set_viewport_size(dict(width=390,height=840))
         page.locator('#editScrSettings').click()
         page.locator('#taskImportDialog').wait_for()
+        assert page.locator('#flowName').inner_text()=='外语片译制'
+        assert page.locator('#flowMode').text_content()=='当前稿件'
+        assert page.locator('#importScenario').input_value()=='foreign'
         assert name_on_disk in page.locator('#importScriptName').inner_text()
         assert '导入时项目 v7 · 342 条' in page.locator('#importScriptName').inner_text()
         assert page.locator('#importScriptName').get_attribute('title')==name_on_disk

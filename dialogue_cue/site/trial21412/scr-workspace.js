@@ -442,8 +442,11 @@ setInterval(pollActivity,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pollActivity()});
 
 const flowNames={original:'中文片配音',foreign:'外语片译制',video:'音视频转文档'};
-function activeFlow(task){
+function configuredFlow(task){
   return task?.workflow?.type||lookup(task?.parent_id)?.workflow?.type||'';
+}
+function activeFlow(task){
+  return configuredFlow(task)||(task?.ready?task.draft_scenario:'')||'';
 }
 let flowTarget=null;
 function editFlow(item){
@@ -485,12 +488,14 @@ function renderFlow(root,task){
   el('flowEdit').hidden=!target||target.role==='reader'||(!target.parent_id&&target.role!=='owner');
   el('flowDefault').hidden=!task?.parent_id||!root||root.role!=='owner';
   el('flowEdit').textContent=target?.parent_id?'修改类型':'项目类型';
-  el('flowName').textContent=flowNames[kind]||'未设置类型';
+  const unresolved=target?.ready?'暂无法读取类型':'未设置类型';
+  el('flowName').textContent=flowNames[kind]||unresolved;
   const tile=el('flowChoices').querySelector('[data-kind="'+(kind||'original')+'"]');
-  const mode=target?.parent_id?(target.workflow?.type?'单独设置':'跟随项目'):'项目默认';
+  const mode=!configuredFlow(target)&&target?.draft_scenario?'当前稿件':
+    target?.parent_id?(target.workflow?.type?'单独设置':'跟随项目'):'项目默认';
   el('flowMode').textContent=kind?mode:'';
-  el('flowSubtitle').textContent=kind?tile.querySelector('small').textContent:mode;
-  el('flowEdit').title=mode+' · 修改当前类型';
+  el('flowSubtitle').textContent=kind?tile.querySelector('small').textContent:'';
+  el('flowEdit').title=kind?mode+' · 修改当前类型':'设置任务类型';
   el('flowStrip').dataset.kind=kind||'original';
   el('flowIcon').replaceChildren(tile.querySelector('svg').cloneNode(true));
   el('flowProgress').textContent=task?.ready?'台本审校':task?.source_available?'已有分配台本':task?'待导入':'请选择或新建任务';
