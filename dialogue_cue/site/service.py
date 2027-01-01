@@ -98,6 +98,16 @@ ROLE_TYPES = ('Role', 'Other', 'Walla')
 LEGACY_ROLE_TYPES = {'角色': 'Role', 'NPC': 'Other', '群杂': 'Walla'}
 
 
+def role_edit_fields(body):
+    disposition = body.get('role_disposition', '')
+    if disposition in ('non_role', 'unnamed'):
+        return dict(role='', role_disposition=disposition), None
+    name, kind = body.get('name'), role_type(body.get('role_type'))
+    if disposition or not isinstance(name, str) or not name.strip() or len(name) > 200 or kind not in ROLE_TYPES:
+        raise ValueError('请填写角色名和类型')
+    return dict(role=name.strip(), role_disposition=''), kind
+
+
 def role_type(value):
     if not isinstance(value, str):
         return None
@@ -4895,11 +4905,9 @@ def save_document(key:str,body:dict,request:Request=None):
                         raise ValueError('未完成句的起点无效')
                 d.update(timing='tap',open_frame=opened)
             elif action=='document_role':
-                name=body.get('name')
-                kind=role_type(body.get('role_type'))
-                if type(idx)!=int or not 0<=idx<len(d['rows']) or not isinstance(name,str) or not name.strip() or len(name)>200 or kind not in ROLE_TYPES:
-                    raise ValueError('请填写角色名和类型')
-                name=name.strip()
+                if type(idx)!=int or not 0<=idx<len(d['rows']):
+                    raise ValueError('请选择有效的台词行')
+                fields, kind = role_edit_fields(body)
                 entry=d['rows'][idx]
                 if media:
                     change=dict(label='编辑角色',role_library=dict(job.get('role_library',{})))
@@ -4912,8 +4920,9 @@ def save_document(key:str,body:dict,request:Request=None):
                         entry=job['rows'][source]
                         change.update(index=source,before=copy.deepcopy(entry))
                     job.setdefault('undo_stack',[]).append(change)
-                job.setdefault('role_library',{})[name]=kind
-                entry.update(role=name,bound_role=True,role_conflict=False)
+                if kind:
+                    job.setdefault('role_library',{})[fields['role']]=kind
+                entry.update(**fields,bound_role=True,role_conflict=False,role_edited=True)
                 entry.pop('speaker_parts',None)
             elif action=='line':
                 idx=body['row'];text=body['text'].strip();role=body['role'].strip()
@@ -4931,6 +4940,8 @@ def save_document(key:str,body:dict,request:Request=None):
                     d['rows'][idx].pop('speaker_parts',None)
                     d['rows'][idx]['bound_role']=True
                 d['rows'][idx].update(corrected_text=text,role=role)
+                if role:
+                    d['rows'][idx].pop('role_disposition',None)
                 if 'note' in body:
                     note=body['note']
                     if not isinstance(note,str) or len(note)>1000:raise ValueError('字幕说明限 1000 字')
@@ -5633,7 +5644,7 @@ def review_view(d):
                 copy['foreign_align'] = foreign_speech_timecodes(d,speech)
         if i in cancelled:copy['cancelled_range']=cancelled[i]
         if i in references:copy['reference_interval']=references[i]
-        recovered=historical_split_role(d,r) if not r.get('speaker_parts') else None
+        recovered=historical_split_role(d,r) if not (r.get('speaker_parts') or r.get('role_disposition')) else None
         if recovered:copy['role']=recovered
         if not r.get('prompt_version'):separate_margin_notes(copy)
         spans=source_spans(r)
@@ -5814,10 +5825,10 @@ def scr_picture_info(key: str, request: Request, preview: bool = False, reel: st
 
 
 @app.get('/api/jobs/{key}/picture-chunk')
-async def scr_picture_chunk(key: str, version: str, index: int, request: Request, reel: str = ''):
+async def scr_picture_chunk(key: str, version: str, index: int, request: Request, reel: str = '', lightweight: bool = False):
     from starlette.concurrency import run_in_threadpool
     source = await run_in_threadpool(scr_picture_source, key, request, False, reel)
-    return await scr_picture.fragment(source, version, index, request)
+    return await scr_picture.fragment(source, version, index, request, lightweight=lightweight)
 
 
 def validate_range(d,row):
@@ -6520,18 +6531,17 @@ def edit_current_job(key,body,request):
                 if row.get('status') not in ('review','ready') or not row.get('in') or not row.get('out'):
                     raise ValueError('请先核对本句时间码')
                 row.pop('speaker_parts',None)
-                row.update(role='',bound_role=True,role_conflict=False,role_edited=True,
+                row.update(role='',role_disposition='',bound_role=True,role_conflict=False,role_edited=True,
                            status='ready',human_confirmed=True,reason='人工确认')
             elif action=='bind_role':
-                name=body.get('name')
-                kind=role_type(body.get('role_type'))
-                if not isinstance(name,str) or not name.strip() or len(name)>200 or kind not in ROLE_TYPES or row['status']=='excluded':
-                    raise ValueError('请选择台词并填写角色名称和类型')
-                name=name.strip()
-                change['role_library']=dict(d.get('role_library',{}))
-                d.setdefault('role_library',{})[name]=kind
+                if row['status']=='excluded':
+                    raise ValueError('请选择有效的台词行')
+                fields, kind = role_edit_fields(body)
+                if kind:
+                    change['role_library']=dict(d.get('role_library',{}))
+                    d.setdefault('role_library',{})[fields['role']]=kind
                 row.pop('speaker_parts',None)
-                row.update(role=name,bound_role=True,role_conflict=False,role_edited=True)
+                row.update(**fields,bound_role=True,role_conflict=False,role_edited=True)
                 if d.get('scr_scenario')=='video' and row.get('in') and row.get('out') and row.get('ids'):
                     row.update(status='ready',human_confirmed=True,reason='人工确认')
             elif action=='excerpt_note':
@@ -6585,7 +6595,9 @@ def edit_current_job(key,body,request):
                 role,extra=delivery_fields.role_fields(role)
                 if role!=review_view(d)['rows'][idx].get('role'):
                     row.pop('speaker_parts',None);row['bound_role']=True
-                row.update(role=role,role_conflict=not bool(role),subtitle_text=text.strip(),
+                if role:
+                    row.pop('role_disposition',None)
+                row.update(role=role,role_conflict=not (role or row.get('role_disposition')),subtitle_text=text.strip(),
                            note=note.strip(),note_edited=True,literal_note=True)
             elif action=='range':
                 row.update({'in':body['in'],'out':body['out']})

@@ -262,7 +262,11 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  #auditionGroup{display:flex;align-items:center;gap:2px;white-space:nowrap}
  .timingActions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:6px}
  #auditionGroup>.listen{min-height:30px;padding:3px 7px;font-size:13px;white-space:nowrap}
- .syncReview .railZoom{display:flex;margin-inline-start:auto;align-items:center;gap:3px;flex:none}
+ .syncReview .railZoom{display:flex;align-items:center;gap:3px;flex:none}
+ .syncReview .railHeadTools{display:flex;align-items:center;gap:5px;margin-inline-start:auto;justify-self:end}
+ .syncReview .railHeadTools>.rangeScrollFollow{margin:0}
+ #exitCandidate[hidden]{display:inline-block;visibility:hidden}
+ #exitCandidate{font-size:12px}
  @container(max-width:560px){
   .timingToolbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px}
   .timingToolbar #play{order:-1;flex:none;margin-inline:calc((100% - var(--play-button-width))/2)}
@@ -286,7 +290,7 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .syncReview .bookTools button{border:0;background:transparent}.syncReview .bookTools button:hover:enabled{background:#e5efe8}
  .syncReview .railZoom .rangeZoomSlider{width:clamp(62px,11cqw,100px);accent-color:#87aa97}
  .rangeScrollFollow{display:none}
- .syncReview .rangeHead>.rangeScrollFollow{display:grid;place-items:center;width:30px;height:30px;padding:0;margin-inline-start:auto}
+ .syncReview .railHeadTools>.rangeScrollFollow{display:grid;place-items:center;width:30px;height:30px;padding:0;margin-inline-start:auto}
  .rangeScrollFollow svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
  .rangeScrollFollow[aria-pressed=true]{background:#dcece3;border-color:#59836c;color:#245843}
  .timelinePanel .syncReview .rangeHead{min-height:44px;padding:0 2px 4px;border-bottom:1px solid #d4e0d8}
@@ -304,7 +308,7 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  @container(max-width:430px){
  .timelinePanel .syncReview .rangeHead{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:34px;min-height:44px;align-items:center}
  .timelinePanel .syncReview .rangeHead>strong,.timelinePanel .syncReview .rangeHead:has(.syncIO:not([hidden]))>strong{display:inline-flex;grid-column:1;grid-row:1}
- .syncReview .rangeHead>.rangeScrollFollow{grid-column:2;grid-row:1}
+ .syncReview .rangeHead>.railHeadTools{grid-column:2;grid-row:1}
  .syncReview .railZoom .rangeZoomSlider{width:clamp(48px,18cqw,78px)}
  .syncReview .rangeHead>.syncIO:not([hidden]){grid-column:1/-1;grid-row:2;justify-self:start;margin:0}
  }
@@ -327,7 +331,7 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
   .timelinePanel .syncReview .rangeHead:has(.syncIO:not([hidden])){display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:3px 8px}
   .timelinePanel .syncReview .rangeHead:has(.syncIO:not([hidden]))>strong{display:inline-flex;grid-area:1/1}
   .syncReview .rangeHead>.syncIO:not([hidden]){grid-area:2/1/auto/span 2;justify-self:start;margin:0}
-  .syncReview .rangeHead>.rangeScrollFollow{grid-area:1/2;justify-self:end}
+  .syncReview .rangeHead>.railHeadTools{grid-area:1/2;justify-self:end}
  }
 
 #printScript:not([hidden]){margin-left:auto}#printScript:not([hidden])+#download{margin-left:0}
@@ -428,12 +432,16 @@ dialog.paperMetadataDialog output:not(:empty){display:block;margin-top:8px}
 #sourceHeader{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:4px 6px}
 #sourceHeader[hidden]{display:none}
 #reviewPlayerMeta{display:flex;min-width:0;flex-wrap:wrap;align-items:baseline;gap:3px 8px;font-size:12px;line-height:1.4;color:inherit}
-#reelLine{position:relative;display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;padding:3px 0;color:#f4faf6;font-size:13px;line-height:20px;cursor:pointer}
-#reelLine[hidden],#reelPlaylist[hidden]{display:none}
-#reelLine::before{content:"";flex:none;margin-left:2px;border-inline:4px solid transparent;border-top:5px solid #adc1b7}
-#reelText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-#reelLine #reelPlaylist{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:13px}
-#reelLine:has(:focus-visible) #reelText{text-decoration:underline;text-underline-offset:3px}
+#mediaMenuToggle{order:3;min-width:0;max-width:min(245px,45vw);display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:6px;font-size:13px}
+#mediaMenuToggle[hidden],#mediaMenuPanel[hidden],#reelLine[hidden],#reelPlaylist[hidden],#mediaEpisodesLabel[hidden]{display:none}
+#mediaMenuToggle::after{content:"";flex:none;border-inline:4px solid transparent;border-top:5px solid currentColor}
+#mediaMenuName{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#mediaMenuPanel{display:grid;gap:7px;padding:8px 0;border-bottom:1px solid var(--qc-border);margin-bottom:7px;font-size:13px}
+#mediaMenuPanel label{display:flex;align-items:center;gap:8px}
+#mediaMenuPanel button{justify-self:start}
+#mediaMenuPanel select{min-width:0;max-width:100%;font-size:13px}
+#mediaMenuStatus{margin:0;overflow-wrap:anywhere}
+#mediaMenuStatus:empty{display:none}
 #recordingExportStatus{display:block;margin-top:8px;font-size:14px;line-height:1.5;font-weight:600;overflow-wrap:anywhere}
 #recordingExportStatus[data-submission]{background:#f2f6f3;color:#22392b;padding:6px 8px;border-radius:4px}
 #recordingExportStatus[data-submission=error]{background:#fff2ee;color:#a42e25}
@@ -586,7 +594,18 @@ body.scrEditor #scrDocumentReview{color-scheme:light;color:#20362e}
 }
 .cue-video-popover canvas{display:block;width:100%;height:auto}
 body.scrEditor{--scr-paper:#fffefa;--scr-chrome-text:#183e36;--scr-chrome-line:#cbdad2;background:#e7eeea}
-body.scrEditor main>header{background:#133d36;color:#eff8f2}
+body.scrEditor main>header{position:relative;z-index:6;background:#133d36;color:#eff8f2}
+body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuToggle){
+  color:#f2faf6;background:#24534a;border:1px solid #7ba69a;
+}
+body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuToggle):is(:hover,:focus-visible){
+  color:#fff;background:#35675a;border-color:#b2d7ca;
+}
+body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuToggle):focus-visible{
+  outline:2px solid #e5f7ee;outline-offset:2px;
+}
+body.scrEditor main>header :is(#scrNotify,#backProjects,#download,#mediaMenuToggle):active{background:#102e28}
+body.scrEditor main>header #download:disabled{color:#bfd2cb;opacity:.65}
 body.scrEditor .panel{background:var(--scr-paper)}
 body.scrEditor #workspace :is(.screen:not(:fullscreen,.actorExpanded) #sourceHeader,.timelineTransport #videoControls){
   background:var(--scr-paper);color:var(--scr-chrome-text);border-color:var(--scr-chrome-line);
@@ -601,8 +620,8 @@ body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine::bef
   body.scrEditor main>header{background:#17392f}
 }
 </style>
-<main><header><h1 id="name">文稿排时</h1><span id="recDeskTitle" hidden>REC 对白录音复核</span><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
-<div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div><label id="reelLine" hidden><span id="reelText" aria-hidden="true"></span><select id="reelPlaylist" hidden aria-label="切换卷本"></select></label></div><div id="pictureNotice" hidden><span id="pictureReason" role="status"></span><button type="button" id="pictureRetry" hidden>重试</button><button type="button" id="pictureTools" hidden>打开素材管理</button></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span id="speechOverlay"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
+<main><header><h1 id="name">文稿排时</h1><span id="recDeskTitle" hidden>REC 对白录音复核</span><span id="scrAnalysisBanner" hidden><span id="scrAnalysisProgress" role="status"></span><span id="scrAnalysisETA" role="timer"></span><button type="button" id="scrAnalysisRetry" hidden>继续处理</button></span><div class="actions"><a class="link" id="batch" hidden>返回批次</a><button type="button" id="newProject" aria-haspopup="dialog">＋ 新建项目</button><span id="scrDeliveryStatus" role="status" hidden></span><button type="button" id="mediaMenuToggle" aria-label="媒体文件" aria-haspopup="dialog" aria-controls="qcImportDialog" hidden><span id="mediaMenuName">媒体文件</span></button><a id="scrNotify" class="link" target="_blank" rel="noopener" hidden>通知协作</a><a class="link" id="backProjects" href="./" hidden>项目管理</a><button id="printScript" type="button" hidden>打印</button><button id="download" class="primary" data-export-icon disabled>导出</button></div></header>
+<div id="workspace" hidden><aside><div class="screen"><div id="sourceHeader" hidden><div id="reviewPlayerMeta" role="status" hidden></div></div><div id="pictureNotice" hidden><span id="pictureReason" role="status"></span><button type="button" id="pictureRetry" hidden>重试</button><button type="button" id="pictureTools" hidden>打开素材管理</button></div><button id="stage"><video id="sourceMedia" preload="metadata" playsinline></video><span id="sectionTag"></span><span id="actorPrev" class="contextLine"></span><span id="speechOverlay"></span><span class="videoCaptions"><span class="actorCurrent"><span class="actorMain"><span id="actorRole"></span><span id="subtitle"></span></span><span id="actorNote"></span></span><span id="parallelCues"></span></span><span id="actorNext" class="contextLine"></span><small id="hint"></small><span id="locateCaption" hidden></span></button><div class="bar"><input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="字幕时间线"><output id="clock"></output><button id="openVideoWindow" type="button" hidden title="独立视频窗" aria-label="独立视频窗"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M10 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 12l9-9m-7 0h7v7"/></svg></button><button id="actorFull" title="演员提示全屏" aria-label="演员提示全屏">⛶</button></div></div><div id="pictureDivider" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="stage lowerPane" aria-label="调整视频与字幕轨高度" title="上下拖动调整视频高度，双击恢复默认"></div><div class="timelineTransport"><div class="timingToolbar"><div id="videoControls" role="group" aria-label="视频播控"><span class="transportTools" id="stepTools"><button id="stepBack" title="后退" aria-label="后退">◀│</button><select id="step" aria-label="步进档位"><option value="1">1 帧</option><option value="5">5 帧</option><option value="10">10 帧</option><option value="second">1 秒</option></select><button id="stepNext" title="前进" aria-label="前进">│▶</button><select id="speed" aria-label="播放速度"><option>.5×</option><option>.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>2×</option></select><button id="mute" hidden aria-label="静音" aria-pressed="false" title="静音"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="sound" d="M14 6q4 4 0 8"/><path class="silent" d="m14 8 4 4m0-4-4 4"/></svg></button></span></div><button id="play" title="播放或暂停（P）">▶ 播放</button><div class="timingActions"><div id="auditionGroup" role="group" aria-label="区段试听"><button type="button" class="cueJump" id="prevCue" title="上一条（↑），首条再按到片头" aria-label="上一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h2v12H3z M17 4v12l-9-6z"/></svg></button><button type="button" class="cueJump" id="nextCue" title="下一条（↓），末条再按到片尾" aria-label="下一条"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 4h2v12h-2z M3 4l9 6-9 6z"/></svg></button></div><button type="button" id="timingSettingsToggle" title="排时设置" aria-controls="timingSettings" aria-expanded="false">排时设置</button></div></div></div>
 <div id="lowerPane"><div class="settings timelinePanel">
 <button id="exitCandidate" type="button" hidden title="退出待定位预览（Esc）">退出定位</button><p id="locationError" role="alert"></p><p id="locationResult" role="status"></p>
 <div id="locationTools" hidden role="group" aria-label="临时定位"><button id="placeLocation">⌖ 定位此处</button><button id="undoLocation" disabled>↶ 撤销</button><button id="confirmLocation" class="primary">✓ 确认</button><button id="cancelLocation">取消</button></div>
@@ -615,7 +634,17 @@ body.scrEditor #workspace .screen:not(:fullscreen,.actorExpanded) #reelLine::bef
 <section class="panel"><header><h2 id="listTitle">字幕与时间码</h2><div id="views" class="workspaceTabs" hidden><button id="reviewView" aria-pressed="true">原文对照</button><button id="castView" type="button" aria-pressed="false" hidden>选角与排期</button><button id="subView" aria-pressed="false">交付模式</button><button id="recHandoff" type="button" hidden>提交至 REC 录音</button></div><span id="workbenchPreview" role="status" hidden></span><script src="./workbench-preview.js"></script><span id="submissionTools" hidden><details id="scrRecordingScope" hidden><summary>交接台词范围</summary><label>选定台词（留空为全本）<select id="scrSelectedCues" multiple size="5"></select></label></details><button id="submitEdition" type="button">提交审校版</button><a id="submittedFile" hidden>已提交版</a></span><small id="progress"></small><div class="searchActions"><form id="cueFind" role="search" aria-label="关键词定位"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="findQuery" type="search" aria-label="搜索关键词" placeholder="搜索原文" autocomplete="off"><output id="findCount" aria-live="polite"></output><button type="button" id="findPrev" title="上一处（Shift + Enter）" aria-label="上一处" hidden>↑</button><button type="button" id="findNext" title="下一处（Enter）" aria-label="下一处" hidden>↓</button></form><div class="tools" id="tools"><button id="structureUndo" title="撤销上一步编辑（⌘Z / Ctrl+Z）">撤销</button></div></div></header><button id="upgrade" class="legacy" hidden>用原稿生成逐句副本</button><div class="filterToolbar"><div id="filters" class="filters" role="group" aria-label="交付内容，可多选"></div><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div><section id="displayRecords" aria-label="编辑记录" hidden></section><div id="recExportStaging" hidden></div><div id="deliveryDocuments" hidden><button id="scriptSheet" type="button" aria-pressed="true">定稿台本</button><button id="actorSheet" type="button" aria-pressed="false">排期表</button><button id="captionSheet" type="button" aria-pressed="false">配音字幕表</button><select id="scheduleEdition" aria-label="排期版本" hidden></select><span class="paperActions"><button id="paperRecords" type="button" aria-pressed="false" hidden>编辑记录</button><button id="paperFollow" type="button" class="followToggle" aria-controls="scheduleDelivery" hidden>居中跟随</button></span><a id="scheduleWord" hidden></a><a id="scheduleExcel" hidden></a></div><section id="dialogueReview" hidden aria-label="对白复核"></section><div id="list" aria-label="文稿台词"></div><section id="scheduleDelivery" aria-label="交付预览" hidden></section><div id="scrDocumentReview" hidden><article id="scrOriginalPage" aria-label="原文"></article><aside id="scrReviewDetail" aria-label="逐句批注"></aside></div><template id="scrCastPlaceholder"></template><iframe id="sourceReview" title="原文核对" hidden></iframe><div class="listTransport" id="listTransport" role="toolbar" aria-label="字幕列表播放控制"></div></section></div><p id="loadError" role="alert"></p></main><dialog id="projectDialog" aria-labelledby="projectDialogTitle"><header><h2 id="projectDialogTitle">新建项目</h2><button type="button" id="closeProject" aria-label="关闭新建项目">关闭</button></header><iframe id="projectForm" title="新建项目表单"></iframe></dialog><dialog id="speechDetails" aria-labelledby="speechTitle"><form id="speechForm" method="dialog"><h3 id="speechTitle">新增对白</h3><blockquote class="speechQuote"></blockquote><label hidden>台词<textarea name="dialogue" rows="3" maxlength="12000" required disabled></textarea></label><label>角色<select name="speaker" required></select></label><label hidden>角色名<input name="customRole" maxlength="200"></label><label hidden>上屏提示<textarea name="annotation" rows="2" maxlength="1000"></textarea></label><div class="sortActions"><button class="removeSpeech" value="remove" formnovalidate hidden>移除对白</button> <button type="button" class="dismiss">取消</button> <button class="primary" value="save">确认</button></div></form></dialog><dialog id="printDialog" aria-labelledby="printTitle"><header><h2 id="printTitle">台本打印预览</h2><button type="button" id="closePrint">关闭</button></header><iframe title="台本打印排版"></iframe></dialog>
 <section id="edit" hidden aria-label="本行校对"><form id="editForm"><div class="contentRow"><label>内容<textarea id="words" rows="1" maxlength="12000"></textarea></label><div class="bar"><button class="primary">保存</button><button id="cancel" type="button">取消</button></div></div><div class="metaRow"><label>角色<input id="who" maxlength="200"></label><label>上屏提示<input id="cueNote" maxlength="1000"></label><label id="authorField" hidden>添加者<input id="cueAuthor" maxlength="80" placeholder="姓名或署名" disabled></label><div id="points"><label>IN<input id="start" maxlength="11"></label><label>OUT<input id="end" maxlength="11"></label></div></div><p id="editError" class="wide" role="status"></p></form></section>
 <dialog id="qcImportDialog" aria-labelledby="qcImportTitle">
-<header><h2 id="qcImportTitle">素材管理 · 播放列表与时间码</h2><button id="closeQC" type="button" aria-label="关闭">×</button></header>
+<header><h2 id="qcImportTitle">媒体文件 · 素材管理</h2><button id="closeQC" type="button" aria-label="关闭">×</button></header>
+ <div id="mediaMenuPanel" role="group" aria-label="切换集数与卷本" hidden>
+  <label id="reelLine" hidden><span id="reelText">当前卷</span><select id="reelPlaylist" hidden aria-label="切换卷本"></select></label>
+  <label id="mediaEpisodesLabel" hidden>集数<select id="mediaEpisodes" aria-label="切换集数"></select></label>
+  <button id="pickMenuMedia" type="button" hidden>关联当前卷本机视频</button>
+  <button id="restoreMenuMedia" type="button" hidden>切回线上素材</button>
+  <input id="menuMediaFile" type="file" accept="video/*,.mov,.m4v" hidden>
+  <output id="mediaSourceSummary"></output>
+  <p id="mediaMenuStatus" role="status"></p>
+ </div>
+
 <form id="qcSourceChoice" aria-label="播放来源"><label class="qcSourceLabel"><input type="radio" name="qcSource" value="original" checked>视频原轨</label></form>
 <details id="analysisBar" hidden>
   <summary>原声识别</summary>
@@ -668,6 +697,7 @@ let d,rate,nom,origin,drop,intervals,opened,head=0,anchor=null,raf=0,lastActive=
 let updating=false,finishingTap=false,tapSave=null;
 let changes=0,saved=0,busy=false,blocked=false,tapWrites=[],rowNodes=[],nextIndex=0;
 async function request(path,options){const r=await fetch(path,options);if(!r.ok){const e=new Error((await r.json().catch(()=>({}))).detail||'请求失败');e.status=r.status;throw e}return r}
+function rowRole(row){return ({non_role:'非角色',unnamed:'未注明角色'})[row.role_disposition]??row.role}
 function words(i){const r=d.rows[i];return r.corrected_text??Array.from(d.lines[r.line]).slice(r.a,r.b).join('')}
 function toFrame(tc){const [h,m,s,f]=tc.split(/[:;]/).map(Number),minutes=h*60+m;return ((minutes*60+s)*nom+f)-(drop?2*(minutes-Math.floor(minutes/10)):0)}
 function stamp(pos){let n=origin+pos;if(drop){const rem=n%17982;n+=18*Math.floor(n/17982)+2*Math.max(0,Math.floor((rem-2)/1798))}const pad=x=>String(x).padStart(2,'0');return [Math.floor(n/nom/3600),Math.floor(n/nom/60)%60,Math.floor(n/nom)%60].map(pad).join(':')+(drop?';':':')+pad(n%nom)}
@@ -774,7 +804,7 @@ let timed=[],punch=null,cancelledPunch=null,manualTarget=null;
 function lastCueEnd(){return timed.reduce((end,i)=>Math.max(end,intervals[i][1]),0)}
 function playbackEnd(){return hasPlayback()?maxFrame():Math.max(lastCueEnd(),newCue?.b??0)}
 let activeSignature='',captionSignature=null;
-const centerRow=CueTools.centeredFollow($('centerFollow'),$('list'),()=>rowNodes[lastActive]);
+const centerRow=CueTools.centeredFollow($('centerFollow'),$('list'),()=>rowNodes[lastActive],'cue-center-follow',Boolean(document.querySelector('meta[name=ttd-scr-workspace]')));
 function screenInformation(row,value=row?.note){
  if(!row||!value)return '';
  if(value===row.note&&row.screen_information!==undefined)return row.screen_information;
@@ -808,7 +838,9 @@ function tick(){
  if(anchor!==null && !punch && (!manual||!pending) && at>=playbackEnd()){pause();position(playbackEnd())}
  const t=now(),range=$('docRange'),recording=punch||opened!==null;
  const reviewTimeline=usesReviewTimeline();
- $('exitCandidate').hidden=!candidatePreview;
+ const exit=$('exitCandidate');
+ const locating=!!candidatePreview;
+ if(exit.hidden===locating)exit.hidden=!locating;
  const active=punch?(punch.open!==null?[punch.row]:[]):timed.filter(j=>{
   const pair=range.config?.row===j?range.pair:intervals[j];
   if(!reviewTimeline&&sentenceLayouts.has(d.rows[j])){
@@ -828,11 +860,16 @@ function tick(){
  const draft=newCue||locationDraft;
  const picture=hasPlayback()&&media.videoHeight>0;
  $('locateCaption').hidden=picture||!draft||!draft.text||(anchor!==null&&(t<draft.a||t>=draft.b));
- $('clock').value=stamp(t);$('seek').max=Math.max(1,playbackEnd(),t);$('seek').value=t;
+ const clock=stamp(t),limit=String(Math.max(1,playbackEnd(),t)),positionText=String(t);
+ for(const id of ['clock','list-clock'])if($(id).value!==clock)$(id).value=clock;
+ for(const id of ['seek','list-seek']){
+  const node=$(id);if(node.max!==limit)node.max=limit;
+  if(node.value!==positionText)node.value=positionText;
+ }
  if(manual)$('tap').disabled=finishingTap||updating||blocked||(!punch&&!pending&&t>=playbackEnd());
- $('play').textContent=anchor===null?'▶ 播放':'Ⅱ 暂停';
- if(manual)$('tapPlay').textContent=$('play').textContent;
- $('list-play').textContent=$('play').textContent;$('list-seek').max=$('seek').max;$('list-seek').value=t;$('list-clock').value=stamp(t);
+ const playLabel=anchor===null?'▶ 播放':'Ⅱ 暂停';
+ for(const id of manual?['play','list-play','tapPlay']:['play','list-play'])
+  if($(id).textContent!==playLabel)$(id).textContent=playLabel;
  if(reviewTimeline){
   const playback=activeDesk==='delivery'?confirmedReviewCatalog:reviewCatalog;
   const current=playback.filter(c=>!c.ignored&&c.a!=null&&c.a<=t&&t<c.b);
@@ -902,7 +939,7 @@ function showRow(i){
  const node=rowNodes[i],pair=previewPair(i),time=node.querySelector('time');
  time.textContent=pair?stamp(pair[0])+' → '+stamp(pair[1]):i===nextIndex&&opened!==null?stamp(opened)+' → …':'待定位';
  if(pair){const length=document.createElement('span');length.className='length';length.textContent=((pair[1]-pair[0])/rate).toFixed(2)+' 秒';time.append(length)}
- node.querySelector('.role').textContent=d.rows[i].role;node.querySelector('.text').textContent=words(i);
+ node.querySelector('.role').textContent=rowRole(d.rows[i]);node.querySelector('.text').textContent=words(i);
 }
 function togglePlay(){if(finishingTap)return;if(anchor!==null){pause();if(punch)finishPunch(head);tick()}else{if((hasPlayback()||nextIndex===intervals.length)&&head>=playbackEnd())position(0);run()}}
 function seekWorkspace(at){
@@ -921,7 +958,7 @@ function seekWorkspace(at){
  if(reviewOpen)frame.contentWindow.focusSource?.(d.rows[next].source);
  else centerRow(rowNodes[next],false,true);
 }
-function gotoFrame(frame){if(punch)return;previewEnd=null;pause();position(frame);$('docRange').setTime(head,head,true);tick()}
+function gotoFrame(frame){if(punch)return;previewEnd=null;pause();position(frame);rulerSeekFrame=head;$('docRange').setTime(head,head,true);tick()}
 function locked(){return finishingTap||$('docRange').pending||$('docRange').failed||updating||blocked||editDirty()||document.querySelector('dialog[open]')}
 // Keep all portions outside the recording window. Each source row has one IN/OUT pair.
 function finishPunch(end){
@@ -1958,7 +1995,7 @@ function drawFilters(){
  box.append(all);updateTools();
 }
 async function modify(payload,index){
- if(!await clean())return false;
+ if(!await clean()||updating)return false;
  const removing=payload.action==='track_delete';
  const range=$('docRange'),keepTimeline=removing||payload.transcript_details||['insert_speech','merge_selected'].includes(payload.action);
  const viewLeft=range.lo,head=now();
@@ -1967,7 +2004,10 @@ async function modify(payload,index){
  updating=true;pause();tick();updateTools();
  if(keepTimeline){range.inert=true;range.panTo(viewLeft)}
  try{
-  try{if(await CueTools.resolveSplit(payload,d.rows[payload.row],()=>store(payload))===false)return false}
+  try{if(await CueTools.resolveSplit(payload,d.rows[payload.row],()=>{
+   $('message').textContent='正在保存'+(({split:'拆句',merge:'合并',merge_selected:'合并',line:'编辑',track_delete:'删除'})[payload.action]||'调整')+'…';
+   return store(payload);
+  })===false)return false}
   catch(e){
    if(payload.action!=='groups'||!e.message.startsWith('组合变化后'))throw e;
    if(!confirm(e.message+'。继续调整？可用表头的撤销恢复。'))return false;
@@ -2012,6 +2052,7 @@ function releasePicture(){
 function currentPicture(){return requestedPicture||media.getAttribute('src')}
 function loadPicture(src,item=null,plan=item?.stream){
  releasePicture();
+ cancelOnlineWait();
  clearTimeout(pictureTimer);pictureCheck?.controller.abort();pictureCheck=null;
  requestedPicture=src;
  // Always try native playback first. A reel plan exists only after a failed native probe.
@@ -2750,16 +2791,16 @@ async function openDocumentRole(index){
  const row=d.rows[index],dialog=CueTools.modal('编辑角色'),form=document.createElement('form');
  dialog.setAttribute('aria-label','编辑角色');dialog.classList.add('annotationDialog');form.classList.add('annotationForm');
  dialog.append(form);
- const read=CueTools.roleFields(form,row.role||'',episodeRoleCounts(row.role),d);
+ const read=CueTools.roleFields(form,row.role||'',episodeRoleCounts(row.role),d,row);
  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';cancel.onclick=()=>dialog.close();
  const save=document.createElement('button');save.textContent='保存';
- const status=document.createElement('p'),actions=document.createElement('footer');actions.className='sortActions';
+ const status=document.createElement('p'),actions=document.createElement('footer');status.setAttribute('role','status');actions.className='sortActions';
  let nextIndex=null;
  paperNavigation(actions,[index>0?index-1:null,index+1<d.rows.length?index+1:null],target=>{if(save.disabled)return;nextIndex=target;form.requestSubmit(save)});
  actions.append(cancel,save);form.append(status,actions);
  form.onsubmit=async event=>{
-  event.preventDefault();save.disabled=true;
-  try{const fields=read();if(fields.name!==row.role||fields.role_type!==CueTools.roleKind(row.role,d.role_library)){
+  event.preventDefault();if(save.disabled)return;save.disabled=true;status.textContent='正在保存角色…';
+  try{const fields=read();if(fields.role_disposition!==(row.role_disposition||'')||fields.name!==row.role||fields.role_type!==CueTools.roleKind(row.role,d.role_library)){
     await store({action:'document_role',row:index,...fields});await reload()
    }
    dialog.close();if(nextIndex!==null)await openDocumentRole(nextIndex)
@@ -2805,6 +2846,11 @@ function renderSCRDocument(){
    cue.onkeydown=event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();event.stopPropagation();cue.click();}};
    block.append(cue);
   }
+  const target=spans.find(span=>intervals[span.index]);
+  if(target)block.addEventListener('click',event=>{
+   if(!CueTools.isRowBackground(event)||locked()||punch||opened!==null||!leaveEdit())return;
+   setSelected(target.index);gotoFrame(intervals[target.index][0]);
+  });
   if(table.table){
    scrSourceTable.cells(block,line,index+1,table.header);
    const cell=scrSourceTable.roleCell(block,table.header);
@@ -2814,7 +2860,8 @@ function renderSCRDocument(){
  }
  function bindSourceRole(cell,idx,block){
     if(!d.rows[idx])return;
-    const badge=scrSourceTable.roleLabel(cell),role=badge.textContent.trim();
+    const badge=scrSourceTable.roleLabel(cell),role=d.rows[idx].role_disposition?rowRole(d.rows[idx]):badge.textContent.trim();
+    badge.textContent=role;
     block.dataset.filterRole=role;CueTools.colorBadge(badge,role,d);
     badge.tabIndex=0;badge.setAttribute('role','button');badge.setAttribute('aria-label','绑定角色 · '+role);
     badge.onclick=()=>openDocumentRole(idx);
@@ -3129,7 +3176,7 @@ async function editRecordingCell(data,index,column,field,visible){
    if(i<0||d.revision!==data.revision)throw Error('台本已更新，请刷新后重新选择');
    const r=d.rows[i],inputs={};
    let readRole;
-   if(roleEdit)readRole=CueTools.roleFields(form,r.role||'',episodeRoleCounts(r.role),d);
+   if(roleEdit)readRole=CueTools.roleFields(form,r.role||'',episodeRoleCounts(r.role),d,r);
    const originalText=data.client_delivery?data.rows[index+1][2]:words(i);
    for(const key of (column===0?['in','out']:column===1?[]:data.client_delivery?['text']:['text','note'])){
     const label=document.createElement('label');label.textContent=column===0?key.toUpperCase():key==='note'?'上屏信息':'台词';
@@ -3143,8 +3190,9 @@ async function editRecordingCell(data,index,column,field,visible){
      if(d.revision!==data.revision)throw Error('台本已更新，请重新核对这句台词');
      if(readRole){
       const change=readRole();
-      if(!change.name.trim())throw Error('请填写角色名');
-      if(change.name===r.role&&change.role_type===CueTools.roleKind(r.role,d.role_library)){await finish(false);return}
+      if(!change.role_disposition&&!change.name.trim())throw Error('请填写角色名');
+      if(change.role_disposition===(r.role_disposition||'')&&change.name===r.role&&change.role_type===CueTools.roleKind(r.role,d.role_library)){await finish(false);return}
+      status.textContent='正在保存角色…';
       await store({action:'document_role',row:i,cue_id:cueId,...change});
      }else{
       if(!Object.entries(inputs).some(([k,input])=>input.value!==(k==='text'?originalText:r[k]||''))){await finish(false);return}
@@ -3163,7 +3211,7 @@ async function editRecordingCell(data,index,column,field,visible){
  actions.append(close,save);form.append(actions);dialog.showModal();
 }
 let paperTimeline=[],currentPaperLine=null,paperRequest=0,paperContent='delivery';
-const centerPaperRow=CueTools.centeredFollow($('paperFollow'),$('scheduleDelivery'),()=>currentPaperLine,'cue-paper-center-follow');
+const centerPaperRow=CueTools.centeredFollow($('paperFollow'),$('scheduleDelivery'),()=>currentPaperLine,'cue-paper-center-follow',assignedWorkspace);
 function anonymousTranscript(row){
  return d.scr_scenario==='video'&&!row.role&&row.ids?.length&&row.in&&row.out&&(row.transcript_line||row.reason==='MOSS 原声转写，待导演核对');
 }
@@ -3422,9 +3470,13 @@ async function showScheduleDelivery(visible) {
   const recordPositions=new Set();
   entries.forEach(({values:row,index:i,section,reviewCue})=>{
    const line=body.insertRow();
+   const sourcePosition=cuePositions.get(data.cue_ids?.[i+1]);
+   const workingCue=!revision&&sourcePosition!==undefined?d.rows[sourcePosition]:null;
+   const displayRole=workingCue?.role_disposition?rowRole(workingCue):row[1];
    if(section){
     const scene=document.createElement('th');scene.colSpan=head.cells.length;scene.textContent=row[0];line.append(scene);
-   }else row.forEach((value,column)=>{
+   }else row.forEach((entryValue,column)=>{
+    const value=column===1&&!visible?displayRole:entryValue;
     if(visible===true&&column===0&&!value)return;
     const cell=line.insertCell();cell.textContent=value;
     if(reviewCue&&column===2){
@@ -3446,8 +3498,8 @@ async function showScheduleDelivery(visible) {
    if(!section&&!visible){
     line.dataset.paperKind=reviewCue?.screenHint?'hint':data.row_kinds?.[i+1]||'confirmed';
     if(data.source_runs?.[i+1])showOriginalStatus(line.cells[2],data.source_runs[i+1]);
-    paperRows.push([line,row[1]]);
-    const pos=cuePositions.get(data.cue_ids[i+1]);
+    paperRows.push([line,displayRole]);
+    const pos=sourcePosition;
     const [tin,tout]=row[0].split('\n');
     const convert=tc=>tc?toFrame(tc.length===8?tc+':00':tc)-origin:NaN;
     const pair=reviewCue?[reviewCue.a,reviewCue.b]:(content==='source'?sourceIntervals.get(originalLines[i]):null)||
@@ -3456,7 +3508,13 @@ async function showScheduleDelivery(visible) {
     const end=revision?convert(tout):pair?.[1]??convert(tout);
     if(Number.isFinite(start)&&start>=0&&start<=maxFrame()){
      timeline.push({start,end:end>start?end:start+1,line});
-     line.addEventListener('click',e=>{if((reviewCue||e.target.closest('button'))&&hasPlayback()){pause();gotoFrame(start);tick()}},true);
+     line.addEventListener('click',e=>{
+      const background=CueTools.isRowBackground(e);
+      const originalAction=(reviewCue||e.target.closest('button'))&&hasPlayback();
+      if(!background&&!originalAction||background&&(locked()||punch||opened!==null||!leaveEdit()))return;
+      if(background&&pos!==undefined)setSelected(pos);
+      gotoFrame(start);
+     },true);
     }
     const noteCell=line.insertCell();
     if(revision)noteCell.textContent=data.shared_notes?.[i+1]||'';
@@ -3952,6 +4010,35 @@ $('stepBack').onclick=()=>stepBy(-1);$('stepNext').onclick=()=>stepBy(1);
 $('speed').onchange=()=>{const playing=anchor!==null;if(playing&&!hasMedia())pause();speed=parseFloat($('speed').value);media.playbackRate=speed;if(playing&&!hasMedia())run()};
 $('mute').onclick=()=>{if(qcKind==='audio'){qcMuted=!qcMuted;qcAudio.muted=qcMuted;}else media.muted=!media.muted;const muted=qcKind==='audio'?qcMuted:media.muted;for(const id of ['mute','list-mute']){$(id).setAttribute('aria-pressed',String(muted));$(id).title=muted?'取消静音':'静音'}};
 let pictureCheck=null,pictureTimer=0;
+let onlineWait=0, lightweightRequest=null;
+const lightweightSources=new Set();
+function cancelOnlineWait(){
+ clearTimeout(onlineWait);onlineWait=0;
+ lightweightRequest?.abort();lightweightRequest=null;
+}
+function tryLightweightPicture(){
+ const src=currentPicture();
+ const item=reelList()?.find(row=>row.url===src);
+ if(onlineWait||lightweightRequest||pictureStream||!src||lightweightSources.has(src)||
+    !assignedWorkspace||!d?.scr_stream_capable||!window.ScrPicture||localOnly||
+    item&&!item.bound||!item&&src!==originalMediaURL())return;
+ onlineWait=setTimeout(async()=>{
+  onlineWait=0;
+  if(currentPicture()!==src||media.readyState>=3||media.error)return;
+  const check=lightweightRequest=new AbortController();
+  try{
+   const info=await ScrPicture.resolve(url,item?.file||{name:d.scr_media_name||d.media},item?.asset,false,check.signal,null,true);
+   if(!info||check.signal.aborted||currentPicture()!==src||media.readyState>=3)return;
+   lightweightSources.add(src);
+   qcSeek=qcSeek??media.currentTime;
+   qcResume=qcResume||!media.paused;
+   loadPicture(src,item,info);
+  }catch(error){
+   if(!check.signal.aborted&&currentPicture()===src)showPictureNotice('画面缓冲时间较长，可以重试或关联本机视频。',true,true);
+  }finally{if(lightweightRequest===check)lightweightRequest=null}
+ },2200);
+}
+
 const pictureHelp='请在「素材管理」中关联本地同版视频，建议使用 H.264 编码的 MP4。';
 function showPictureNotice(message='',retry=false,manage=false){
  $('pictureReason').textContent=message;
@@ -4034,12 +4121,17 @@ function pictureStatus(event){
    return diagnosePicture('当前浏览器未读到画面。'+pictureHelp,true);
   }
  }
- if(kind==='waiting'||kind==='stalled'&&media.readyState<3)return showPictureNotice('正在缓冲视频，请稍候。若长时间无画面，请检查网络。');
+ if(kind==='waiting'||(kind==='stalled'||kind==='loadstart')&&media.readyState<3){
+  if(media.readyState<3)tryLightweightPicture();
+  return showPictureNotice(kind==='loadstart'?'正在读取视频信息…':'正在缓冲视频…');
+ }
+ if(media.readyState>=3)cancelOnlineWait();
  showPictureNotice(kind==='loadstart'?'正在读取视频信息…':'');
 }
 $('pictureRetry').onclick=()=>{
  const src=currentPicture();
  if(!src)return;
+ lightweightSources.delete(src);
  qcSeek=qcSeek??media.currentTime;qcResume=qcResume||!media.paused&&!media.ended;
  loadPicture(src,reelList()?qcAssets.video:null);
 };
@@ -4076,10 +4168,19 @@ function showReviewFiles(){
  const meta=$('reviewPlayerMeta'),active=activeQC==='saved',local=qcAssets[activeQC];
  const ref=reviewMaterials?.return;
  const sourceName=d?.scr_media_name||d?.media;
- meta.hidden=!ref&&!local&&!sourceName;
  const pick=$('reelPlaylist'),list=reelList();
- $('reelLine').hidden=pick.hidden=!(list?.length>1);
- $('sourceHeader').hidden=meta.hidden&&pick.hidden;
+ const selectedReel=list?.find(item=>item.url===currentPicture());
+ const fileName=selectedReel?.file.name||local?.name||sourceName||'媒体文件';
+ const localPicture=selectedReel?!selectedReel.bound:activeQC==='video'&&!!local?.file;
+ $('mediaSourceSummary').textContent=localPicture?'本机视频 · '+fileName:(sourceName||selectedReel?'线上素材 · '+fileName:'');
+ $('mediaMenuToggle').hidden=!assignedWorkspace;
+ $('mediaMenuName').textContent=fileName;
+ $('mediaMenuToggle').title=fileName;
+ if(!d)$('pickMenuMedia').disabled=true;
+ $('restoreMenuMedia').hidden=menuOnline===undefined&&!localPicture;
+ $('reelLine').hidden=pick.hidden=$('pickMenuMedia').hidden=!(list?.length>1);
+ meta.hidden=assignedWorkspace&&!active||!ref&&!local&&!sourceName;
+ $('sourceHeader').hidden=meta.hidden;
  if(!pick.hidden){
   const labels=list.map(item=>'R'+item.number+' · '+stamp(item.start)+' · '+item.file.name);
   const signature=JSON.stringify(labels);
@@ -4089,9 +4190,7 @@ function showReviewFiles(){
   }
   pick.selectedIndex=list.findIndex(item=>item.url===currentPicture());
   pick.title=labels[pick.selectedIndex]||'';
-  $('reelText').textContent=pick.title;
-  meta.hidden=true;
-  return;
+  $('reelText').textContent='切换卷本';
  }
  if(meta.hidden)return;
  const title=document.createElement('strong');
@@ -4101,6 +4200,70 @@ function showReviewFiles(){
  const labels=details.map(text=>{const span=document.createElement('span');span.textContent=span.title=text;return span;});
  meta.replaceChildren(title,...labels);
 }
+let menuOnline, registeredOnlineReels=null, menuEpisodesRequest=null;
+const menuAssociations=new Set();
+const mediaMenuStatus=$('mediaMenuStatus');
+$('mediaMenuToggle').onclick=()=>openReviewTools();
+function loadMediaEpisodes(){
+ if(!d?.scr_delivery?.project||menuEpisodesRequest)return;
+ const current=d.scr_delivery.project;
+ mediaMenuStatus.textContent='正在读取项目集数…';
+ menuEpisodesRequest=request('./api/scr/projects',{cache:'no-store'}).then(r=>r.json()).then(({projects})=>{
+  const task=projects.find(row=>row.id===current);
+  if(!task){mediaMenuStatus.textContent='当前任务没有可切换的集数';return;}
+  const root=task.parent_id||task.id;
+  const choices=projects.filter(row=>row.id===current||row.parent_id===root&&row.ready&&row.job);
+  choices.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
+  $('mediaEpisodes').replaceChildren(...choices.map(row=>new Option(row.name,row.job||key,false,row.id===current)));
+  $('mediaEpisodesLabel').hidden=choices.length<2;
+  mediaMenuStatus.textContent='';
+ }).catch(error=>{mediaMenuStatus.textContent=error.message;menuEpisodesRequest=null});
+}
+$('mediaEpisodes').onchange=async event=>{
+ const pick=event.target,job=pick.value;
+ if(job===key)return;
+ pick.disabled=true;mediaMenuStatus.textContent='正在切换集数…';
+ if(await clean())location.assign('./document#'+encodeURIComponent(job));
+ else {pick.value=key;pick.disabled=false;mediaMenuStatus.textContent='请先完成本集正在保存的编辑。'}
+};
+$('pickMenuMedia').onclick=()=>$('menuMediaFile').click();
+$('menuMediaFile').onchange=async event=>{
+ const input=event.target,file=input.files[0];
+ input.value='';if(!file)return;
+ const current=reelList(),online=menuOnline===undefined?registeredOnlineReels:menuOnline;
+ const item=current?.find(row=>row.url===currentPicture())||current?.[0];
+ const expected=item?.duration??d.duration;
+ const source=URL.createObjectURL(file),probe=document.createElement('video');
+ const button=$('pickMenuMedia');
+ button.disabled=true;mediaMenuStatus.textContent='正在核对本机视频…';
+ try{
+  await new Promise((resolve,reject)=>{
+   const signal=AbortSignal.timeout(10000);
+   signal.addEventListener('abort',()=>reject(Error('本机视频读取超时')),{once:true});
+   probe.onloadedmetadata=resolve;probe.onerror=()=>reject(Error('本机视频不可读，请选择同版 MP4'));
+   probe.preload='metadata';probe.src=source;
+  });
+  if(!probe.videoWidth||!Number.isFinite(probe.duration)||probe.duration<=0)throw Error('请选择有画面的视频');
+  if(expected&&Math.abs(expected-probe.duration)>Math.max(.12,2/rate))throw Error('时长与当前卷不同，请在素材管理中核对首帧');
+  const at=now(),replacement={...item,file,url:source,asset:'',stream:null,bound:false,number:item?.number||1,
+    start:item?.start??0,duration:probe.duration,kind:'video'};
+  const items=current?current.map(row=>row===item?replacement:row):[replacement];
+  if(menuOnline===undefined)menuOnline=online;
+  if(item&&menuAssociations.delete(item.url))URL.revokeObjectURL(item.url);
+  menuAssociations.add(source);
+  qcAssets.video={...replacement,items};
+  selectQC('video',at);mediaMenuStatus.textContent='已关联本机，未上传';
+ }catch(error){URL.revokeObjectURL(source);mediaMenuStatus.textContent=error.message}
+ finally{probe.removeAttribute('src');probe.load();button.disabled=false}
+};
+$('restoreMenuMedia').onclick=()=>{
+ const at=now(),original=menuOnline??registeredOnlineReels;
+ menuOnline=undefined;
+ if(original?.length){qcAssets.video={...original[0],items:original};selectQC('video',at)}
+ else {const former=qcAssets.video;selectQC('',at);qcAssets.video=null;releaseAsset(former);void openAssignedPlaylist()}
+ for(const source of menuAssociations)URL.revokeObjectURL(source);
+ menuAssociations.clear();showReviewFiles();mediaMenuStatus.textContent='已切回线上素材';
+};
 function paintReviewMaterials(state,activate=false){
  const project=state.scope.project;
  const latest=state.return?.id;
@@ -4128,7 +4291,7 @@ async function refreshReviewMaterials(activate=false,report=false){
   if(sequence===reviewRead){paintReviewMaterials(state,activate);scheduleReviewPoll();}
  }catch(error){
   if(sequence===reviewRead){
-   if(report)$('qcLoadError').textContent=error.message;
+   if(report)$('qcLoadError').textContent=error instanceof TypeError?'素材资料读取失败，请检查网络后重试。':error.message;
    scheduleReviewPoll();
   }
  }
@@ -4136,11 +4299,13 @@ async function refreshReviewMaterials(activate=false,report=false){
 function showQCTrack(){
 
  const controls=$('qcSourceChoice').elements;
- controls.qcSource.value=qcKind||'original';
+ const boundVideo=Boolean(qcAssets.video?.bound);
+ controls.qcSource.value=qcKind==='video'&&boundVideo?'original':qcKind||'original';
  if($('qcVideoSource')){
-  $('qcVideoSource').disabled=!qcAssets.video;
-  $('qcVideoName').textContent=qcAssets.video?.name||(pendingReels?pendingReels.length+' 本 · 待核对':'未选择文件');
+  $('qcVideoSource').disabled=!qcAssets.video||boundVideo;
+  $('qcVideoName').textContent=(!boundVideo&&qcAssets.video?.name)||(pendingReels&&!pendingReels[0]?.bound?pendingReels.length+' 本 · 待核对':'未选择文件');
   $('qcVideoActions').hidden=!qcAssets.video&&!pendingReels;
+  $('resetVideo').hidden=boundVideo;
  }
  if($('qcAudioSource')){
   $('qcAudioSource').disabled=!reviewMaterials?.return&&!qcAssets.audio;
@@ -4427,6 +4592,7 @@ function configureReels(list,report){
   }
   const at=now();
   list.forEach((item,i)=>item.start=starts[i]);
+  if(list.every(item=>item.bound))registeredOnlineReels=list;
   if(activeQC==='video'){qcKind='';head=at;qcSeek=at/rate}
   qcAssets.video={...list[0],items:list};
   selectQC(qcKind==='audio'?activeQC:'video',at);
@@ -4549,6 +4715,8 @@ async function openAssignedPlaylist(){
  }
 }
 function openReviewTools(){
+ $('mediaMenuPanel').hidden=!assignedWorkspace;
+ if(assignedWorkspace){showReviewFiles();loadMediaEpisodes();}
  if(!editorReviewFiles)$('qcReviewFiles').append(qcPlayer.videoRow);
  if(localOnly){
    $('qcReviewFiles').replaceChildren(qcPlayer.videoRow);
@@ -4563,7 +4731,9 @@ $('closeQC').onclick=()=>{if(!editorReviewFiles?.isBusy())qcImportDialog.close()
 qcImportDialog.oncancel=event=>{if(editorReviewFiles?.isBusy())event.preventDefault()};
 qcImportDialog.addEventListener('change',event=>{
  if(event.target.name==='qcSource'){
-  selectQC(event.target.value==='audio'?qcAudioChoice:event.target.value);
+  if(event.target.value==='original'&&qcKind==='video'&&!$('restoreMenuMedia').hidden)$('restoreMenuMedia').click();
+  else if(event.target.value!=='original'||qcKind!=='video'||!qcAssets.video?.bound)
+   selectQC(event.target.value==='audio'?qcAudioChoice:event.target.value);
  }else if(event.target.id==='qcAudioVariant'){
   qcAudioChoice=event.target.value;
   if(qcKind==='audio')selectQC(qcAudioChoice);else showQCTrack();
@@ -4737,10 +4907,13 @@ rangeScrollFollow.onclick=()=>{
  rangeEditor.setTime(at,at,rangeEditor.scrollFollow);
 };
 showRangeFollowState();
-rangeEditor.querySelector('.rangeHead').append(rangeScrollFollow);
+const railHeadTools=document.createElement('div');
+railHeadTools.className='railHeadTools';
+railHeadTools.append(zoomTools,rangeScrollFollow);
+rangeEditor.querySelector('.rangeHead').append(railHeadTools);
 $('nextCue').before(rangeEditor.listenButton);
-railEditTools.append(trackTools,rangeEditor.querySelector('.rangeUndo'));
-controls.append(railEditTools,zoomTools,rangeEditor.querySelector('.rangeStatus'));
+railEditTools.append(trackTools,$('exitCandidate'),rangeEditor.querySelector('.rangeUndo'));
+controls.append(railEditTools,rangeEditor.querySelector('.rangeStatus'));
 rangeEditor.querySelector('.rangeFoot').append(controls);
 rangeEditor.append(trackPanel);
 const trackWords=$('trackWords'),trackHint=trackPanel.querySelector('[role=status]'),trackSubmit=trackPanel.querySelector('[type=submit]');

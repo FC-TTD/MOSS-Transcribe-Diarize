@@ -307,16 +307,20 @@ const CueTools=(()=>{
   const n=node('div',null,'cueSeam');n.onclick=e=>e.stopPropagation();
   const s=button('✂ 拆句',split),m=button('↑ 并入上句',merge);s.title='拆开分隔线上方这句';m.title='把本句接在上一句后面';n.append(s,m);return n;
  }
- function scrollFollowing(list,row,playing=false){
+ function isRowBackground(event){
+  return event.button===0&&!event.defaultPrevented&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
+   getSelection().isCollapsed&&!event.target.closest('button,a,input,label,select,textarea,[contenteditable],[role=button],summary');
+ }
+ function scrollFollowing(list,row,playing=false,immediate=false){
   if(!row||!list.clientHeight||!row.getClientRects().length)return;
   const rect=row.getBoundingClientRect(),box=list.getBoundingClientRect();
   const height=list.clientHeight,top=rect.top-box.top-list.clientTop;
   const delta=top+(Math.min(rect.height,height)-height)/2;
   if(playing&&Math.abs(delta)<=Math.min(100,height*.15)&&top>=0&&top+rect.height<=height)return;
-  const smooth=playing&&Math.abs(delta)<height&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const smooth=playing&&!immediate&&Math.abs(delta)<height&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
   list.scrollTo({top:list.scrollTop+delta,behavior:smooth?'smooth':'instant'});
  }
- function centeredFollow(button,list,currentRow,preference='cue-center-follow'){
+ function centeredFollow(button,list,currentRow,preference='cue-center-follow',immediate=false){
   let enabled=true,last=null;
   try{enabled=localStorage.getItem(preference)!=='off'}catch{}
   function display(){
@@ -326,7 +330,7 @@ const CueTools=(()=>{
   function center(row,playing=false,force=false){
    if(!row||!enabled||!list.clientHeight||!row.getClientRects().length||(!force&&row===last))return;
    last=row;
-   scrollFollowing(list,row,playing);
+   scrollFollowing(list,row,playing,immediate);
   }
   button.onclick=()=>{
    enabled=!enabled;display();
@@ -462,7 +466,7 @@ const CueTools=(()=>{
   if(row?.status!=='review'&&row?.status!=='ready')return undefined;
   return row.status==='review'&&row.human_confirmed!==true&&row.reason!=='人工确认';
  }
- function roleFields(sortForm,initialRole,counts,job){
+ function roleFields(sortForm,initialRole,counts,job,row=null){
   const node=(tag,cls,text)=>{const element=document.createElement(tag);if(cls)element.className=cls;if(text)element.textContent=text;return element;};
   const field=(caption,control)=>{const label=node('label','',caption);label.append(control);sortForm.append(label);return control;};
   const name=field('角色名',node('input'));name.required=true;name.maxLength=200;name.value=initialRole;
@@ -504,7 +508,20 @@ const CueTools=(()=>{
   }
   const custom=node('button','roleCustom','＋ 自定义角色名');custom.type='button';
   custom.onclick=()=>{expand(false);name.value='';name.placeholder='输入角色名';syncType();name.focus()};choices.append(custom);
-  return ()=>({name:name.value,role_type:group.querySelector('input:checked').value});
+  const disposition=row&&field('角色归属',node('select'));
+  if(disposition){
+   disposition.add(new Option('指定角色',''));
+   disposition.add(new Option('未注明角色','unnamed'));
+   disposition.add(new Option('非角色','non_role'));
+   disposition.value=row.role_disposition||'';
+   disposition.onchange=()=>{
+    name.disabled=toggle.disabled=group.disabled=!!disposition.value;
+    if(disposition.value)expand(false);
+   };
+   disposition.onchange();
+  }
+  return ()=>({name:disposition?.value?'':name.value,role_type:group.querySelector('input:checked').value,
+               ...(disposition?{role_disposition:disposition.value}:{})});
  }
  function roleKind(name,library){
   if(library&&Object.hasOwn(library,name)){
@@ -542,7 +559,7 @@ const CueTools=(()=>{
   const stage=Array.isArray(steps)?steps.indexOf(phase):-1;
   return stage<0?'':('阶段 '+(stage+3)+'/'+(steps.length+2)+' · ');
  }
- return {reviewOption,markText,comparisonLine,recognitionLabel,analysisStage,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing};
+ return {reviewOption,markText,comparisonLine,recognitionLabel,analysisStage,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing,isRowBackground};
 })();
 
 // One amplitude sample per 10 ms, in 32-second chunks relative to media start.

@@ -3,6 +3,16 @@ const manuscript = (() => {
  const page=el('manuscript'),text=el('manuscriptText'),rail=el('marginNotes'),context=el('bookContext');
  const paper=el('bookPaper');
  const picks=new Set(), marks=new Map(),expandedHistory=new Set();
+ text.addEventListener('click',event=>{
+  if(!embedded||!CueTools.isRowBackground(event)||event.target.closest('mark,.sourceInk'))return;
+  const paragraph=event.target.closest('p');
+  const row=event.target.closest('[data-seek-source]')||paragraph?.querySelector(':scope > [data-seek-source]');
+  const source=row?.dataset.seekSource;
+  if(source===undefined)return;
+  const index=Number(source);
+  if(!job.rows[index]||saving||savingFields)return;
+  clear();openSourceCue(index);
+ });
  let selection=null, playing=null, revision=null;
  let playbackKey=null,playbackMarks=[];
  function syncRailPlayback(rows,running){
@@ -15,7 +25,7 @@ const manuscript = (() => {
   for(const row of rows){
    const key=CSS.escape(String(row.added_id??row.source));
    const selector=row.screen_hint?'[data-hint-owner="'+key+'"]':row.added_id?'[data-added-id="'+key+'"]':'[data-cue="'+key+'"]';
-   playbackMarks.push(...paper.querySelectorAll(selector));
+   playbackMarks.push(...(!row.screen_hint&&!row.added_id?marks.get(row.source)||[]:paper.querySelectorAll(selector)));
    if(!row.screen_hint)playbackMarks.push(...paper.querySelectorAll('[data-hint-owner="'+key+'"]'));
   }
   for(const mark of playbackMarks)mark.classList.add('bookAir');
@@ -242,6 +252,7 @@ const manuscript = (() => {
   roleBadge(badge,name,target,n);
  }
  function roleBadge(badge,name,target,headingLine=null){
+  if(headingLine==null&&job.rows[target]?.role_disposition)badge.textContent=name;
   badge.classList.add('bookRole');CueTools.colorBadge(badge,name,job);
   badge.tabIndex=0;badge.setAttribute('role','button');badge.setAttribute('aria-label','绑定角色 · '+(name||'未注明角色'));
   badge.onclick=e=>{
@@ -360,6 +371,8 @@ const manuscript = (() => {
     return;
    }
    const chars=[...line],items=spans[n];
+   const seek=items.find(span=>!span.note&&!span.added&&cue(span.i)&&(job.rows[span.i].in||job.rows[span.i].reference_interval));
+   if(seek)lineNode.dataset.seekSource=seek.i;
    const role=sheet?.table?null:items.filter(s=>!s.added&&!s.margin).map(s=>roleText(s.i)).filter(Boolean).find(name=>line.trimStart().startsWith(name+'：')||line.trimStart().startsWith(name+':'));
    const actorStart=role?[...line.slice(0,line.indexOf(role))].length:0,actorEnd=role?actorStart+[...role].length:0;
    const cuts=[...new Set([0,actorStart,actorEnd,chars.length,...(sheet?.table?scrSourceTable.positions(line):[]),...items.flatMap(s=>[s.a,s.b])])].sort((a,b)=>a-b);
@@ -609,7 +622,7 @@ const manuscript = (() => {
     const i=card.videoRow,r=job.rows[i],hint=r.video_hint||{};
     const done=Boolean(r.bound_role||r.role_edited);
     const box=node('div','videoEvidence');box.dataset.done=String(done);
-    box.append(node('strong','',done?(r.role?'已确认 · '+r.role:'已确认 · 无角色'):hint.name?'候选 · '+hint.name:'角色可留空'));
+    box.append(node('strong','',done?(r.role_disposition?roleText(i):r.role?'已确认 · '+r.role:'已确认 · 无角色'):hint.name?'候选 · '+hint.name:'角色可留空'));
     if(!done)box.append(node('small','',hint.reason||'可直接交接，也可补充角色'));
     const play=(label,source)=>button(label,event=>{
      const bounds=window.frameElement.getBoundingClientRect(),at=event.currentTarget.getBoundingClientRect();
@@ -765,14 +778,14 @@ const manuscript = (() => {
  function focus(i,scroll=true){
   if(!embedded||!marks.has(i))return;
   dismissed=false;refresh();
-  if(!choosing&&scroll&&!page.hidden&&el('centerFollow').getAttribute('aria-pressed')!=='false')marks.get(i)[0].scrollIntoView({block:'center'});
+  if(!choosing&&scroll&&!page.hidden&&el('centerFollow').getAttribute('aria-pressed')!=='false')centerMark(marks.get(i)[0],false);
  }
  function centerPlaying(i,running=false){
   centerMark(embedded?playbackMarks[0]:marks.get(i)?.[0],running);
  }
  function centerMark(mark,running){
   if(document.body.matches('.listTools,.locating'))return;
-  CueTools.scrollFollowing(page,mark,running);
+  CueTools.scrollFollowing(page,mark,running,embedded);
  }
  el('centerFollow').addEventListener('click',()=>{
   if(el('centerFollow').getAttribute('aria-pressed')==='true')centerPlaying(playing??rowIndex);

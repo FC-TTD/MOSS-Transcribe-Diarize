@@ -299,7 +299,7 @@ def with_labels(d):
                 note=re.sub(r'^(?:备注|说明)\s*[：:]\s*','',text)
             continue
         row.setdefault('section',section)
-        if d.get('kind')!='media' and 'source_values' not in row and row.get('group') not in ('标题／段标','画面字幕','备注'):
+        if d.get('kind')!='media' and 'source_values' not in row and not row.get('role_disposition') and row.get('group') not in ('标题／段标','画面字幕','备注'):
             name,spoken,direction=delivery.fields(d['lines'][row['line']][row['a']:row['b']],row['role'],row)
             row['role']=name
             if not row.get('prompt_version'):row['note']=direction

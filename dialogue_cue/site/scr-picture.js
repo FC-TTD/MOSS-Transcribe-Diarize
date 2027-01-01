@@ -23,7 +23,7 @@ window.ScrPicture=(()=>{
   }
   return r;
  }
- async function resolve(base,file,reel='',localOnly=false,signal,known=null){
+ async function resolve(base,file,reel='',localOnly=false,signal,known=null,lightweight=false){
   if(!file?.name)return;
   const query=reel?'reel='+encodeURIComponent(reel)+'&':'';
   const info=localOnly?null:known||await (await read(base+'/picture-info?'+query,signal)).json();
@@ -33,7 +33,7 @@ window.ScrPicture=(()=>{
    const [num,den=1]=meta.fps.split('/').map(Number);
    const endpoint=local?localOrigin+'/picture-chunk?':base+'/picture-chunk?'+query;
    return {meta,local,step:meta.frames*den/num,
-    chunk:endpoint+'version='+encodeURIComponent(meta.version)+'&index='};
+    chunk:endpoint+'version='+encodeURIComponent(meta.version)+(lightweight&&!local?'&lightweight=true':'')+'&index='};
   }
   const remote=plan(info,false);
   if(localToken){

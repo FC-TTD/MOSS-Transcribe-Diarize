@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from time import perf_counter
 from unittest.mock import patch
 from urllib.parse import urlparse
 import zipfile
@@ -1287,6 +1288,9 @@ def test_candidate_approval(tmp_path,entry):
             return r.fulfill(content_type='text/html',body=(TRIAL/'document.html').read_text().replace(
                 '<template id="scrCastPlaceholder"></template>',(SITE/'scr-cast-panel.html').read_text()
                 ).replace('<title>','<meta name="ttd-scr-workspace" content="1"><title>'))
+        if name=='json' and '/recording-document/' in r.request.url:
+            with patch.object(service.scr_workspace,'enabled',return_value=True):
+                return r.fulfill(json=service.rec_script_document(job,False,'json'))
         if name=='workspace':
             return r.fulfill(json=dict(service.editor_view(job,True),scr_delivery=dict(project=TASK),scr_role='editor',
                 scr_account='fiction',scr_scenario='foreign',scr_analysis='ready',scr_fixed_script=True,scr_preview_mp4=True))
@@ -1311,6 +1315,16 @@ def test_candidate_approval(tmp_path,entry):
         frame=page.frame_locator('iframe[src*="source-review"]')
         mark=frame.locator('#manuscriptText [data-cue="1"]').first
         mark.wait_for()
+        assert page.locator('#docRange .railHeadTools .rangeZoomSlider').is_visible()
+        assert page.locator('#docRange .railEditTools #exitCandidate').count()==1
+        source_line=frame.locator('#manuscriptText [data-seek-source="2"]')
+        source_line.wait_for()
+        box=source_line.bounding_box()
+        started=perf_counter()
+        page.mouse.click(box['x']+box['width']-6,box['y']+box['height']/2)
+        page.wait_for_function('!media.seeking && stamp(now())==="00:00:08:00"')
+        print('原文空白定位毫秒',round((perf_counter()-started)*1000))
+        assert not writes
         lane=page.locator('#docRange .rangeLane[data-row="1"]')
         assert lane.get_attribute('data-review-state')=='candidate'
         pair=page.evaluate("trackInterval(1)")
@@ -1352,3 +1366,18 @@ def test_candidate_approval(tmp_path,entry):
         page.wait_for_function('!media.seeking && now()===90')
         assert lane.get_attribute('data-review-state')=='approved'
         page.screenshot(path=tmp_path/'compact.png')
+        lane=page.locator('#docRange .rangeAxis')
+        before=lane.bounding_box()
+        page.evaluate("$('exitCandidate').hidden=false")
+        assert lane.bounding_box()==before
+        page.evaluate("$('exitCandidate').hidden=true")
+        page.locator('#subView').click()
+        paper=page.locator('#scheduleDelivery tbody tr').filter(has_text='再见。').first
+        paper.wait_for()
+        cell=paper.locator('td').last
+        bounds=cell.bounding_box()
+        started=perf_counter()
+        page.mouse.click(bounds['x']+bounds['width']-4,bounds['y']+bounds['height']/2)
+        page.wait_for_function('!media.seeking && stamp(now())==="00:00:08:00"')
+        print('交付空白定位毫秒',round((perf_counter()-started)*1000))
+        assert paper.get_attribute('aria-current')=='true'

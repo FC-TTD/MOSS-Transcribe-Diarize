@@ -95,8 +95,16 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         if path == "rec-receipt":
             return r.fulfill(json=dict(project="mock",submitted=3,adopted=3,
                 adoption=dict(version=3,name="录音乙",at=1797312000)) if posts else dict(project="mock"))
+        if path == "projects":
+            return r.fulfill(json=dict(projects=[
+                dict(id="mock", parent_id="series", name="第 1 集", ready=True, job="a"*32),
+                dict(id="next", parent_id="series", name="第 2 集", ready=True, job="c"*32),
+                dict(id="elsewhere", parent_id="another", name="其他剧集", ready=True, job="b"*32),
+            ]))
         if path == "workspace":
-            return r.fulfill(json=data)
+            result = dict(data, id="c"*32, title="另一集台本",
+                          scr_delivery=dict(project="next")) if "/"+("c"*32)+"/" in r.request.url else data
+            return r.fulfill(json=result)
         if path == "submissions" and r.request.method == "POST":
             posts.append(r.request.post_data_json)
             return r.fulfill(
@@ -264,20 +272,35 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         second.press("Tab")
         page.locator("#closeQC").click()
         page.reload()
+        page.locator("#mediaMenuToggle").click()
         page.locator("#reelPlaylist").select_option("1")
         page.wait_for_function("qcSeek===null && stamp(now())==='02:00:00:12'")
+        assert page.locator('#qcSourceChoice input[value="original"]').is_checked()
         assert page.locator("#sourceHeader button,#sourceHeader a").count() == 0
-        # Transparent native selector spans both the disclosure and the whole filename.
         for scheme, width in (("light", 1360), ("dark", 390)):
             page.emulate_media(color_scheme=scheme)
             page.set_viewport_size(dict(width=width, height=900))
-            page.wait_for_function("reelText.textContent.startsWith('R2')")
-            assert page.locator("#reelLine").evaluate("""el=>{
-                const box=el.getBoundingClientRect(), pick=el.querySelector('select');
-                return box.width>30 && box.right<=innerWidth && getComputedStyle(pick).opacity==='0'
-                  && [3, box.width/2, box.width-2].every(x=>document.elementFromPoint(box.x+x,box.y+box.height/2)===pick)
-            }""")
+            assert page.locator("#mediaMenuName").inner_text() == "R2.mp4"
+            assert page.locator("#reelPlaylist").is_visible()
+            assert page.locator("#qcImportDialog #qcReviewFiles").is_visible()
+            assert page.locator("#mediaMenuPanel").evaluate("el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth}")
             page.screenshot(path=D / f"playlist-{scheme}.png")
+        assert page.locator("#mediaEpisodes option").all_text_contents() == ["第 1 集", "第 2 集"]
+        menu_writes = []
+        page.on("request",lambda req:menu_writes.append(req.url) if req.method!="GET" else None)
+        alias = D/"R2-local.mp4"
+        shutil.copyfile(D/"clocks/R2.mp4",alias)
+        page.locator("#menuMediaFile").set_input_files(str(alias))
+        page.locator("#mediaMenuStatus").filter(has_text="未上传").wait_for()
+        page.wait_for_function("media.src.startsWith('blob:') && !media.seeking")
+        assert page.evaluate("stamp(now())") == "02:00:00:12"
+        assert page.locator("#mediaMenuName").inner_text() == "R2-local.mp4"
+        assert page.locator("#qcVideoSource").is_checked()
+        page.locator("#restoreMenuMedia").click()
+        page.wait_for_function("media.src.includes('reel-video?asset=2') && !media.seeking")
+        assert page.evaluate("stamp(now())") == "02:00:00:12"
+        assert not menu_writes
+        page.locator("#qcImportDialog").press("Escape")
         assert page.locator('#scrNotify').is_visible()
         assert page.locator('#scrNotify').get_attribute('href')=='./?task=mock&panel=notify'
         # A watermarked local encode uses the project clock even if its own
@@ -366,4 +389,8 @@ def test_local_reels_and_one_click_delivery(tmp_path):
         assert result["immediate"] and result["pending"]==1, result
         assert result["writes"]==[["foreign_review","line-1",result["initial"]],
                                    ["accept_match","line-2",result["initial"]+1]]
+        page.locator("#mediaMenuToggle").click()
+        page.locator("#mediaEpisodes").select_option("c"*32)
+        page.locator("#name").filter(has_text="另一集台本").wait_for()
+        assert page.evaluate("key") == "c"*32
         assert not errors, errors

@@ -58,18 +58,20 @@ def describe(source):
     return inspect(stamp(source))
 
 
-def command(path, info, index):
+def command(path, info, index, *, lightweight=False):
     unit = info['frames'] / Fraction(info['fps'])
     start = float(index * unit)
     length = min(float(unit), info['seconds'] - start)
     if index < 0 or length < .00001:
         raise HTTPException(416, '播放位置超出当前卷')
+    width, height = (960, 540) if lightweight else (1280, 720)
+    maximum, buffer = ('1400k', '1600k') if lightweight else ('3500k', '4000k')
     args = ['ffmpeg', '-nostdin', *_INPUT, '-threads', '2', '-ss', f'{start:.9f}',
             '-i', str(path), '-t', f'{length:.9f}', '-map', '0:V:0', '-map_metadata', '-1',
-            '-map_chapters', '-1', '-vf', 'scale=w=min(1280\\,iw):h=min(720\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2',
+            '-map_chapters', '-1', '-vf', rf'scale=w=min({width}\,iw):h=min({height}\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2',
             '-c:v', 'libx264', '-threads:v', '2', '-preset', 'veryfast', '-tune', 'zerolatency',
             '-pix_fmt', 'yuv420p', '-profile:v', 'main', '-level:v', '3.1',
-            '-crf', '21', '-maxrate', '3500k', '-bufsize', '4000k', '-sc_threshold', '0', '-g', str(info['frames'])]
+            '-crf', '21', '-maxrate', maximum, '-bufsize', buffer, '-sc_threshold', '0', '-g', str(info['frames'])]
     if info['audio']:
         # FLAC has no encoder priming. An independently decoded fragment starts on
         # its first sample, even for a consonant or impact exactly at the splice.
@@ -78,7 +80,7 @@ def command(path, info, index):
     return args + ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1']
 
 
-async def fragment(source, version, index, request):
+async def fragment(source, version, index, request, *, lightweight=False):
     if not 0 <= index < 100000:
         raise HTTPException(416, '播放位置超出当前卷')
     if not _slots.acquire(blocking=False):
@@ -89,7 +91,7 @@ async def fragment(source, version, index, request):
         info = await asyncio.to_thread(inspect, identity)
         if not version or info.get('version') != version:
             raise HTTPException(409, '视频版本已变化，请刷新素材管理')
-        args = command(source, info, index)
+        args = command(source, info, index, lightweight=lightweight)
         process = await asyncio.create_subprocess_exec(
             *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         data = bytearray()

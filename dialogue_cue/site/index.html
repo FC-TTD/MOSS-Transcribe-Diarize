@@ -443,7 +443,7 @@ function showRow(i,keepTrack=false){
  const raw=row.spans?cueText(row):job.lines[row.line];selected=[row.a,row.b];
  el('source').hidden=!!row.spans;el('extra').hidden=!!row.spans;
  el('source').value=raw;el('source').setSelectionRange(...selected.map(n=>[...raw].slice(0,n).join('').length));
- excerpt();el('reviewWords').value=row.review_text??cueText(row);el('reviewNote').value=row.note||'';el('role').value=roleText(i);el('tin').value=row.in||'';el('tout').value=row.out||'';
+ excerpt();el('reviewWords').value=row.review_text??cueText(row);el('reviewNote').value=row.note||'';el('role').value=row.role_disposition?'':roleText(i);el('role').placeholder=row.role_disposition?roleText(i):'';el('tin').value=row.in||'';el('tout').value=row.out||'';
  el('why').textContent=CueTools.recognitionLabel(row.reason);updateTarget();mediaRange();if(embedded&&!keepTrack)parent.selectSourceRow?.(i);
 }
 function excerpt(){el('excerpt').textContent=row.spans?cueText(row):[...job.lines[row.line]].slice(...selected).join('')}
@@ -586,7 +586,8 @@ let rowNodes = new Map(), segmentNodes = [], timedRows = [], highlighted = new S
 let lastFilm='', lastBook='', selectedNode=null, frameHandle=null;
 
 function roleText(i){
- const r=job.rows[i],role=r.role||job.role_hints?.[i]||'',delivery=r.delivery||job.delivery_hints?.[i];
+ const r=job.rows[i];
+ const role=({non_role:'非角色',unnamed:'未注明角色'})[r.role_disposition]??(r.role||job.role_hints?.[i]||'');
  return role;
 }
 function cueText(r){
@@ -1129,7 +1130,8 @@ function chooseLane(action,context,heading='',headingLine=null){
    });
    counts.push(...[...local].sort(([a,n],[b,m])=>m-n||a.localeCompare(b,'zh')));
   }
-  const roleFields=CueTools.roleFields(sortForm,heading||roleText(context)||'',counts,job);
+  const row=embedded && context!=null ? job.rows[context] : null;
+  const roleFields=CueTools.roleFields(sortForm,row?.role_disposition?'':heading||roleText(context)||'',counts,job,row);
   payload=()=>[context,{...roleFields(),heading_line:headingLine}];
  }else{
   const excerpt=node('blockquote','',context.quote);sortForm.append(excerpt);
@@ -1140,8 +1142,8 @@ function chooseLane(action,context,heading='',headingLine=null){
   payload=()=>[Number(target.value),context];
  }
  const bar=node('div','sortActions'),cancel=node('button','','取消'),ok=node('button','primary',action==='bind_role'?'保存':'加入备注');cancel.type='button';cancel.onclick=()=>sorter.close();bar.append(cancel,ok);sortForm.append(bar);
- const msg=node('small');sortForm.append(msg);
- sortForm.onsubmit=async e=>{e.preventDefault();const [idx,extra]=payload();ok.disabled=true;try{if(await manuscript.keepPosition(()=>changeRow(action==='bind_role'&&idx==null?'heading_role':action,idx,null,null,extra))){sorter.close()}else msg.textContent=el('topnote').textContent}finally{ok.disabled=false}};
+ const msg=node('small');msg.setAttribute('role','status');sortForm.append(msg);
+ sortForm.onsubmit=async e=>{e.preventDefault();if(ok.disabled)return;const [idx,extra]=payload();ok.disabled=true;msg.textContent='正在保存…';try{if(await manuscript.keepPosition(()=>changeRow(action==='bind_role'&&idx==null?'heading_role':action,idx,null,null,extra))){sorter.close()}else msg.textContent=el('topnote').textContent}finally{ok.disabled=false}};
  if(embedded&&action==='bind_role'){
   const hostFrame=window.frameElement;
   hostFrame.classList.add('rolePickerOpen');

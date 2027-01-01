@@ -34,7 +34,7 @@ def workspace(job, view, text_of, source_review=False):
         kind = raw.get('kind')
         if raw['status'] == 'merged' or (raw['status'] == 'excluded' and kind not in ('note', 'screen_caption')):
             continue
-        role = raw.get('role') or view['role_hints'].get(index, '')
+        role = '' if raw.get('role_disposition') else (raw.get('role') or view['role_hints'].get(index, ''))
         if kind == 'screen_caption':
             group = '画面字幕'
         elif kind == 'note':
@@ -47,7 +47,7 @@ def workspace(job, view, text_of, source_review=False):
         elif view['delivery_hints'].get(index) or dt.VOICE.search(role):
             group = '旁白／心声'
         else:
-            group = '对白' if role else '正文'
+            group = '对白' if role or raw.get('role_disposition') == 'unnamed' else '正文'
         row = dict(raw, source=index, group=group, role=role)
         if raw.get('spans') or 'subtitle_text' in raw:
             row['corrected_text'] = raw.get('subtitle_text', text_of(job, raw))
@@ -146,6 +146,8 @@ def apply(job, work, initial, action, body, text_of, split_source, label):
         if action=='line' and i==idx:
             if entry.get('note','')!=prior.get('note',''):row['literal_note']=True
             row.update(role=entry['role'],note=entry.get('note',''),note_edited=True)
+            if entry['role']:
+                row.pop('role_disposition',None)
             if entry['role']!=prior['role']:
                 row.pop('speaker_parts',None)
                 row.update(bound_role=True,role_conflict=not bool(entry['role']))

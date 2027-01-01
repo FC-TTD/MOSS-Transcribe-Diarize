@@ -36,11 +36,12 @@ def slate(tmp_path):
     return path
 
 
-def test_sync_at_starts_ends_and_after_seek(slate):
+@pytest.mark.parametrize('lightweight',[False,True])
+def test_sync_at_starts_ends_and_after_seek(slate,lightweight):
     info=picture.describe(slate)
     index_files=list(slate.parent.iterdir())
     for i,frame in [(0,0),(3,47),(4,0),(1,1),(2,24)]:
-        response=asyncio.run(picture.fragment(slate,info['version'],i,Client()))
+        response=asyncio.run(picture.fragment(slate,info['version'],i,Client(),lightweight=lightweight))
         assert 'no-store' in response.headers['cache-control']
         mp4=response.body
         def read(*args):

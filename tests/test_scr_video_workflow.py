@@ -98,6 +98,14 @@ def test_generated_dialogue_with_optional_roles(tmp_path,monkeypatch,extension,l
     assert len(anonymous['cues'])==4 and anonymous['normalized_document']
     assert all(role['is_subtitle'] for role in anonymous['characters'])
     assert set(s.scr_delivery.display_roles(anonymous).values())=={''}
+    for i, disposition in [(2,'unnamed'),(3,'non_role')]:
+        edit(i,'bind_role',role_disposition=disposition)
+        saved=s.record(JOB)
+        view=s.editor_view(saved)
+        row=next(row for row in view['rows'] if row['source']==i)
+        assert row['role_disposition']==disposition and not row['role']
+        assert saved['lines'][i]==segments[i]['text']
+    assert not s.record(JOB).get('role_library')
     edit(1,'book_words',text='小周，你先下楼。')
     for i,name in enumerate(['周队','周队','小周','值班员']):
         rows=s.formal_view(s.record(JOB))['rows']
@@ -113,6 +121,7 @@ def test_generated_dialogue_with_optional_roles(tmp_path,monkeypatch,extension,l
 
     current=s.record(JOB)
     assert current['rows'][1]['subtitle_text']=='小周，你先下楼。'
+    assert not any(r.get('role_disposition') for r in current['rows'])
     assert current['lines'][1]==segments[1]['text']
     assert len(s.formal_view(current)['rows'])==4
     s.confirm_recording(JOB,dict(revision=current['revision']),request)
