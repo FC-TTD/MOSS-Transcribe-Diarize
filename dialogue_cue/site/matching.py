@@ -86,8 +86,11 @@ PERFORMANCE_GUIDANCE = """本版 quote 须覆盖同一发言的完整连续原�
 
 DUBBING_PROMPT = """你为译制片导演逐行对本。script 是有稳定行号的中文配音台本；script_reference 给出角色和相对画面秒数。
 speech 是带 segment_index、起止秒数、英语等原声和中文参考译文的语音段。结合原声、同一轮发言、原稿时间和相邻对白选择语音段。
-对每个 script 行号返回 {"lines":[{"line":整数,"parts":[{"ids":[连续的语音段编号],"fit":"equivalent"}]}]}。
+对每个 script 行号返回 {"lines":[{"line":整数,"parts":[{"ids":[连续的语音段编号],"fit":"equivalent","meaning_difference":0}]}]}。
 每行一个整句判断。一句可跨多个连续语音段。只使用给出的行号和段编号。原台本逐字保留，由系统按行号关联。
+meaning_difference 为 0 到 100 的整数，按核心意思改变的百分比估计，不能用字面重合率。结合原声和译文判断，参考译文可能误听人名。
+对应时段明确时，差异不超过 50% 的译配创作判 equivalent，超过 50% 判 adapted。核心意思反转属于超过 50%。无对应语音返回空 parts，不猜测。
+同一处原声的祝福、问候或告别，即使创作性增减称呼或衔接词，只要主要意图保留，也应匹配。仅个别词相同但主要意思不同仍判 adapted。
 equivalent 表示大意一致。只要核心行动、事实、意图或所回答的问题相同，即使逐字不一致、换了句式或省略非关键细节，也判 equivalent。时间接近可辅助区分同义或重复台词。
 称呼、表演提示（气、笑、停顿）、催促或礼貌词、语序、增减衔接词、口语化、非关键细节以及本土化表达可以不同。
 adapted 表示核心意思明显改变，例如把同意说成拒绝、改变关键动作对象、问的或答的是另一件事。仍给出实际对应时段供导演回听。
@@ -299,6 +302,14 @@ def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True,
                 r = dict(line=i,a=a,b=cursor,role=role,ids=ids,status='review',reason='请定位或核对')
                 if references is not None:
                     r['fit']=part.get('fit')
+                    # A meaning judgement is valid only for the model's own
+                    # unambiguous link. Keep older cached answers compatible.
+                    difference=part.get('meaning_difference')
+                    if 'meaning_difference' in part:
+                        if type(difference) is not int or not 0<=difference<=100:
+                            r['fit']='invalid'
+                        elif difference>50:
+                            r['fit']='adapted'
                     r['semantic_ids']=tuple(ids)
                 if performance and isinstance(part.get('performance'), list):
                     r['performance'] = [{'quote':m['quote'], 'role':m.get('role','')}
@@ -313,7 +324,7 @@ def align(lines, segments, rate, drop, offset, call=ask, semantic_guidance=True,
                     if 0 <= start < end and math.isfinite(end):
                         r['in'] = clock(offset+math.floor(Fraction(str(start))*rate),rate,drop)
                         r['out'] = clock(offset+math.ceil(Fraction(str(end))*rate),rate,drop)
-                        if (role or script_speakers is not None) and (part.get('fit')=='equivalent' if references is not None else part.get('certain') is True):
+                        if (role or script_speakers is not None) and (r.get('fit')=='equivalent' if references is not None else part.get('certain') is True):
                             r.update(status='ready',reason='')
                 rows.append(r)
             else:

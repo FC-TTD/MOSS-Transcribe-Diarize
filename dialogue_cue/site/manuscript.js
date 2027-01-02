@@ -3,6 +3,16 @@ const manuscript = (() => {
  const page=el('manuscript'),text=el('manuscriptText'),rail=el('marginNotes'),context=el('bookContext');
  const paper=el('bookPaper');
  const picks=new Set(), marks=new Map(),expandedHistory=new Set();
+ text.addEventListener('click',event=>{
+  if(!embedded||!CueTools.isRowBackground(event)||event.target.closest('mark,.sourceInk'))return;
+  const paragraph=event.target.closest('p');
+  const row=event.target.closest('[data-seek-source]')||paragraph?.querySelector(':scope > [data-seek-source]');
+  const source=row?.dataset.seekSource;
+  if(source===undefined)return;
+  const index=Number(source);
+  if(!job.rows[index]||saving||savingFields)return;
+  clear();openSourceCue(index);
+ });
  let selection=null, playing=null, revision=null;
  let playbackKey=null,playbackMarks=[];
  function syncRailPlayback(rows,running){
@@ -15,7 +25,7 @@ const manuscript = (() => {
   for(const row of rows){
    const key=CSS.escape(String(row.added_id??row.source));
    const selector=row.screen_hint?'[data-hint-owner="'+key+'"]':row.added_id?'[data-added-id="'+key+'"]':'[data-cue="'+key+'"]';
-   playbackMarks.push(...paper.querySelectorAll(selector));
+   playbackMarks.push(...(!row.screen_hint&&!row.added_id?marks.get(row.source)||[]:paper.querySelectorAll(selector)));
    if(!row.screen_hint)playbackMarks.push(...paper.querySelectorAll('[data-hint-owner="'+key+'"]'));
   }
   for(const mark of playbackMarks)mark.classList.add('bookAir');
@@ -62,8 +72,8 @@ const manuscript = (() => {
   '标为角色':['speakerRole','标为角色','#326653'],
   '标为台词':['check','标为台词','#26734c'],
   '非台词':['exclude','非台词','#86602e'],
-  '对齐原声':[CueTools.alignTimingIcon,'对齐原声','#305946'],
-  '修改':['editWords','修改','#285d9c'],
+  '改词':['editWords','改词','#285d9c'],
+  '拆句':['splitCue','拆句','#305946'],
   '上屏提示':['commentAdd','上屏提示','#8047a1'],
   '工作备注':[CueTools.workNoteIcon,'工作备注','var(--work-note-ink)'],
   '移除':['trash','移除','#a6413c'],
@@ -74,7 +84,6 @@ const manuscript = (() => {
   const [symbol,caption,color]=actions[label],b=button(label,run);
   b.replaceChildren(typeof symbol==='function'?symbol():icon(symbol),node('span','',caption));b.title=caption;b.setAttribute('aria-label',caption);
   if(symbol===CueTools.workNoteIcon)b.classList.add('workNoteAction');
-  if(symbol===CueTools.alignTimingIcon)b.firstElementChild.classList.add('ico');
   b.style.setProperty('--action-ink',color);return b;
  }
  function noteForSelection(excerpt){
@@ -121,6 +130,14 @@ const manuscript = (() => {
  }
  async function classify(dialogue,i=null){
   const excerpt=selection;
+  if(dialogue&&i!=null&&!excerpt&&embedded&&CueTools.pendingCandidate(job.rows[i])&&parent.approveSourceCandidate){
+   const accepted=await keepPosition(()=>parent.approveSourceCandidate(i,job.rows[i].cue_id,job.revision));
+   if(accepted!==null){
+    if(accepted){clear();prompt('已标为台词，可撤销')}
+    else prompt(parent.document.getElementById('message')?.textContent||'请先完成当前编辑');
+    return;
+   }
+  }
   const ok=await keepPosition(()=>dialogue?stageCandidate(i,excerpt):changeRow('book_non_dialogue',i,null,null,excerpt||{}));
   if(!ok){prompt(el('topnote').textContent);return}
   clear();
@@ -158,21 +175,13 @@ const manuscript = (() => {
      }));
     }else context.append(tool('非台词',()=>classify(false,i)));
    }else{
-    if(job.scr_scenario==='foreign'&&document.body.classList.contains('scrSourcePanel')){
-     const timing=r.foreign_align,matched=timing&&r.in===timing.in&&r.out===timing.out;
-     const align=tool('对齐原声',async()=>{
-      align.disabled=true;
-      try{if(!await window.alignForeignReview(i))prompt(el('topnote').textContent||'本句时码未保存')}
-      finally{if(align.isConnected)align.disabled=false}
-     });
-     align.disabled=!timing||Boolean(matched)||!parent.canRestoreTrackMark?.();
-     if(!timing)align.title='本句没有可对齐的原声时段';
-     else if(matched)align.title='本句时码已与原声对齐';
-     else align.title='对齐原声 · '+timing.in+' – '+timing.out;
-     context.append(align);
-    }else context.append(tool('非台词',()=>classify(false,i)));
-    context.append(tool('修改',()=>editBookWords(i)),
+    const split=tool('拆句',()=>command('split'));
+    split.disabled=Array.from(r.review_text??cueText(r)).length<2||Boolean(embedded&&!parent.canRestoreTrackMark?.());
+    context.append(tool('改词',()=>editBookWords(i)),split,
      tool('上屏提示',()=>editLaneNote(i)),tool('工作备注',()=>workNote(r)),tool('移除',()=>command('delete')));
+    if(job.scr_scenario!=='foreign'||!document.body.classList.contains('scrSourcePanel')){
+     context.append(tool('非台词',()=>classify(false,i)));
+    }
     if(r.reason==='台词待定位确认'||!r.in||!r.out)context.append(node('span','bookLocateHint','需定位'));
    }
   }else if(picks.size){
@@ -195,11 +204,11 @@ const manuscript = (() => {
    const anchor=anchors.get(b.dataset.anchor);
    const hidden=!anchor||Boolean(anchor.closest('.roleFiltered'));
    if(b.hidden!==hidden)b.hidden=hidden;
-   if(!hidden)visible.push([b,b.hasAttribute('data-foreign-review')?anchor.querySelector('.sourceDialogueCell')||anchor:anchor]);
+   if(!hidden)visible.push([b,b.matches('[data-foreign-review],[data-video-row]')?anchor.querySelector('.sourceDialogueCell')||anchor:anchor]);
   }
   const heights=new Map();
   for(const [card,anchor] of visible){
-   if(!card.hasAttribute('data-foreign-review'))continue;
+   if(!card.matches('[data-foreign-review],[data-video-row]'))continue;
    const paragraph=anchor.closest('p');
    if(!paragraph)continue;
    const offset=anchor.getBoundingClientRect().top-paragraph.getBoundingClientRect().top;
@@ -234,12 +243,13 @@ const manuscript = (() => {
   roleBadge(badge,name,target,n);
  }
  function roleBadge(badge,name,target,headingLine=null){
+  if(headingLine==null&&job.rows[target]?.role_disposition)badge.textContent=name;
   badge.classList.add('bookRole');CueTools.colorBadge(badge,name,job);
-  badge.tabIndex=0;badge.setAttribute('role','button');badge.setAttribute('aria-label','绑定角色 · '+name);
+  badge.tabIndex=0;badge.setAttribute('role','button');badge.setAttribute('aria-label','绑定角色 · '+(name||'未注明角色'));
   badge.onclick=e=>{
    if(!getSelection().isCollapsed&&e.detail)return;
    getSelection().removeAllRanges();clear();
-   chooseLane('bind_role',target,name,headingLine);
+   chooseLane('bind_role',target,name||job.rows[target]?.video_hint?.name,headingLine);
   };
   badge.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();badge.click()}};
  }
@@ -352,6 +362,8 @@ const manuscript = (() => {
     return;
    }
    const chars=[...line],items=spans[n];
+   const seek=items.find(span=>!span.note&&!span.added&&cue(span.i)&&(job.rows[span.i].in||job.rows[span.i].reference_interval));
+   if(seek)lineNode.dataset.seekSource=seek.i;
    const role=sheet?.table?null:items.filter(s=>!s.added&&!s.margin).map(s=>roleText(s.i)).filter(Boolean).find(name=>line.trimStart().startsWith(name+'：')||line.trimStart().startsWith(name+':'));
    const actorStart=role?[...line.slice(0,line.indexOf(role))].length:0,actorEnd=role?actorStart+[...role].length:0;
    const cuts=[...new Set([0,actorStart,actorEnd,chars.length,...(sheet?.table?scrSourceTable.positions(line):[]),...items.flatMap(s=>[s.a,s.b])])].sort((a,b)=>a-b);
@@ -378,6 +390,7 @@ const manuscript = (() => {
     const r=job.rows[hit?.i],perf=addition?.note||hit.note;
     const m=node('mark',perf?'bookPerformance':hit.unmarked?'bookNonDialogue':CueTools.pendingCandidate(r)?'bookPending':'bookMatched',value);
     m.tabIndex=0;
+    if(!perf&&r.role_disposition==='non_role')m.title='非台词';
     if(perf){
      lineNode.append(m);
      m.dataset.hintOwner=addition?.added.added_id??hit.i;
@@ -398,6 +411,28 @@ const manuscript = (() => {
      continue;
     }
     m.dataset.cue=hit.i;
+    // Preserve the original text nodes for verbatim selections and comment offsets.
+    if(job.scr_scenario==='video'&&r.revised&&r.review_text&&!marks.has(hit.i)){
+     m.dataset.corrected=r.review_text;
+     m.setAttribute('aria-label',r.review_text+'，原声转写：'+cueText(r));
+    }
+    if(job.scr_scenario==='video'&&embedded&&job.scr_role!=='reader'){
+     m.addEventListener('dblclick',event=>{
+      if(parent.canRestoreTrackMark?.()===false||r.spans||lineNode.querySelector('.videoEdit'))return;
+      event.preventDefault();getSelection().removeAllRanges();clear();
+      const input=node('textarea','videoEdit');input.setAttribute('aria-label','修改本句台词');
+      input.value=r.review_text??cueText(r);input.maxLength=12000;
+      const cancel=()=>{m.hidden=false;form.remove();positionNotes()};
+      const form=node('span','');form.append(input,button('取消',cancel),button('保存',async()=>{
+       if(!input.value.trim()||input.disabled)return;
+       input.disabled=true;
+       try{await manuscript.keepPosition(()=>changeRow('book_words',hit.i,null,null,{text:input.value}))}
+       finally{input.disabled=false}
+      }));
+      input.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape')cancel();if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.lastChild.click()}};
+      m.hidden=true;m.after(form);input.focus();positionNotes();
+     });
+    }
     if(r.reason==='对白语义匹配')m.title='语义匹配';
     if(!marks.has(hit.i))marks.set(hit.i,[]);marks.get(hit.i).push(m);lineNode.append(m);
     m.onmousedown=e=>{if(e.shiftKey||e.ctrlKey||e.metaKey)e.preventDefault()};
@@ -437,7 +472,7 @@ const manuscript = (() => {
    if(sheet?.table){
     scrSourceTable.cells(lineNode,line,n+1,sheet.header);
     const cell=scrSourceTable.roleCell(lineNode,sheet.header);
-    const target=items.find(span=>!span.note&&!span.added&&cue(span.i));
+    const target=items.find(span=>!span.note&&!span.added&&(cue(span.i)||job.rows[span.i].role_disposition==='non_role'));
     const headingCell=job.scr_scenario==='original'&&heading&&line!==sheet.header&&
      [...lineNode.children].find(part=>part.textContent.trim().split(/[（(【\[［:：]/,1)[0].trim()===heading||Boolean(job.heading_names?.[n]&&part.textContent.trim()));
     if(headingCell){
@@ -463,7 +498,12 @@ const manuscript = (() => {
    else (tails.get(target)||target).after(slot);
    tails.set(target,slot);insertionSlots.set(n.added.added_id,slot);
   }
-  if(sheet?.table)scrSourceTable.filterSource(text,sheet.header)?.addEventListener('change',positionNotes);
+  if(sheet?.table)scrSourceTable.filterSource(text,sheet.header,(cell,i,row)=>{
+   if(!job.rows[i])return;
+   const badge=scrSourceTable.roleLabel(cell);
+   row.dataset.filterRole=badge.textContent.trim();
+   roleBadge(badge,roleText(i),i);
+  })?.addEventListener('change',positionNotes);
   marginItems=notes;
   if(noteProject!==key||noteRevision!==job.revision){
    if(noteProject!==key){personalNotes={};personalRanges={}}
@@ -526,7 +566,13 @@ const manuscript = (() => {
    const card={anchor,personal:[]};cards.push(card);register(card);return card;
   }
   if(document.body.classList.contains('scrSourcePanel')){
+   const workflow=embedded?parent.scrSourceWorkflow?.():'';
+   const videoEvidence=job.scr_scenario==='video'&&(!workflow||workflow==='video');
    job.rows.forEach((row,i)=>{
+    if(videoEvidence&&['review','ready'].includes(row.status)){
+     const card=forCue.get(row.cue_id)??addCard(row.line);
+     forCue.set(row.cue_id,card);card.videoRow=i;
+    }
     if(!row.foreign_review)return;
     const card=forCue.get(row.cue_id)??addCard(row.line);
     forCue.set(row.cue_id,card);
@@ -563,8 +609,32 @@ const manuscript = (() => {
   }
   function renderCard(card){
    const upper=card.item&&sharedComment(card.item);
-   if(!card.personal.length&&!card.history&&card.review==null)return upper;
+   if(!card.personal.length&&!card.history&&card.review==null&&card.videoRow==null)return upper;
    const wrap=node('div','marginComment noteCard');wrap.dataset.anchor=card.anchor;
+   if(card.videoRow!=null){
+    wrap.dataset.videoRow=card.videoRow;
+    const i=card.videoRow,r=job.rows[i],hint=r.video_hint||{};
+    const done=Boolean(r.bound_role||r.role_edited);
+    const box=node('div','videoEvidence');box.dataset.done=String(done);
+    box.append(node('strong','',done?(r.role_disposition?roleText(i):r.role?'已确认 · '+r.role:'已确认 · 无角色'):hint.name?'候选 · '+hint.name:hint.speaker_group?'说话人 '+hint.speaker_group:'角色可留空'));
+    if(!done)box.append(node('small','',hint.reason||'可直接交接，也可补充角色'));
+    const play=(label,source)=>button(label,event=>{
+     const bounds=window.frameElement.getBoundingClientRect(),at=event.currentTarget.getBoundingClientRect();
+     parent.previewDialogue?.(source,bounds.left+(event.detail?event.clientX:at.left+at.width/2),
+         bounds.top+(event.detail?event.clientY:at.bottom),event.currentTarget);
+    });
+    if(r.in&&r.out)box.append(play('查看片段',i));
+    if(hint.name&&!done){
+     const evidence=job.rows.findIndex(row=>row.ids?.includes(hint.segment));
+     if(evidence>=0&&evidence!==i)box.append(play('查看依据',evidence));
+    }
+    if(job.scr_role!=='reader'&&parent.canRestoreTrackMark?.()!==false){
+     box.append(button(done?'修改角色':'确认角色',()=>chooseLane('bind_role',i,r.role||hint.name||'')));
+     if(!done||r.role)box.append(button('无角色',()=>manuscript.keepPosition(()=>changeRow('anonymous_line',i))));
+     box.append(button('改词',()=>editBookWords(i)));
+    }
+    wrap.append(box);
+   }
    if(card.review!=null){
     const i=card.review,r=job.rows[i],options=r.foreign_review,issues=node('div','reviewIssues');
     wrap.dataset.foreignReview='';
@@ -702,14 +772,14 @@ const manuscript = (() => {
  function focus(i,scroll=true){
   if(!embedded||!marks.has(i))return;
   dismissed=false;refresh();
-  if(!choosing&&scroll&&!page.hidden&&el('centerFollow').getAttribute('aria-pressed')!=='false')marks.get(i)[0].scrollIntoView({block:'center'});
+  if(!choosing&&scroll&&!page.hidden&&el('centerFollow').getAttribute('aria-pressed')!=='false')centerMark(marks.get(i)[0],false);
  }
  function centerPlaying(i,running=false){
   centerMark(embedded?playbackMarks[0]:marks.get(i)?.[0],running);
  }
  function centerMark(mark,running){
   if(document.body.matches('.listTools,.locating'))return;
-  CueTools.scrollFollowing(page,mark,running);
+  CueTools.scrollFollowing(page,mark,running,embedded);
  }
  el('centerFollow').addEventListener('click',()=>{
   if(el('centerFollow').getAttribute('aria-pressed')==='true')centerPlaying(playing??rowIndex);
@@ -867,9 +937,10 @@ const manuscript = (() => {
   choosing=true;
   try{return await write()}finally{page.scrollTop=top;choosing=false}
  }
- return {roleBadge,render,focus,time,fromTrack,command,noteForSelection,keepPosition,clearFind,jumpToMatch};
+ return {roleBadge,render,renderMargin,focus,time,fromTrack,command,noteForSelection,keepPosition,clearFind,jumpToMatch};
 })();
 window.manuscriptCommand=manuscript.command;
+window.refreshSourceWorkflow=()=>{if(embedded&&job?.rows)manuscript.renderMargin()};
 window.manuscriptTrack=i=>manuscript.fromTrack(i);
 
 window.clearManuscriptFind=manuscript.clearFind;

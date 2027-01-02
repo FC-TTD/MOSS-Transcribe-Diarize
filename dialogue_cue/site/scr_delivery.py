@@ -463,6 +463,10 @@ def names_table(rows, columns, parallel, language):
     return [header,*grouped]
 
 
+def display_roles(script):
+    return {r['id']:'' if r.get('is_subtitle') else r['name'] for r in script['characters']}
+
+
 def deliver(final, kind, part, language='zh', columns=None, parallel=False):
     if kind not in ('docx','xlsx') or part not in ('script','cast','crew','combined','all'):
         raise ValueError('请选择 Word 或 Excel，以及交付范围')
@@ -470,7 +474,7 @@ def deliver(final, kind, part, language='zh', columns=None, parallel=False):
     english = language=='en'
     titles = (('Dialogue','Cast','Dubbing Crew') if english else ('最终台词本','配音演员表','录音职员表'))
     script = final['script']
-    role_names = {role['id']:role['name'] for role in script['characters']}
+    role_names = display_roles(script)
     heads = ['In','Out','Role','Dialogue'] if english else ['入点','出点','角色','台词']
     dialogue = [heads, *[[cue['in'],cue.get('out','') or '',cue.get('final_role') or
                           role_names.get(cue['character'],''),text] for cue in final['cues']
@@ -478,9 +482,10 @@ def deliver(final, kind, part, language='zh', columns=None, parallel=False):
     tables = dict(zip(('script','cast','crew'),(
         dialogue,names_table(final['cast'],fields,parallel,language),names_table(final['crew'],fields,parallel,language))))
     labels = dict(zip(tables,titles))
-    data = dict(revision=script['review_edition']['revision'],rate=final['rate'],origin=final['origin'],
+    revision=final.get('task_revision') or script['review_edition']['revision']
+    data = dict(revision=revision,rate=final['rate'],origin=final['origin'],
                 title=final['title'],lines=[],edition_label=('Final v' if english else '最终版 v')+
-                str(script['review_edition']['revision'])+' · '+final['rate']+' fps',
+                str(revision)+' · '+final['rate']+' fps',
                 signoff=('Prepared by ______________    Approved by ______________    Date ______________'
                          if english else '编制 ______________　　签定 ______________　　日期 ______________'))
     name = f'final-v{data["revision"]}'

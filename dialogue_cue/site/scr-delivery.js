@@ -99,14 +99,19 @@ window.ScrDelivery = (() => {
     .reviewDirectionLog li{display:flex;flex-wrap:wrap;gap:0 8px;padding:3px 0;overflow-wrap:anywhere}
     .reviewDirectionTime{font:12px/1.45 ui-monospace,monospace}
     .reviewDirectionNote{font:12px/1.45 system-ui;color:#435e52;padding:2px 5px;border-inline-start:2px solid #a4b1a8;overflow-wrap:anywhere}
-    .reviewSheet{--source-cols: calc(11 * 0.65em + 6px) minmax(4em,16%) minmax(0,1fr);margin:8px;color:#213a30;border-inline:1px solid #d3dfd7}
+    .reviewSheet{--source-cols: calc(12ch + 14px) minmax(4em,16%) minmax(0,1fr);margin:8px;color:#213a30;border-inline:1px solid #d3dfd7}
     .reviewSheet .sourceSheetRow{cursor:pointer}
     .reviewSheet .sourceSheetCell{align-content:start}
     .reviewSheet .reviewRoleButton{cursor:pointer;font:inherit;white-space:normal;text-align:start}
     .reviewSheet .reviewRoleButton:not(.castBadge){border:1px solid #a8bcb1;padding:2px 5px}
     .reviewSheet .reviewRoleButton:focus-visible{outline:2px solid #41876a;outline-offset:2px}
-    .reviewSheet .castBadge{background:#295247;color:var(--actor-color,#fff);padding:1px 4px;border-radius:4px;font-weight:600}
-    .reviewSheet .sourceTimecode{font-size:12px;padding-inline:3px}
+    .reviewSheet .castBadge{background:var(--badge-fill,#295247);color:var(--actor-color,#fff);box-shadow:inset 0 0 0 1px var(--badge-edge,#ffffff30);padding:1px 4px;border-radius:4px;font-weight:600}
+    .reviewSheet .sourceTimecode{font:12px/1.65 ui-monospace,monospace;padding-inline:3px;white-space:nowrap}
+    @media(prefers-color-scheme:light){
+      #workspace[data-scr-desk=dubbing] .reviewToolbar{background:#e5f3fa;color:#154962;border-bottom:1px solid #bedbe9;padding:9px}
+      #workspace[data-scr-desk=dubbing] .reviewSheet .sourceSheetRow:hover{box-shadow:inset 3px 0 #3386a6}
+      #workspace[data-scr-desk=dubbing] .reviewSheet .sourceTimecode{color:#20556d}
+    }
     .reviewSheet .reviewText{border-radius:3px;box-decoration-break:clone}
     .reviewSheet [data-state=checked] .reviewText{background:#cfe7d7}
     .reviewSheet [data-state=excluded] .reviewText{color:#53675d}
@@ -191,7 +196,7 @@ window.ScrDelivery = (() => {
     .reviewDecision.reviewCueDecision{width:min(560px,94vw);max-width:94vw}
     .reviewDecision article{margin:6px 0}.reviewDecision mark{background:#ffe3a5;color:#533712}
     .reviewDecision footer{display:flex;justify-content:flex-end}
-    @media(max-width:520px){.reviewSheet{margin-inline:2px;--source-cols:calc(11 * 0.59em + 6px) minmax(3em,19%) minmax(0,1fr)}.reviewSheet .sourceSheetCell{padding-inline:3px}.reviewSheet .sourceSheetRow{grid-template-columns:1.7rem var(--source-cols)}}
+    @media(max-width:520px){.reviewSheet{margin-inline:2px;--source-cols:calc(12ch + 10px) minmax(3em,19%) minmax(0,1fr)}.reviewSheet .sourceSheetCell{padding-inline:3px}.reviewSheet .sourceSheetRow{grid-template-columns:1.7rem var(--source-cols)}}
     .reviewExport summary{cursor:pointer;font-weight:650;padding:5px 0}
     .reviewExport>details{margin-top:6px}
     .reviewExport form{display:grid;gap:6px;margin:6px 0}
@@ -204,6 +209,8 @@ window.ScrDelivery = (() => {
     .reviewExport .cast-actions{display:flex;gap:6px;flex-wrap:wrap}
     .reviewExport p{overflow-wrap:anywhere}
     .reviewExport p:empty{display:none}
+    #signedFiles:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+    #signedFiles :is(select,button){font:inherit}
     .reviewExport .exportResult{border-top:1px solid #839a8c80;margin-top:8px;padding-top:8px}
   `;
   document.head.append(css);
@@ -395,6 +402,12 @@ window.ScrDelivery = (() => {
         <div class="exportResult">
           <button id="signFinal" class="primary" type="button" hidden>确认并更新台本版本</button>
           <p id="signStatus"></p>
+          <div id="signedFiles" hidden>
+            <label>交付内容 <select id="signedScope"><option value="script">最终台词本</option><option value="combined">台本与演职员表</option><option value="all">分文件打包</option><option value="cast">配音演员表</option><option value="crew">录音职员表</option></select></label>
+            <label>表头 <select id="signedLanguage"><option value="zh">中文</option><option value="en">英文</option></select></label>
+            <button type="button" data-kind="docx">导出 Word</button>
+            <button type="button" data-kind="xlsx">导出 Excel</button>
+          </div>
 
         </div>
       </div>`;
@@ -642,7 +655,12 @@ window.ScrDelivery = (() => {
           isTiming(note.f)||Boolean(note.choice&&note.choice.action!=='retake')));
         row.dataset.state=cue.nonDialogue?'excluded':ref.status==='ready'?(cue.textConfirmed?'checked':'difference'):'pending';
         const cell=(text,cls='')=>{const n=document.createElement('span');n.className='sourceSheetCell '+cls;n.setAttribute('role','cell');n.textContent=text;row.append(n);return n};
-        cell(ref.cue_timing?.[cue.id]?.start||edit?.in||cue.source_time||cue.start||'待定位','sourceTimecode');
+        const timing=ref.cue_timing?.[cue.id];
+        const aligned=cue.findings.find(f=>['时间偏移','待定位'].includes(f.kind)&&state.decisions[f.id]?.action==='actual');
+        const [start,end]=timing?.start?[timing.start,timing.end]:edit?.in?[edit.in,edit.out]:
+          aligned?.start?[aligned.start,aligned.end]:cue.source_time?[cue.source_time,cue.source_end]:[cue.start,cue.end];
+        const clockCell=cell(start||'待定位','sourceTimecode');
+        if(start&&end)clockCell.append('-',document.createElement('br'),end);
         const roleCell=cell('');
         if(canChangeRole(cue,state)){
           const badge=document.createElement('button');badge.type='button';badge.className='reviewRoleButton';
@@ -904,6 +922,7 @@ window.ScrDelivery = (() => {
       if(updateCredits)el('creditTables').replaceChildren(creditsSection(desk,'cast'),creditsSection(desk,'crew'));
       el('signFinal').hidden=!desk.scope.director||!desk.scope.job||!reference||Boolean(desk.final?.task_revision);
       const pending=issues({findings:findings||[]},desk.decisions).filter(x=>!x.choice||x.choice.action==='retake').length;
+      el('signedFiles').hidden=!desk.final?.task_revision||desk.final.reference!==reference?.id;
       el('signFinal').disabled=!findings||Boolean(pending||retakes);
       el('signStatus').textContent=desk.final?.task_revision?'已更新原任务台本 · v'+desk.final.task_revision:retakes?retakes+' 句需补录':pending?pending+' 项差异待处理':!reference?'导入对白轨后可确认并更新台本版本。':'';
 
@@ -930,6 +949,20 @@ window.ScrDelivery = (() => {
       return writes;
     }
     el('receiveRecording').onclick=()=>{if(finalDesk)void finalChange(finalDesk,'/receive',{version:finalDesk.scope.submitted},el('receiveRecording'));};
+    for(const button of el('signedFiles').querySelectorAll('button'))button.onclick=async()=>{
+      const signed=finalDesk?.final;if(!signed)return;
+      const format=button.dataset.kind,part=el('signedScope').value;
+      button.disabled=true;
+      try{
+        const response=await fetch(finalPath(project,'/export'),post({format,part,language:el('signedLanguage').value,
+          reference:signed.reference,task_revision:signed.task_revision}));
+        if(!response.ok)throw Error((await response.json()).detail||'交付文件未生成');
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(await response.blob());
+        link.download=finalDesk.name+'_'+el('signedScope').selectedOptions[0].textContent+'_v'+signed.task_revision+'.'+(part==='all'?'zip':format);
+        link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      }catch(e){finalMessage(e.message)}finally{button.disabled=false}
+    };
     el('signFinal').onclick=()=>{if(finalDesk)void finalChange(finalDesk,'/sign',{task_revision:finalDesk.task_revision},el('signFinal'));};
     el('submitRetake').onclick=()=>{if(finalDesk)void finalChange(finalDesk,'/retake',{},el('submitRetake'));};
     finalMessage('正在读取复核结果…');
@@ -1030,7 +1063,15 @@ if(document.getElementById('reviewSubtask')){
         settings.hidden=false;
         settings.onclick=()=>modal.showModal();
         entry.hidden=false;
-        entry.textContent=state.return?'查看复核':'开始复核';
+        const strip=entry.closest('#soundStrip');
+        if(strip&&el('recMaterialIcon')){
+          el('recMaterialIcon').replaceChildren(strip.querySelector('svg').cloneNode(true));
+          el('reviewSettingsTitle').textContent=state.return?'对白录音 · 素材管理':'对白录音 · 导入复核素材';
+          el('recMaterialContext').textContent=[el('projects').querySelector('[aria-pressed=true]')?.textContent,el('title').textContent].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' / ');
+          settings.textContent='素材管理';
+          settings.hidden=!state.return&&editable;
+        }
+        entry.textContent=strip?(state.return?'进入复核':'导入录音'):(state.return?'查看复核':'开始复核');
         entry.disabled=!state.return&&!editable;
         entry.onclick=()=>state.return?open(state):modal.showModal();
         if(state.has_source_media&&state.scope.job){

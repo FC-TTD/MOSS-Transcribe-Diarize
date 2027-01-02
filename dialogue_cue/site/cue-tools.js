@@ -35,8 +35,8 @@ const CueTools=(()=>{
  .castBadge[data-kind="Walla"]{--badge-fill:rgba(83,49,20,.91)}
 
  :is(#sortForm,.cueDialog) .roleChoices .castBadge,.bookRole.castBadge,#stage .castBadge:not(:empty){background:var(--badge-fill);color:#f1f4ef;
- color:color-mix(in srgb,var(--actor-color,#e4e9e5) 72%,white);
- box-shadow:inset 0 0 0 1px rgba(230,240,236,.19);text-shadow:none}
+ color:var(--actor-color,#e4e9e5);
+ box-shadow:inset 0 0 0 1px var(--badge-edge,rgba(230,240,236,.19));text-shadow:none}
  #stage .castBadge:not(:empty){border-radius:4px;padding:1px 5px}
  .cueDialog{box-sizing:border-box;width:min(460px,94vw);max-height:88dvh;overflow:auto;padding:18px;border:1px solid #b9c9bf;border-radius:10px;background:white;color:#233c30;font:14px/1.5 system-ui,sans-serif}.cueDialog::backdrop{background:#182d2366}.cueDialog h2{margin:0 0 9px;font-size:17px}.cueDialog .colGroup{margin:7px 0;border:1px solid #ccdad1;border-radius:6px;padding:6px 10px}.cueDialog label{display:inline-flex;align-items:center;gap:4px;margin:3px 9px 3px 0;font-size:14px}.cueDialog input[type=checkbox]{width:16px;height:16px;accent-color:#275d47}.cueDialog textarea{width:100%;min-height:56px;font:inherit}.cueDialog p{margin:6px 0}.cueDialog .tip{font-size:13px;color:#52695c}.cueDialog footer{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}.cueDialog button,.cueSeam button{font:inherit;border:1px solid #a4b9ab;border-radius:5px;background:white;color:#274735;padding:4px 8px;cursor:pointer}.cueDialog button.primary{background:#215941;color:white}.cueSeam{display:flex;justify-content:flex-end;align-items:center;gap:4px;position:absolute;right:8px;bottom:0;transform:translateY(50%);z-index:2}.cueSeam button{font-size:12px;line-height:18px;padding:1px 6px}.cueSeam button:disabled{opacity:.48;cursor:default}.cueSeam[hidden]{display:none}
  [data-export-icon]::before{content:"";display:inline-block;width:1.1em;height:1.1em;vertical-align:-.17em;margin-right:.3em;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m-4-8 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5'/%3E%3C/svg%3E") center/contain no-repeat}
@@ -307,16 +307,20 @@ const CueTools=(()=>{
   const n=node('div',null,'cueSeam');n.onclick=e=>e.stopPropagation();
   const s=button('✂ 拆句',split),m=button('↑ 并入上句',merge);s.title='拆开分隔线上方这句';m.title='把本句接在上一句后面';n.append(s,m);return n;
  }
- function scrollFollowing(list,row,playing=false){
+ function isRowBackground(event){
+  return event.button===0&&!event.defaultPrevented&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
+   getSelection().isCollapsed&&!event.target.closest('button,a,input,label,select,textarea,[contenteditable],[role=button],summary');
+ }
+ function scrollFollowing(list,row,playing=false,immediate=false){
   if(!row||!list.clientHeight||!row.getClientRects().length)return;
   const rect=row.getBoundingClientRect(),box=list.getBoundingClientRect();
   const height=list.clientHeight,top=rect.top-box.top-list.clientTop;
   const delta=top+(Math.min(rect.height,height)-height)/2;
   if(playing&&Math.abs(delta)<=Math.min(100,height*.15)&&top>=0&&top+rect.height<=height)return;
-  const smooth=playing&&Math.abs(delta)<height&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const smooth=playing&&!immediate&&Math.abs(delta)<height&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
   list.scrollTo({top:list.scrollTop+delta,behavior:smooth?'smooth':'instant'});
  }
- function centeredFollow(button,list,currentRow,preference='cue-center-follow'){
+ function centeredFollow(button,list,currentRow,preference='cue-center-follow',immediate=false){
   let enabled=true,last=null;
   try{enabled=localStorage.getItem(preference)!=='off'}catch{}
   function display(){
@@ -326,7 +330,7 @@ const CueTools=(()=>{
   function center(row,playing=false,force=false){
    if(!row||!enabled||!list.clientHeight||!row.getClientRects().length||(!force&&row===last))return;
    last=row;
-   scrollFollowing(list,row,playing);
+   scrollFollowing(list,row,playing,immediate);
   }
   button.onclick=()=>{
    enabled=!enabled;display();
@@ -462,7 +466,33 @@ const CueTools=(()=>{
   if(row?.status!=='review'&&row?.status!=='ready')return undefined;
   return row.status==='review'&&row.human_confirmed!==true&&row.reason!=='人工确认';
  }
- function roleFields(sortForm,initialRole,counts,job){
+ function dismissRoleOnOutsideClick(dialog){
+  const listeners=new AbortController(),{signal}=listeners;
+  let startedOutside=false;
+  const outside=event=>{
+   if(event.target!==dialog)return false;
+   const {left,top,right,bottom}=dialog.getBoundingClientRect();
+   return event.clientX<left||event.clientX>=right||event.clientY<top||event.clientY>=bottom;
+  };
+  const dismiss=event=>{
+   if(!dialog.open)return;
+   event.preventDefault();
+   event.stopImmediatePropagation();
+   dialog.close();
+  };
+  dialog.addEventListener('pointerdown',event=>{startedOutside=event.button===0&&outside(event)},{signal});
+  dialog.addEventListener('click',event=>{
+   if(startedOutside&&outside(event))dismiss(event);
+   startedOutside=false;
+  },{signal});
+  // A modal in the source review iframe covers only that document.
+  const host=dialog.ownerDocument.defaultView.frameElement;
+  if(host)host.ownerDocument.addEventListener('click',dismiss,{capture:true,signal});
+  dialog.addEventListener('close',()=>listeners.abort(),{once:true});
+ }
+ function roleFields(sortForm,initialRole,counts,job,row=null){
+  const dialog=sortForm.closest('dialog');
+  if(dialog)dismissRoleOnOutsideClick(dialog);
   const node=(tag,cls,text)=>{const element=document.createElement(tag);if(cls)element.className=cls;if(text)element.textContent=text;return element;};
   const field=(caption,control)=>{const label=node('label','',caption);label.append(control);sortForm.append(label);return control;};
   const name=field('角色名',node('input'));name.required=true;name.maxLength=200;name.value=initialRole;
@@ -504,7 +534,24 @@ const CueTools=(()=>{
   }
   const custom=node('button','roleCustom','＋ 自定义角色名');custom.type='button';
   custom.onclick=()=>{expand(false);name.value='';name.placeholder='输入角色名';syncType();name.focus()};choices.append(custom);
-  return ()=>({name:name.value,role_type:group.querySelector('input:checked').value});
+  const disposition=row&&field('角色归属',node('select'));
+  if(disposition){
+   disposition.add(new Option('指定角色',''));
+   disposition.add(new Option('未注明角色','unnamed'));
+   disposition.add(new Option('非角色','non_role'));
+   disposition.value=row.role_disposition||'';
+   const scope=node('small','','同一任务中，此原文角色字段对应的内容将标为非台词。');
+   if(row.added||!(row.source_values?.role??row.non_role_field??row.role)?.trim())scope.textContent='本行内容将标为非台词。';
+   disposition.parentElement.after(scope);
+   disposition.onchange=()=>{
+    scope.hidden=disposition.value!=='non_role';
+    name.disabled=toggle.disabled=group.disabled=!!disposition.value;
+    if(disposition.value)expand(false);
+   };
+   disposition.onchange();
+  }
+  return ()=>({name:disposition?.value?'':name.value,role_type:group.querySelector('input:checked').value,
+               ...(disposition?{role_disposition:disposition.value}:{})});
  }
  function roleKind(name,library){
   if(library&&Object.hasOwn(library,name)){
@@ -517,7 +564,10 @@ const CueTools=(()=>{
  function colorBadge(badge,name,job){
   badge.classList.add('castBadge');
   badge.dataset.kind=roleKind(name,job.role_library);badge.title=badge.dataset.kind;
-  badge.style.setProperty('--actor-color',job.actor_colors?.[name]||'#e4e9e5');
+  const color=job.actor_colors?.[name];
+  badge.style.setProperty('--actor-color',color||'#e4e9e5');
+  badge.style.setProperty('--badge-fill',color?'color-mix(in srgb,var(--actor-color) 34%,#101c1d)':'');
+  badge.style.setProperty('--badge-edge',color?'color-mix(in srgb,var(--actor-color) 58%,transparent)':'');
  }
  function undoIcon(){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
@@ -542,7 +592,15 @@ const CueTools=(()=>{
   const stage=Array.isArray(steps)?steps.indexOf(phase):-1;
   return stage<0?'':('阶段 '+(stage+3)+'/'+(steps.length+2)+' · ');
  }
- return {reviewOption,markText,comparisonLine,recognitionLabel,analysisStage,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing};
+ function playbackSpace(e,play){
+  if((e.code!=='Space'&&e.key!==' ')||e.defaultPrevented||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+  const target=e.target;
+  if(target.closest?.('textarea,dialog,[role=textbox]')||target.isContentEditable||
+     (target.tagName==='INPUT'&&!['checkbox','radio','range','button','reset','submit','file','image','color'].includes(target.type)))return;
+  e.preventDefault();e.stopPropagation();
+  if(!e.repeat)play();
+ }
+ return {playbackSpace,reviewOption,markText,comparisonLine,recognitionLabel,analysisStage,modal,roleFields,bindTimecodeInput,undoIcon,alignTimingIcon,workNoteIcon,resolveSplit,plainHint,screenInfo,trackHint,noteLabel,revisedText,trackComment,candidateLength,pendingCandidate,roleKind,colorBadge,singleExport,openExport,refreshExport,download,split,seam,rangeContext,centeredFollow,scrollFollowing,isRowBackground};
 })();
 
 // One amplitude sample per 10 ms, in 32-second chunks relative to media start.
@@ -608,7 +666,7 @@ customElements.define('cue-range',class extends HTMLElement{
  connectedCallback(){
   if(this.lanes)return;
   this.queue=Promise.resolve();this.rangeWrites=[];this.pending=0;this.failed=false;this.conflicts=0;
-  this.innerHTML='<div class="rangeHead"><strong>字幕轨</strong><output></output></div><div class="rangeAxis" role="slider" tabindex="0" aria-label="字幕标尺定位"><span></span><b></b><span></span></div><div class="rangeBody"><div class="rangeLabels"><span>语音转写</span><span title="已确认的正式台词">确认台词</span><span class="sharedLaneLabel" title="候选台词、叠加台词和上屏提示">辅助轨</span></div><div class="rangeViewport"><div class="rangeLanes"></div><i class="rangePlayhead" aria-hidden="true"></i><i class="rangeSnap" hidden aria-hidden="true"></i></div></div><div class="rangeFoot"><span>拖两端调边界，拖中间平移</span><small class="rangeStatus" role="status"></small><button type="button" class="rangeUndo" disabled>撤销</button><button type="button" class="listen">▷ 试听区段</button></div>';
+  this.innerHTML='<div class="rangeHead"><strong>字幕轨</strong><output></output></div><div class="rangeAxis" role="slider" tabindex="0" aria-label="字幕标尺定位"><span></span><b></b><span></span></div><div class="rangeBody"><div class="rangeLabels"><span>原声转写</span><span title="已确认的正式台词">定稿台词</span><span class="sharedLaneLabel" title="候选台词、叠加台词和上屏提示">辅助轨</span></div><div class="rangeViewport"><div class="rangeLanes"></div><i class="rangePlayhead" aria-hidden="true"></i><i class="rangeSnap" hidden aria-hidden="true"></i></div></div><div class="rangeFoot"><span>拖两端调边界，拖中间平移</span><small class="rangeStatus" role="status"></small><button type="button" class="rangeUndo" disabled>撤销</button><button type="button" class="listen">▷ 试听区段</button></div>';
   this.speech=document.createElement('div');this.speech.className='syncSpeech';
   this.querySelector('.rangeLanes').before(this.speech);
   this.io=document.createElement('div');this.io.className='syncIO';
@@ -1381,7 +1439,7 @@ customElements.define('cue-range',class extends HTMLElement{
  .rangeZoom{display:none}.syncReview .rangeZoom{display:block}.syncReview .rangeZoom:first-of-type{margin-left:auto}
  .syncSpeech,.syncIO{display:none}
  .syncReview .rangeHead output{display:none}
- .mediaTracks{--lane-label-width:max(88px,5.5rem)}
+ .mediaTracks{--lane-label-width:68px}
  .rangeLabels{display:none}
  .mediaTracks .rangeAxis{min-height:25px;margin-left:var(--lane-label-width)}
  .mediaTracks .rangeBody{display:grid;grid-template-columns:var(--lane-label-width) minmax(0,1fr)}

@@ -226,7 +226,8 @@ main>header{max-width:900px;margin-inline:auto}
 .bookRole{background:#354b44;color:#efd3ed;border-radius:4px;padding:2px 5px;margin-right:.4em;font-weight:600;cursor:pointer}
 #manuscript mark{border:0;border-radius:3px;padding:1px 0;color:inherit;cursor:pointer;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .unassignedNote{display:block;font-size:12px;text-decoration:underline;margin-top:2px}.bookNonDialogue{background:transparent}.bookMatched{background:var(--dialogue-approved-fill)}.bookPending{background:var(--dialogue-candidate-fill)}.bookPerformance{background:#ede0f7}
-#manuscript .bookCurrent,#manuscript .bookPicked{outline:2px solid #397a5a;outline-offset:1px}
+#manuscript :is(.bookCurrent,.bookPicked,.railSourceSelected){outline:2px solid #397a5a;outline-offset:1px}
+#manuscript :is(.bookPicked,.railSourceSelected){outline-offset:-2px}
 #manuscript .bookAir{box-shadow:inset 0 -3px #467a58}
 #marginNotes{position:relative;margin:0;padding:0;border:0;background:none;overflow:visible}
 .marginComment{position:absolute;left:0;width:100%;text-align:left;font:13px/1.5 system-ui;overflow-wrap:anywhere;background:#f4edf8;color:#573c68;border:0;border-left:2px solid #b390c3;border-radius:2px;padding:5px 7px}
@@ -242,7 +243,6 @@ main>header{max-width:900px;margin-inline:auto}
 .marginComment .ico,.noteCardWork .workNoteIcon{width:1em;height:1em;vertical-align:-.13em;margin-inline-end:.35em}
 .noteCard:has(>.noteCardWork:first-child)::before{border-color:var(--work-note-edge)}
 .noteCard>.noteHistory{display:block;width:100%;margin:0;background:#ededed;color:#696969;border:0;border-inline-start:2px solid #aaa;text-align:start;padding:5px 7px;font:12px/1.5 system-ui}
-#manuscript .railSourceSelected,#manuscript .bookPicked{outline:2px solid #171917;outline-offset:-2px}
 .noteHistory summary{cursor:pointer;font-weight:500}.noteHistory>div,.noteHistory>button{display:block;margin-top:4px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}.noteHistory>button{font:inherit;color:inherit;background:none;border:0;padding:0}
 .noteHistory>button.removeHistoryMark{padding:2px 8px;margin-top:6px;border:1px solid #c8d1cb;border-radius:4px;background:#f4f6f4;color:#495a50;font:12px/1.6 system-ui}.noteHistory strong{display:block;font-size:12px;font-weight:650}.noteHistory span{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 .noteCard:has(>.noteHistory:first-child)::before{border-color:#aaa}
@@ -337,12 +337,18 @@ button.marginComment,.noteCard>.noteCardPrompt{white-space:pre-wrap}
 .addedCueCard .addedCueHint{margin-inline-start:.35em;color:#573c68}
 #marginNotes>[data-insertion]{left:auto;right:0;width:max-content}
 #marginNotes>[data-insertion]::before{display:none}
-</style><main><header><h1>台本审校</h1><a id="deskProjectDesign" hidden href="http://192.168.100.18:18996/project-workspace/">工作台项目设计 ↗</a></header><script>if (['17872','17987'].includes(location.port)) document.getElementById('deskProjectDesign').hidden=false;</script>
+.transcriptBatchDialog{width:min(620px,92vw);box-sizing:border-box;max-height:85dvh}
+.transcriptBatchList{max-height:45dvh;overflow:auto;border-block:1px solid currentColor;margin:8px 0}
+.transcriptBatchList label{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:baseline;gap:8px;padding:5px 0;font-size:14px;overflow-wrap:anywhere}
+.transcriptBatchList time{font-variant-numeric:tabular-nums;font-size:13px}
+#transcriptBatch{font-size:14px;white-space:nowrap}
+@media(max-width:520px){.sourcePanel .comparison-title,.sourcePanel .review-status{flex-wrap:wrap}}
+</style><main><header><h1>台本审校</h1></header>
 <section id="workbenchPreview" class="panel" role="status" hidden></section>
 <section aria-label="配音工作台账号" class="panel">
 <a id="scrAccountWorkspace" href="/scr-workspace/" hidden>进入台本审校项目管理 ↗</a>
 <a href="https://ttd.honeywave.net/login">公司账号登录 ↗</a>
-<p>Stage 联测请先在配音工作台选择项目或任务，再从「SCR 台本审校」开始。</p>
+<p>请在配音工作台选择项目或任务，再从「SCR 台本审校」开始。</p>
 </section>
 <script>document.getElementById('scrAccountWorkspace').hidden=location.port!=='17872';</script>
 <script src="./workbench-preview.js"></script>
@@ -374,7 +380,7 @@ button.marginComment,.noteCard>.noteCardPrompt{white-space:pre-wrap}
 <details><summary>原文选区</summary><label>在原文中选取台词<textarea id="source" rows="2" readonly></textarea></label><small id="why"></small><div class="actions"><button id="extra">从本行再取一句</button><button id="omit">非台词</button></div></details>
 <small id="notice" role="status"></small></article></div>
 <div id="chapters"><div class="chapter-head"><h3>段落总结</h3><small id="chapterStatus" role="status"></small><button id="chapterStart" hidden>生成总结</button></div><div id="chapterList" aria-label="可定位的段落总结"></div></div>
-</div><div class="review-right"><div class="comparison-title"><h2>对白与剧本</h2><small id="coverage"></small><div class="review-status"><button id="bookList" type="button">分行展示</button><button id="undo" title="撤销本集上一步（⌘Z / Ctrl+Z）" disabled>撤销</button><span id="topnote" role="status"></span><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div></div><div id="viewFilter" role="group" aria-label="筛选对照行"></div>
+</div><div class="review-right"><div class="comparison-title"><h2>对白与剧本</h2><small id="coverage"></small><div class="review-status"><button type="button" id="transcriptBatch" hidden>批量确认台词</button><button id="bookList" type="button">分行展示</button><button id="undo" title="撤销本集上一步（⌘Z / Ctrl+Z）" disabled>撤销</button><span id="topnote" role="status"></span><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div></div><div id="viewFilter" role="group" aria-label="筛选对照行"></div>
 <div id="bulkTools" hidden><label><input type="checkbox" id="selectCandidates"> 选择当前筛选</label><button id="adoptSelected" hidden></button></div>
 <div class="comparison"><div id="laneHead"><div class="columns headings"><b>#</b><b>语音转写 <small>IN / OUT</small></b><b>角色</b><b>完整原文</b><b>上屏提示</b></div></div>
 <button id="captureNote" type="button" hidden>＋ 加入逐句备注</button><dialog id="sortDialog"><form id="sortForm"></form></dialog>
@@ -387,7 +393,7 @@ button.marginComment,.noteCard>.noteCardPrompt{white-space:pre-wrap}
 <label class="toolSelect" title="播放倍速"><span data-icon="speed"></span><select id="speed" aria-label="播放倍速"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
 <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="画面播放位置"><output id="position"></output><button id="sound">静音</button><button id="full">全屏</button></div></div></div>
 </section></main>
-<script src="./cue-tools.js"></script><script src="./scr-delivery.js"></script><script>
+<script src="./cue-tools.js"></script><script src="./scr-speaker-review.js"></script><script src="./scr-delivery.js"></script><script>
 const el=id=>document.getElementById(id);
 const modalCreate=window.frameElement?.id==='projectForm'&&new URLSearchParams(location.search).get('panel')==='create';
 if(modalCreate){
@@ -443,7 +449,7 @@ function showRow(i,keepTrack=false){
  const raw=row.spans?cueText(row):job.lines[row.line];selected=[row.a,row.b];
  el('source').hidden=!!row.spans;el('extra').hidden=!!row.spans;
  el('source').value=raw;el('source').setSelectionRange(...selected.map(n=>[...raw].slice(0,n).join('').length));
- excerpt();el('reviewWords').value=row.review_text??cueText(row);el('reviewNote').value=row.note||'';el('role').value=roleText(i);el('tin').value=row.in||'';el('tout').value=row.out||'';
+ excerpt();el('reviewWords').value=row.review_text??cueText(row);el('reviewNote').value=row.note||'';el('role').value=row.role_disposition?'':roleText(i);el('role').placeholder=row.role_disposition?roleText(i):'';el('tin').value=row.in||'';el('tout').value=row.out||'';
  el('why').textContent=CueTools.recognitionLabel(row.reason);updateTarget();mediaRange();if(embedded&&!keepTrack)parent.selectSourceRow?.(i);
 }
 function excerpt(){el('excerpt').textContent=row.spans?cueText(row):[...job.lines[row.line]].slice(...selected).join('')}
@@ -455,6 +461,7 @@ function render(){
  const scrPanel=document.body.classList.contains('scrSourcePanel');
  document.body.classList.toggle('scrOriginal',scrPanel&&job.scr_scenario==='original');
  el('bookList').hidden=scrPanel&&job.scr_scenario!=='original';
+ el('transcriptBatch').hidden=!(scrPanel&&job.scr_media_only&&job.scr_scenario==='video'&&parent.canRestoreTrackMark?.()!==false&&job.scr_role!=='reader');
  el('undo').disabled=!job.undo_depth;
  const coverage=el('coverage'),sourceCount=new Set(job.rows.map(r=>r.line)).size;
  coverage.textContent='原稿 '+sourceCount+'/'+job.lines.length+' 行 · 转写 '+job.segments.length+' 段';
@@ -477,8 +484,16 @@ function stepFrame(direction){
 el('backFrame').onclick=()=>stepFrame(-1);
 el('forwardFrame').onclick=()=>stepFrame(1);
 document.addEventListener('keydown',e=>{
- if(!job?.rows || document.querySelector('dialog[open]') || e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
- if(e.code==='Space' && !e.target.closest('button,a,summary,[role=button]')){e.preventDefault();if(!e.repeat)el('play').click();return}
+ if(!job?.rows||document.querySelector('dialog[open]'))return;
+ CueTools.playbackSpace(e,()=>{
+  if(embedded&&typeof parent.scrPlaybackShortcut==='function')parent.scrPlaybackShortcut();
+  else el('play').click();
+ });
+},true);
+document.addEventListener('keydown',e=>{
+ if(!job?.rows||document.querySelector('dialog[open]'))return;
+ if(embedded&&parent.scrTimelineShortcut?.(e))return;
+ if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();stepFrame(e.key==='ArrowLeft'?-1:1)}
 });
 function mediaRange(){
@@ -586,7 +601,8 @@ let rowNodes = new Map(), segmentNodes = [], timedRows = [], highlighted = new S
 let lastFilm='', lastBook='', selectedNode=null, frameHandle=null;
 
 function roleText(i){
- const r=job.rows[i],role=r.role||job.role_hints?.[i]||'',delivery=r.delivery||job.delivery_hints?.[i];
+ const r=job.rows[i];
+ const role=({non_role:'非角色',unnamed:'未注明角色'})[r.role_disposition]??(r.role||job.role_hints?.[i]||'');
  return role;
 }
 function cueText(r){
@@ -628,6 +644,8 @@ function activate(n,action){
 let estimate=null;
 // Resolve every suggested original cue against its neighbours in manuscript order.
 function sourcePlacement(i,excerpt){
+ const suggested=embedded&&i!=null&&parent.candidateSlotForSource?.(i);
+ if(suggested)return {at:suggested[0],end:suggested[1]};
  const rate=base().rate,limit=Math.max(1,Math.ceil(job.duration*rate)),origin=frames(job.origin);
  const current=embedded?parent.now():Math.floor(player.currentTime*rate);
  const first=job.rows[i]??excerpt?.ranges?.[0]??excerpt;
@@ -686,19 +704,25 @@ el('hearEstimate').onclick=()=>{
 };
 el('backEstimate').onclick=()=>{if(embedded){parent.document.getElementById('confirmLocation').click()}else save('confirm')};
 function openSourceCue(i,locate=false){
- const candidate=job.rows[i];
- if(!embedded||!CueTools.pendingCandidate(candidate)){openCue(i,locate);return}
  if(saving||savingFields)return;
+ const candidate=job.rows[i];
+ if(!locate){
+  if(embedded)parent.exitCandidate?.();
+  openCue(i);
+  if(!candidate.in&&candidate.reference_interval)navigateTime(candidate.reference_interval[0]/base().rate);
+  return;
+ }
+ if(!embedded||!CueTools.pendingCandidate(candidate)){openCue(i,true);return}
  const placement=sourcePlacement(i);
  if(!parent.canLocateCandidate?.())return;
- if(candidate.reference_interval===null){parent.exitCandidate?.();showRow(i,true);return}
+ if(candidate.reference_interval===null&&!parent.candidateSlotForSource?.(i)){parent.exitCandidate?.();showRow(i,true);return}
  auditionEnd=null;showRow(i,true);
  parent.locateCandidate(i,placement.at,placement.end-placement.at);
 }
 function openCue(i,locate=false){
  if(saving||savingFields)return;
  auditionEnd=null;player.pause();el('notice').textContent='';showRow(i);
- if(row.in && row.out)navigateTime((frames(row.in)-frames(job.origin))/base().rate);
+ if(row.in)navigateTime((frames(row.in)-frames(job.origin))/base().rate);
  if(locate && !row.in && row.status==='review'){
   locateUntimed(i);
   if(embedded)parent.beginSourceLocation?.(i,job.revision,roleText(i),cueText(row),estimate?.seek??player.currentTime);
@@ -813,6 +837,49 @@ function filterHit(i,mode){
  case 'excluded':return r.status==='excluded';
  }
 }
+el('transcriptBatch').onclick=()=>{
+ if(saving||savingFields)return;
+ const visible=new Set([...el('manuscriptText').querySelectorAll('mark[data-cue]')]
+  .filter(mark=>!mark.closest('.roleFiltered,[hidden]')).map(mark=>Number(mark.dataset.cue)));
+ const rows=job.rows.flatMap((row,i)=>visible.has(i)&&row.ids?.length&&row.in&&row.out&&
+  !row.kind&&!row.screen_hint&&CueTools.pendingCandidate(row)?[i]:[]);
+ const dialog=CueTools.modal('批量确认台词'),revision=job.revision;
+ dialog.setAttribute('aria-label','批量确认台词');dialog.classList.add('transcriptBatchDialog');
+ const status=node('p');status.setAttribute('role','status');
+ const actions=node('footer','sortActions'),list=node('div','transcriptBatchList');
+ const cancel=node('button','','取消');cancel.type='button';cancel.onclick=()=>dialog.close();
+ const confirm=node('button','primary');confirm.type='button';
+ const checkboxes=rows.map(i=>{
+  const label=node('label'),input=node('input');input.type='checkbox';input.value=i;
+  const row=job.rows[i];
+  label.append(input,node('time','',row.in),node('span','',row.review_text??cueText(row)));
+  list.append(label);return input;
+ });
+ const select=node('input');select.type='checkbox';
+ const selectLabel=node('label');selectLabel.append(select,'全选当前筛选');
+ const selected=()=>checkboxes.filter(input=>input.checked);
+ function update(){
+  const count=selected().length;
+  confirm.textContent='确认 '+count+' 句';
+  confirm.disabled=!count;
+  select.checked=count>0&&count===rows.length;
+  select.indeterminate=count>0&&count<rows.length;
+ }
+ select.onchange=()=>{for(const input of checkboxes)input.checked=select.checked;update()};
+ list.onchange=update;update();
+ confirm.onclick=async()=>{
+  confirm.disabled=true;select.disabled=true;list.inert=true;
+  try{
+   if(await manuscript.keepPosition(()=>changeRow('adopt_selection',null,null,null,
+     {transcript:true,rows:selected().map(input=>Number(input.value)),revision})))dialog.close();
+   else status.textContent=el('topnote').textContent||'当前编辑尚未完成，请稍后重试';
+  }finally{select.disabled=false;list.inert=false;update()}
+ };
+ actions.append(cancel,confirm);
+ if(rows.length)dialog.append(node('p','','按原时码批量确认已选台词，角色可留空。'),selectLabel,list);
+ else dialog.append(node('p','','当前筛选没有已排时的待确认台词。'));
+ dialog.append(status,actions);dialog.showModal();
+};
 function clearEditor(){
  if(embedded)parent.clearSourceLocation?.();
  el('mediaRange').setRange(null);
@@ -927,7 +994,7 @@ async function writeRow(action,i,direction,cursor,extra,keepView){
  const scroll=el('pairs').scrollTop,selectedBefore=rowIndex;
  saving=true;el('pairs').inert=true;el('editor').inert=true;el('undo').disabled=true;
  try{
-  const body={...extra,revision:job.revision,action,direction,cursor,exclude:action==='exclude_note'};if(i!=null){body.row=i;body.cue_id=job.rows[i]?.cue_id}if(action==='adopt_selection')body.rows=[...pickedCandidates];
+  const body={...extra,revision:extra.revision??job.revision,action,direction,cursor,exclude:action==='exclude_note'};if(i!=null){body.row=i;body.cue_id=job.rows[i]?.cue_id}if(action==='adopt_selection'&&!body.rows)body.rows=[...pickedCandidates];
   const send=()=>api('./api/jobs/'+key,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const response=await CueTools.resolveSplit(body,job.rows[i],send);
   if(response===false)return false;
@@ -943,7 +1010,7 @@ async function writeRow(action,i,direction,cursor,extra,keepView){
    if(target>=0)openCue(target);else clearEditor();
   }else clearEditor();
   el('pairs').scrollTop=scroll;
-  const labels={book_margin_note:'原稿批注已保存',book_candidate:'已标记台词',heading_role:'角色已保存',book_words:'台词修改已保存',book_dialogue:'已标为台词',book_non_dialogue:'已标为非台词',excerpt_note:'备注已保存',resolve_speech:'转写处理已保存，可撤销',edit_note:'备注已保存',bind_role:'角色已绑定',source_note:'已加入逐句备注',adopt_selection:'已采用所选 '+(body.rows?.length||0)+' 句，可撤销',split:'已拆成两句，请核对时间区间',exclude_note:'已设为文档说明，配音台词本将跳过这行',merge:'已并入上一句',undo:'已撤销上一步',screen_caption:'已标为字幕',restore_dialogue:'已转回候选对白',unconfirm:'已转回待确认',accept_match:job.rows[i]?.role?'已确认对白':'时段已确认，角色待补'};
+  const labels={book_margin_note:'原稿批注已保存',book_candidate:'已标记台词',heading_role:'角色已保存',book_words:'台词修改已保存',book_dialogue:'已标为台词',book_non_dialogue:'已标为非台词',excerpt_note:'备注已保存',resolve_speech:'转写处理已保存，可撤销',edit_note:'备注已保存',bind_role:body.role_disposition==='non_role'?'已将同字段的内容标为非台词':'角色已绑定',source_note:'已加入逐句备注',adopt_selection:'已采用所选 '+(body.rows?.length||0)+' 句，可撤销',split:'已拆成两句，请核对时间区间',exclude_note:'已设为文档说明，配音台词本将跳过这行',merge:'已并入上一句',undo:'已撤销上一步',screen_caption:'已标为字幕',restore_dialogue:'已转回候选对白',unconfirm:'已转回待确认',accept_match:job.rows[i]?.role?'已确认对白':'时段已确认，角色待补'};
   if(action==='book_candidate'){
    const cue=job.rows[job.classified_row];
    if(body.ranges?.length>1)labels[action]='已逐句标记';
@@ -1127,7 +1194,12 @@ function chooseLane(action,context,heading='',headingLine=null){
    });
    counts.push(...[...local].sort(([a,n],[b,m])=>m-n||a.localeCompare(b,'zh')));
   }
-  const roleFields=CueTools.roleFields(sortForm,heading||roleText(context)||'',counts,job);
+  const row=embedded && context!=null ? job.rows[context] : null;
+  const roleFields=CueTools.roleFields(sortForm,row?.role_disposition?'':heading||roleText(context)||'',counts,job,row);
+  if(row?.speaker_group)window.scrSpeakerReview(sortForm,row,{url:'./api/jobs/'+key,request:api,reload:async()=>{
+   await window.refreshSourceReview(context,true,true,true);
+   if(embedded)parent.postMessage({type:'speaker-groups-saved'},location.origin);
+  }});
   payload=()=>[context,{...roleFields(),heading_line:headingLine}];
  }else{
   const excerpt=node('blockquote','',context.quote);sortForm.append(excerpt);
@@ -1138,8 +1210,8 @@ function chooseLane(action,context,heading='',headingLine=null){
   payload=()=>[Number(target.value),context];
  }
  const bar=node('div','sortActions'),cancel=node('button','','取消'),ok=node('button','primary',action==='bind_role'?'保存':'加入备注');cancel.type='button';cancel.onclick=()=>sorter.close();bar.append(cancel,ok);sortForm.append(bar);
- const msg=node('small');sortForm.append(msg);
- sortForm.onsubmit=async e=>{e.preventDefault();const [idx,extra]=payload();ok.disabled=true;try{if(await manuscript.keepPosition(()=>changeRow(action==='bind_role'&&idx==null?'heading_role':action,idx,null,null,extra))){sorter.close()}else msg.textContent=el('topnote').textContent}finally{ok.disabled=false}};
+ const msg=node('small');msg.setAttribute('role','status');sortForm.append(msg);
+ sortForm.onsubmit=async e=>{e.preventDefault();if(ok.disabled)return;const [idx,extra]=payload();ok.disabled=true;msg.textContent='正在保存…';try{if(await manuscript.keepPosition(()=>changeRow(action==='bind_role'&&idx==null?'heading_role':action,idx,null,null,extra))){sorter.close()}else msg.textContent=el('topnote').textContent}finally{ok.disabled=false}};
  if(embedded&&action==='bind_role'){
   const hostFrame=window.frameElement;
   hostFrame.classList.add('rolePickerOpen');
@@ -1441,6 +1513,7 @@ new ResizeObserver(()=>{
 const paths={
  speakerRole:'M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM5 21v-2a7 6 0 0 1 14 0v2Z',
  editWords:'M4 20l4-1L20 7l-4-4L4 15zM13 6l4 4',
+ splitCue:'M8 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm0 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM7.5 8.5 21 19M7.5 15.5 21 5',
  chevron:'M5 9l7 7 7-7',
  commentAdd:'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM6 12.75h6.5m3.5 0h2M6 16.5h2m3.5 0H18',
  dialogue:'M21 4H3v13h5v4l5-4h8zM7 9h10m-10 4h7',
@@ -1528,19 +1601,20 @@ for(const id of ['role','reviewWords','reviewNote'])el(id).addEventListener('cha
   finally{savingFields--}
  });
 });
-window.refreshSourceReview=async(source,keepTrack=false,keepReading=false)=>{
+window.refreshSourceReview=async(source,keepTrack=false,keepReading=false,refreshHints=false)=>{
  if(keepReading){
   const list=el('pairs'),top=list.scrollTop;
-  try{return await manuscript.keepPosition(()=>window.refreshSourceReview(source,keepTrack))}
+  try{return await manuscript.keepPosition(()=>window.refreshSourceReview(source,keepTrack,false,refreshHints))}
   finally{list.scrollTop=top}
  }
  if(!embedded||saving||savingFields)return;const fresh=await(await api('./api/jobs/'+key)).json();
- if(fresh.revision!==job?.revision){const idx=rowIndex;job=fresh;render();prepareComparison();if(idx!==null&&job.rows[idx]&&job.rows[idx].status!=='merged'&&job.rows[idx].reason!=='从交付字幕删除')showRow(idx,keepTrack);else clearEditor()}
+ const hintsChanged=refreshHints&&fresh.rows.some((row,i)=>JSON.stringify(row.video_hint)!==JSON.stringify(job?.rows[i]?.video_hint)||row.role!==job?.rows[i]?.role);
+ if(fresh.revision!==job?.revision||hintsChanged){const idx=rowIndex;job=fresh;render();prepareComparison();if(idx!==null&&job.rows[idx]&&job.rows[idx].status!=='merged'&&job.rows[idx].reason!=='从交付字幕删除')showRow(idx,keepTrack);else clearEditor()}
  syncPicture();
  return job.rows[source];
 };
 if(document.body.classList.contains('scrSourcePanel'))el('bookList').hidden=true;
 el('bookList').onclick=()=>{const on=document.body.classList.toggle('listTools');el('bookList').textContent=on?'回到原稿':'分行展示';if(!on)manuscript.focus(rowIndex)};
-</script><script src="./scr-source-table.js"></script><script src="./manuscript.js"></script><script>
+</script><script src="./scr-source-table.js"></script><script src="./manuscript.js?v=transcript-workflow-1"></script><script>
 if(/^[a-f0-9]{32}$/.test(key))load();
 </script><script src="./batch.js?v=create2"></script></html>

@@ -34,7 +34,7 @@ def workspace(job, view, text_of, source_review=False):
         kind = raw.get('kind')
         if raw['status'] == 'merged' or (raw['status'] == 'excluded' and kind not in ('note', 'screen_caption')):
             continue
-        role = raw.get('role') or view['role_hints'].get(index, '')
+        role = '' if raw.get('role_disposition') else (raw.get('role') or view['role_hints'].get(index, ''))
         if kind == 'screen_caption':
             group = '画面字幕'
         elif kind == 'note':
@@ -47,7 +47,7 @@ def workspace(job, view, text_of, source_review=False):
         elif view['delivery_hints'].get(index) or dt.VOICE.search(role):
             group = '旁白／心声'
         else:
-            group = '对白' if role else '正文'
+            group = '对白' if role or raw.get('role_disposition') == 'unnamed' else '正文'
         row = dict(raw, source=index, group=group, role=role)
         if raw.get('spans') or 'subtitle_text' in raw:
             row['corrected_text'] = raw.get('subtitle_text', text_of(job, raw))
@@ -67,6 +67,7 @@ def workspace(job, view, text_of, source_review=False):
     groups=prefs.get('groups', [g for g in dt.GROUPS if g not in ('备注','画面字幕','标题／段标') and any(r['group']==g for r in catalog)])
     if job.get('added_subtitles') and prefs.get('include_added',True) and '新增字幕' not in groups:groups=[*groups,'新增字幕']
     def included(r):
+        if r['status']=='excluded' and r.get('role_disposition')=='non_role':return False
         return r['status'] in ('ready','review') if source_review else r['group'] in groups
     rows=[r for r in catalog if included(r)]
     history=job.get('undo_stack',[])
@@ -83,9 +84,11 @@ def select_groups(d, groups):
     if not isinstance(groups,list) or not groups or any(g not in dt.GROUPS for g in groups):
         raise ValueError('请选择有效的字幕内容')
     catalog=sorted(d['rows']+d['other_rows'],key=lambda r:r['order'])
-    rows=[r for r in catalog if r['group'] in groups]
+    def included(row):
+        return row['group'] in groups and not (row['status']=='excluded' and row.get('role_disposition')=='non_role')
+    rows=[r for r in catalog if included(r)]
     if not rows:raise ValueError('所选内容没有可上字幕的句子')
-    d.update(groups=groups,rows=rows,other_rows=[r for r in catalog if r['group'] not in groups],
+    d.update(groups=groups,rows=rows,other_rows=[r for r in catalog if not included(r)],
              intervals=[r.get('held_interval') for r in rows])
 
 
@@ -146,6 +149,8 @@ def apply(job, work, initial, action, body, text_of, split_source, label):
         if action=='line' and i==idx:
             if entry.get('note','')!=prior.get('note',''):row['literal_note']=True
             row.update(role=entry['role'],note=entry.get('note',''),note_edited=True)
+            if entry['role']:
+                row.pop('role_disposition',None)
             if entry['role']!=prior['role']:
                 row.pop('speaker_parts',None)
                 row.update(bound_role=True,role_conflict=not bool(entry['role']))

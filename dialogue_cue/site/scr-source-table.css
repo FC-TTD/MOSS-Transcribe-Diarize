@@ -1,4 +1,4 @@
-.sourceSheet{--source-cols:minmax(12rem,1fr);min-width:0}
+.sourceSheet{--source-cols:minmax(12rem,1fr);--scr-role-column:calc(5em + 27px);min-width:0}
 .sourceSheetRow{display:grid;grid-template-columns:2.2rem var(--source-cols);min-width:0;max-width:none;background:#fff}
 .sourceSheetRow::before{content:attr(data-sheet-row);text-align:center;padding:7px 1px;background:#f0f4f1;border-block-end:1px solid #d3dfd7;color:#506b5c;font:12px/1.7 system-ui}
 .sourceSheetRow:has(.bookAir,.bookCurrent)::before{
@@ -7,6 +7,8 @@
   font-weight:650;
 }
 .sourceSheetCell{position:relative;min-width:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;padding:7px 8px;border-inline-start:1px solid #dae4dc;border-block-end:1px solid #dae4dc}
+.sourceRoleCell,.sourceRoleCell .bookRole{white-space:normal;overflow-wrap:anywhere}
+.sourceRoleCell .bookRole{margin-inline-end:0}
 .sourceSheetCell.sourceTimecode{white-space:nowrap;font:13px/1.7 ui-monospace,monospace}
 .sourceSheetCell.sourceFullRow{grid-column:2/-1}
 .sourceSheetHeader,.sourceSheetHeader::before{background:#eaf1ec;color:#325446;font-weight:650}
@@ -14,7 +16,7 @@
 .sourcePanel .sourceSheet{overflow:auto;padding:0}
 .scrSourcePanel:not(.listTools) #manuscript.sourceSheet #bookPaper{padding:12px 9px 28px;gap:8px;grid-template-columns:minmax(0,1fr) minmax(108px,21%)}
 .scrSourcePanel:not(.listTools) #manuscript.sourceSheet #bookPaper:has(#marginNotes:empty){grid-template-columns:minmax(0,1fr)}
-.sourcePanel .sourceSheet #manuscriptText{overflow-x:auto;width:100%;border-inline:1px solid #dae4dc}
+.sourcePanel .sourceSheet #manuscriptText{container-type:inline-size;overflow-x:auto;width:100%;border-inline:1px solid #dae4dc}
 .sourcePanel .sourceSheet #manuscriptText p{margin:0;min-width:100%}
 .sourcePanel .sourceSheet #manuscriptText .bookLine{line-height:1.55;white-space:normal;font-family:system-ui,sans-serif}
 .sourcePanel .sourceSheet #manuscriptText .sourceSheetRow{display:grid;text-indent:0}
@@ -43,3 +45,55 @@
 .originalState[data-kind=candidate]{background:#fae09b;color:#574314}
 .originalState[data-kind=hint]{background:#e3d3ee;color:#533667}
 .originalState[data-kind=excluded]{background:#dbe2dc;color:#39493e}
+
+.sourceClockPair .sourceSheetDelimiter{position:static;display:inline-block;vertical-align:baseline;clip-path:none;inline-size:auto;block-size:auto;font-size:0}
+.sourceClockPair .sourceSheetDelimiter:after{content:'-';font:12px ui-monospace,monospace}
+.videoEvidence{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:7px;border-left:3px solid #ba8a34;background:#fff7df;color:#523c19;font-size:13px;white-space:normal}
+.videoEvidence[data-done=true]{background:#e5f3eb;border-color:#26806b;color:#184c39}
+.videoEvidence strong,.videoEvidence small{width:100%;font-size:13px}
+.videoEvidence button{color:#17564c;background:white;border:1px solid #b3d2c4;border-radius:5px;font-size:12px;padding:4px 6px}
+.videoEdit{width:100%;min-height:42px;font:inherit;resize:vertical}
+
+#marginNotes .noteCard[data-video-row]::before{display:none}
+.sourceSheet .videoHintRole{color:#996820;font-size:13px}
+@media(min-width:560px){
+ .sourcePanel:not(.listTools) #bookPaper:has(.videoEvidence){grid-template-columns:minmax(0,1fr) minmax(165px,30%);gap:9px;padding-inline:10px}
+}
+.sourceSheet .videoHintRole .bookRole{background:#ffedc7;color:#754e16}
+
+.sourceDialogueCell mark[data-corrected]{display:block;color:#606d69;font-size:12px;background:transparent}
+.sourceDialogueCell mark[data-corrected]::before{display:block;content:attr(data-corrected);font-size:16px;color:#193f33;background:#dcf1e7;border-radius:3px;white-space:pre-wrap;overflow-wrap:anywhere;padding:2px 4px;margin-bottom:3px}
+.sourceDialogueCell mark[data-corrected][hidden]{display:none}
+/* Keep dialogue and review notes together in a narrow split pane. */
+@media(max-width:615px){
+ #bookPaper:has(.videoEvidence) #manuscriptText .sourceSheetRow{grid-template-columns:24px 104px minmax(0,1fr);grid-template-rows:auto 1fr}
+ #bookPaper:has(.videoEvidence) .sourceSheetRow::before{grid-row:1 / span 2}
+ #bookPaper:has(.videoEvidence) .sourceSheetCell{padding:4px;font-size:14px}
+ #bookPaper:has(.videoEvidence) .sourceTimecode{font-size:12px}
+ #bookPaper:has(.videoEvidence) .sourceSheetRow>.sourceSheetCell:nth-child(3){grid-column:2 / -1}
+ #bookPaper:has(.videoEvidence) .sourceSheetHeader>.sourceSheetCell:nth-child(3){display:none}
+}
+@media(min-width:616px) and (max-width:710px){
+ #bookPaper:has(.videoEvidence) #manuscriptText .sourceSheetRow{grid-template-columns:28px 114px var(--scr-role-column) minmax(0,1fr)}
+}
+
+@container (max-width:390px){
+ #bookPaper #manuscriptText .sourceSheetRow.sourceProjectedRow{grid-template-columns:24px 104px minmax(0,calc(5em + 19px)) minmax(0,1fr);grid-template-rows:auto 1fr}
+ .sourceProjectedRow::before{grid-row:1 / span 2}
+ .sourceProjectedRow .sourceSheetCell{padding:4px;font-size:14px}
+ .sourceProjectedRow .sourceTimecode{font-size:12px}
+ .sourceProjectedRow>.sourceSheetCell:nth-child(3){grid-column:2 / -1}
+ .sourceProjectedRow.sourceSheetHeader>.sourceSheetCell:nth-child(3){display:none}
+}
+
+.speakerReview {padding:8px 10px;border:1px solid #68877c;border-radius:8px}
+.speakerReview > summary {cursor:pointer;font-weight:600}
+.speakerReview p {margin:6px 0}
+.speakerReview h3 {margin:12px 0 6px;font-size:1rem}
+.speakerReview input,.speakerReview select {min-width:0;max-width:100%}
+.speakerProofPair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:8px 0}
+.speakerProofPair fieldset {min-width:0;display:grid;align-content:start;gap:6px;margin:0;padding:8px;border:1px solid #68877c;border-radius:6px}
+.speakerProofPair video,.speakerProofPair audio {display:block;width:100%;max-height:160px}
+.speakerReview .speakerProofCheck{display:flex;align-items:center;gap:6px;margin:8px 0}
+.speakerReview .speakerProofCheck input[type=checkbox]{width:auto}
+#sortDialog:has(.speakerReview[open]),.annotationDialog:has(.speakerReview[open]) {width:min(640px,94vw)}
