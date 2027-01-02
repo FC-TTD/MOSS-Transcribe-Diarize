@@ -83,6 +83,11 @@ def read_moss(client, url, **kwargs):
         time.sleep(attempt + 1)
 
 
+def extract_audio(media,wav,start,duration):
+    subprocess.run(['ffmpeg','-nostdin','-v','error','-ss',str(start),'-i',str(media),'-t',str(duration),
+                    '-map','0:a:0','-ac','1','-ar','16000',str(wav)],check=True,timeout=180)
+
+
 def chunk(client,endpoint,media,folder,a,b,check_active=None,notify=None):
     if check_active:check_active()
     path=folder/f'{a}-{b}.json'
@@ -93,8 +98,7 @@ def chunk(client,endpoint,media,folder,a,b,check_active=None,notify=None):
         name=f'{folder.name}-{a}-{b}.wav'
         with tempfile.TemporaryDirectory() as tmp:
             wav=Path(tmp)/'part.wav'
-            subprocess.run(['ffmpeg','-nostdin','-v','error','-ss',str(a/1000),'-i',str(media),
-                            '-t',str(length),'-map','0:a:0','-ac','1','-ar','16000',str(wav)],check=True,timeout=180)
+            extract_audio(media,wav,a/1000,length)
             with wave.open(str(wav)) as source:
                 silent=not any(source.readframes(source.getnframes()))
             if silent:

@@ -850,6 +850,7 @@ body.scrEditor #workspace .pictureTransport #auditionControls>.listen[aria-press
   body.scrEditor{--scr-paper:#263530;--scr-chrome-text:#e4f0e9;--scr-chrome-line:#486257;background:#192823}
   body.scrEditor main>header{background:#17392f}
 }
+
 </style>
 <style id="scrOverlayControlStyle">
 :root{--scr-caption-background:rgb(7 21 16 / 32%)}
@@ -979,6 +980,7 @@ main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #caption
 </dialog>
 <script src="./scr-picture.js"></script>
 <script src="./cue-tools.js"></script>
+<script src="./scr-speaker-review.js"></script>
 <script src="./scr-source-table.js"></script>
 <script src="./scr-cast.js"></script>
 <script src="./scr-review-settings.js"></script>
@@ -3225,6 +3227,7 @@ async function openDocumentRole(index){
  dialog.setAttribute('aria-label','编辑角色');dialog.classList.add('annotationDialog');form.classList.add('annotationForm');
  dialog.append(form);
  const read=CueTools.roleFields(form,row.role||'',episodeRoleCounts(row.role),d,row);
+ window.scrSpeakerReview(form,row,{url,request,reload});
  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';cancel.onclick=()=>dialog.close();
  const save=document.createElement('button');save.textContent='保存';
  const status=document.createElement('p'),actions=document.createElement('footer');status.setAttribute('role','status');actions.className='sortActions';
@@ -3625,7 +3628,10 @@ async function editRecordingCell(data,index,column,field,visible){
    if(i<0||d.revision!==data.revision)throw Error('台本已更新，请刷新后重新选择');
    const r=d.rows[i],inputs={};
    let readRole;
-   if(roleEdit)readRole=CueTools.roleFields(form,r.role||'',episodeRoleCounts(r.role),d,r);
+   if(roleEdit){
+    readRole=CueTools.roleFields(form,r.role||'',episodeRoleCounts(r.role),d,r);
+    window.scrSpeakerReview(form,r,{url,request,reload});
+   }
    const originalText=data.client_delivery?data.rows[index+1][2]:words(i);
    for(const key of (column===0?['in','out']:column===1?[]:data.client_delivery?['text']:['text','note'])){
     const label=document.createElement('label');label.textContent=column===0?key.toUpperCase():key==='note'?'上屏信息':'台词';
@@ -4411,6 +4417,7 @@ window.addEventListener('message',async e=>{
   catch(err){$('message').textContent=err.message}
   return;
  }
+ if(e.data?.type==='speaker-groups-saved'){if(await clean())await reload(false);return}
  if(e.data?.type!=='review-saved'||e.data.revision<=d.revision)return;
  if(!locationDraft?.saving&&e.data.revision!==locationResultRevision)$('locationResult').textContent='';
  const resumeCandidate=e.data.staged!=null&&!media.paused;

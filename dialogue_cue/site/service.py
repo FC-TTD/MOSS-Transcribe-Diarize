@@ -41,6 +41,7 @@ import scr_import
 import scr_reel
 import scr_picture
 import scr_workspace
+import scr_speakers
 import shared_media
 import scr_features
 import scr_revision
@@ -370,8 +371,13 @@ def transcribe(key, d, checkpoint=save, check_active=None):
             if 'moss_id' not in d:
                 d['status']='MOSS 转写中'
                 checkpoint(d)
-                with (shared_media.draft_path(ROOT, d)).open('rb') as f:
-                    r=c.post(MOSS,files={'file':(d['media'],f)})
+                with tempfile.TemporaryDirectory(prefix='scr-transcribe-') as temp:
+                    source=media
+                    if d.get('scr_source_media_kind')=='video':
+                        source=Path(temp)/'original-dialogue.wav'
+                        scr_reel.extract_audio(media,source,0,d['duration'])
+                    with source.open('rb') as f:
+                        r=c.post(MOSS,files={'file':(source.name,f)})
                 r.raise_for_status()
                 d['moss_id']=r.json()['id']
                 checkpoint(d)
@@ -586,7 +592,13 @@ def process_scr_media(key, proposal=False):
         if foreign and translate:steps.append('translate')
         if originals:steps.append('match')
         steps.append('save')
-        if not reuse:progress('transcribe', '正在准备原声识别')
+        if not reuse:
+            source_kind=None
+            if transcript and not draft.get('scr_reel_sources'):
+                source_kind=scr_speakers.media(ROOT,draft)[2]
+                draft['scr_source_media_kind']=source_kind
+            messages={'video':'正在从视频提取原声','audio':'正在识别纯音频对白'}
+            progress('transcribe',messages.get(source_kind,'正在准备原声识别'))
         draft['allow_raw_transcript'] = True
         if reuse:pass
         elif draft.get('scr_reel_sources'):
@@ -645,7 +657,7 @@ def process_scr_media(key, proposal=False):
             else:
                 candidates=correlate(originals,speech,references,roles)
         progress('save', '正在保存逐句时间码' if transcript else '正在保存对照结果')
-    except (ValueError, OSError, httpx.HTTPError, KeyError, TypeError, IndexError,subprocess.SubprocessError) as exc:
+    except (ValueError, OSError, httpx.HTTPError, HTTPException, KeyError, TypeError, IndexError,subprocess.SubprocessError) as exc:
         error=str(exc)[:220] if isinstance(exc,ValueError) else '对白分析中断（'+type(exc).__name__+'），可继续处理。'
     with lock:
         latest = read()
@@ -656,6 +668,8 @@ def process_scr_media(key, proposal=False):
                 latest['scr_scenario']='foreign'
             if not error and draft.get('segments'):
                 latest['segments'] = draft['segments']
+                if transcript and draft.get('scr_source_media_kind'):
+                    latest['scr_source_media_kind']=draft['scr_source_media_kind']
             if not error and latest.get('scr_media_only') and not latest['rows']:
                 video_only=latest.get('scr_scenario')=='video'
                 for index,segment in enumerate(draft.get('segments',[])):
@@ -917,6 +931,11 @@ def scr_private_subject(request):
 def scr_asset(request, name):
     site = Path(__file__).parent
     return (site / 'trial21412' if scr_trial(request) else site) / name
+
+
+@app.get('/scr-speaker-review.js')
+def speaker_review_script():
+    return FileResponse(Path(__file__).with_name('scr-speaker-review.js'),media_type='application/javascript')
 
 
 @app.get('/cue-tools.js')
@@ -1196,6 +1215,119 @@ def scene_index(path, stamp):
 def series_members(request):
     if not scr_trial(request) or not scr_workspace.enabled():raise HTTPException(404)
     return {item['id']:item for item in scr_workspace.iam(request,'/v1/scr-workspace')}
+
+
+def speaker_scope(request,key):
+    if not scr_workspace.enabled() or not scr_trial(request):
+        raise HTTPException(404)
+    members=series_members(request)
+    task=(getattr(request.state,'scr_delivery',{}) or {}).get('project')
+    selected=members.get(task)
+    if not selected or selected.get('job')!=key:
+        raise HTTPException(403,'请从有权限的台本任务进入')
+    project=selected.get('parent_id') or task
+    jobs={}
+    for member in members.values():
+        job=member.get('job')
+        if ((member.get('parent_id') or member['id'])!=project or
+                not job or not re.fullmatch('[a-f0-9]{32}',job) or not (STATE/job).is_file()):
+            continue
+        draft=record(job)
+        if scr_speakers.eligible(draft):
+            jobs[job]=(member,draft)
+    if key not in jobs:
+        raise HTTPException(404,'此任务没有可用的说话人分组')
+    return project,jobs
+
+
+def speaker_groups(jobs):
+    result={}
+    for job,(member,draft) in jobs.items():
+        for token,group in scr_speakers.groups(draft).items():
+            result[token]=dict(group,job=job,task=member['name'],editable=member['role'] in ('owner','editor'))
+    return result
+
+
+@app.get('/api/jobs/{key}/speaker-review')
+def read_speaker_review(key:str,request:Request):
+    project,jobs=speaker_scope(request,key)
+    revision,names,links=scr_speakers.Store(STATE).project(project)
+    groups=speaker_groups(jobs)
+    for group in groups.values():
+        group['name']=names.get(group['id'],'')
+        group['associated']=sorted(joined for joined in scr_speakers.component(group['id'],links)
+                                   if joined!=group['id'] and joined in groups)
+        group['editable']=all(groups.get(item,{}).get('editable')
+                              for item in scr_speakers.component(group['id'],links))
+    types={}
+    for job,(_,draft) in jobs.items():
+        try:
+            types[job]=scr_speakers.media(ROOT,draft)[2]
+        except (HTTPException,ValueError,OSError,subprocess.SubprocessError):
+            types[job]=''
+    return dict(revision=revision,groups=[dict(group,kind=types[group['job']]) for group in groups.values()])
+
+
+@app.get('/api/jobs/{key}/speaker-review/clip/{cue}')
+def speaker_review_clip(key:str,cue:str,mode:str,request:Request):
+    if not scr_trial(request) or not scr_workspace.enabled() or not scr_speakers.CUE.fullmatch(cue):
+        raise HTTPException(404)
+    draft=record(key)
+    if not scr_speakers.eligible(draft):
+        raise HTTPException(404)
+    row=next((r for r in draft['rows'] if r.get('cue_id')==cue and r['status'] not in ('excluded','merged')),None)
+    if row is None or not scr_speakers.membership(draft,row):
+        raise HTTPException(404,'找不到原声证据')
+    try:
+        folder=scr_media_cache(draft,'speaker-preview',write=True)
+    except ValueError as error:
+        raise HTTPException(503,str(error)) from error
+    path=scr_speakers.evidence(ROOT,draft,row,mode,folder,True)
+    return FileResponse(path,media_type='video/mp4' if mode=='video' else 'audio/mp4',
+                        headers={'Cache-Control':'private, no-store'})
+
+
+@app.post('/api/jobs/{key}/speaker-review')
+def write_speaker_review(key:str,body:dict,request:Request):
+    project,jobs=speaker_scope(request,key)
+    if request.state.scr_role not in ('owner','editor'):
+        raise HTTPException(403,'当前账号只有查看权限')
+    with lock:
+        for job,(member,_) in jobs.items():
+            jobs[job]=(member,record(job))
+        groups=speaker_groups(jobs)
+        left=body.get('from')
+        if not isinstance(left,str) or left not in groups or groups[left]['job']!=key:
+            raise HTTPException(404,'当前任务的分组已变化')
+        if body.get('action')=='link':
+            right=body.get('to')
+            if not isinstance(right,str) or right not in groups or groups[right]['job']==key:
+                raise HTTPException(422,'请选择另一集的分组')
+            proof=body.get('checked')
+            if body.get('confirmed') is not True or not isinstance(proof,list) or len(proof)!=2:
+                raise HTTPException(422,'请复核两侧证据并确认同一人')
+            for token,pick in zip((left,right),proof):
+                if not isinstance(pick,dict) or not any(cue['id']==pick.get('id') for cue in groups[token]['cues']):
+                    raise HTTPException(422,'确认所用证据不属于该分组')
+                draft=jobs[groups[token]['job']][1]
+                row=next(r for r in draft['rows'] if r.get('cue_id')==pick['id'])
+                mode=pick.get('mode')
+                if not scr_speakers.evidence(ROOT,draft,row,mode,scr_media_cache(draft,'speaker-preview'),False):
+                    raise HTTPException(422,'请先回听所选证据')
+        binding=scr_speakers.Store(STATE)
+        revision,_,links=binding.project(project)
+        affected=scr_speakers.component(left,links)
+        if body.get('action')=='link':
+            affected |= scr_speakers.component(right,links)
+        if body.get('revision')!=revision:
+            raise HTTPException(409,'分组设置已变化，请刷新后核对')
+        if not affected.issubset(groups):
+            raise HTTPException(403,'需要所有受影响任务的编辑权限')
+        for sibling in {groups[token]['job'] for token in affected}-{key}:
+            scope=scr_workspace.iam(request,'/v1/scr-workspace/jobs/'+sibling,'POST',{})
+            if scope['project']!=jobs[sibling][0]['id'] or scope['role'] not in ('owner','editor'):
+                raise HTTPException(403,'需要所有受影响任务的编辑权限')
+        return {'revision':binding.mutate(project,request.state.author,revision,groups,body)}
 
 
 def project_continuity(request, draft):
@@ -4895,6 +5027,13 @@ def get_workspace(key:str,source_review:bool=False,request:Request=None):
                       'scr_analysis_phase','scr_analysis_steps','scr_scenario','scr_media_name'):
             if field in d:
                 view[field]=d[field]
+    if scr_speakers.eligible(d) and request and scr_trial(request):
+        try:
+            kind=scr_speakers.media(ROOT,d)[2]
+            view['scr_source_media_kind']=kind
+            view['scr_analysis_route']='dialogue-and-picture' if kind=='video' else 'dialogue-and-audio'
+        except (HTTPException,ValueError,OSError,subprocess.SubprocessError):
+            view['scr_source_media_kind']=''
     view['role_library']=d.get('role_library',{})
     for row in view['rows']:
         row['screen_information']=cue_notes.screen_information(row,view['lines'])
@@ -5300,9 +5439,18 @@ def upload_episode(batch:str,index:int,script:UploadFile=File(...),media:UploadF
             uploading.discard(key)
 
 
+def add_speaker_fields(draft,rows):
+    version=scr_speakers.source_version(draft)
+    for row in rows:
+        group=scr_speakers.membership(draft,row)
+        if group and scr_speakers.CUE.fullmatch(row.get('cue_id') or ''):
+            row['speaker_group']=scr_speakers.token(draft,group,version)
+
+
 @app.get('/api/jobs/{key}')
 def get(key:str,request:Request=None):
-    return with_project_roles(review_view(record(key)),request)
+    draft=record(key)
+    return with_project_roles(review_view(draft),request)
 
 
 def with_project_roles(view,request):
@@ -5792,7 +5940,7 @@ def review_view(d):
         return {**{k:v for k,v in d.items() if k not in (*private,'structure_undo','document_undo','legacy_note_archive','redo_stack')},'rows':rows,'other_rows':others,'actor_colors':actor_colors(rows),
                 **document_undo_state(d)}
     public={k:v for k,v in d.items() if k not in (*private,'undo_stack','legacy_note_archive','redo_stack')}
-    rows=d.get('rows',[])
+    rows=scr_speakers.projected(d,d.get('rows',[]),STATE)
     if d.get('scr_scenario')=='video' and d.get('segments'):
         scenes=[]
         if d.get('id'):
@@ -5882,6 +6030,8 @@ def review_view(d):
                             if re.fullmatch(r'[（(].+[）)]',text.strip()) and
                             (owner:=note_owner(d,[dict(line=line,a=0,b=len(text))])) is not None}
     public['track_comments']=project_insertions(d,display_rows)
+    if scr_features.trial.get() and scr_speakers.eligible(d):
+        add_speaker_fields(d,display_rows)
     public['rows']=display_rows
     context=speech_manuscript_context(d,display_rows,speech_additions.contexts(d,structure))
     public['speech_context']=context
@@ -7032,6 +7182,9 @@ def submit_edition(key:str,body:dict,request:Request=None):
         if pending:
             snapshot={k:v for k,v in d.items() if k not in ('undo_stack','document_undo','structure_undo',
                         'legacy_note_archive','redo_stack','scr_delivery_flow')}
+            if scr_speakers.eligible(d):
+                snapshot['rows']=scr_speakers.projected(d,d['rows'],STATE)
+                snapshot['scr_speaker_frozen']=True
             snapshot['delivery_layout_version']=2
             if columns is not None:snapshot['rec_columns']=columns
             if workspace:
@@ -7095,7 +7248,10 @@ def read_submission(key, revision):
     path=STATE/(key+'.submitted.'+str(revision))
     if not path.is_file():
         raise HTTPException(404,'找不到该审校版')
-    return json.loads(path.read_text())
+    frozen=json.loads(path.read_text())
+    if scr_speakers.eligible(frozen):
+        frozen['scr_speaker_frozen']=True
+    return frozen
 
 
 @app.get('/api/jobs/{key}/submissions/{revision}/{kind}')
@@ -7176,7 +7332,7 @@ def recording_rows(draft, content='delivery'):
         # Keep unnamed transcript lines visible, including missing times for validation.
         # Other pending matches and editorial exclusions keep their original rules.
         anonymous = (draft.get('scr_scenario')=='video' and draft.get('scr_media_only')
-                     and not row.get('role') and row.get('ids')
+                     and (not row.get('role') or row.get('role_from_group')) and row.get('ids')
                      and (row.get('transcript_line') or row.get('reason')=='MOSS 原声转写，待导演核对'))
         pending = mw.pending_candidate(row) and not anonymous
         dialogue = not row.get('screen_hint') and (

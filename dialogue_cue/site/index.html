@@ -387,7 +387,7 @@ button.marginComment,.noteCard>.noteCardPrompt{white-space:pre-wrap}
 <label class="toolSelect" title="播放倍速"><span data-icon="speed"></span><select id="speed" aria-label="播放倍速"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
 <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="画面播放位置"><output id="position"></output><button id="sound">静音</button><button id="full">全屏</button></div></div></div>
 </section></main>
-<script src="./cue-tools.js"></script><script src="./scr-delivery.js"></script><script>
+<script src="./cue-tools.js"></script><script src="./scr-speaker-review.js"></script><script src="./scr-delivery.js"></script><script>
 const el=id=>document.getElementById(id);
 const modalCreate=window.frameElement?.id==='projectForm'&&new URLSearchParams(location.search).get('panel')==='create';
 if(modalCreate){
@@ -1140,6 +1140,10 @@ function chooseLane(action,context,heading='',headingLine=null){
   }
   const row=embedded && context!=null ? job.rows[context] : null;
   const roleFields=CueTools.roleFields(sortForm,row?.role_disposition?'':heading||roleText(context)||'',counts,job,row);
+  if(row?.speaker_group)window.scrSpeakerReview(sortForm,row,{url:'./api/jobs/'+key,request:api,reload:async()=>{
+   await window.refreshSourceReview(context,true,true,true);
+   if(embedded)parent.postMessage({type:'speaker-groups-saved'},location.origin);
+  }});
   payload=()=>[context,{...roleFields(),heading_line:headingLine}];
  }else{
   const excerpt=node('blockquote','',context.quote);sortForm.append(excerpt);
@@ -1548,7 +1552,7 @@ window.refreshSourceReview=async(source,keepTrack=false,keepReading=false,refres
   finally{list.scrollTop=top}
  }
  if(!embedded||saving||savingFields)return;const fresh=await(await api('./api/jobs/'+key)).json();
- const hintsChanged=refreshHints&&fresh.rows.some((row,i)=>JSON.stringify(row.video_hint)!==JSON.stringify(job?.rows[i]?.video_hint));
+ const hintsChanged=refreshHints&&fresh.rows.some((row,i)=>JSON.stringify(row.video_hint)!==JSON.stringify(job?.rows[i]?.video_hint)||row.role!==job?.rows[i]?.role);
  if(fresh.revision!==job?.revision||hintsChanged){const idx=rowIndex;job=fresh;render();prepareComparison();if(idx!==null&&job.rows[idx]&&job.rows[idx].status!=='merged'&&job.rows[idx].reason!=='从交付字幕删除')showRow(idx,keepTrack);else clearEditor()}
  syncPicture();
  return job.rows[source];

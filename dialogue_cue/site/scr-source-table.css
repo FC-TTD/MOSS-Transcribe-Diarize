@@ -85,3 +85,15 @@
  .sourceProjectedRow>.sourceSheetCell:nth-child(3){grid-column:2 / -1}
  .sourceProjectedRow.sourceSheetHeader>.sourceSheetCell:nth-child(3){display:none}
 }
+
+.speakerReview {padding:8px 10px;border:1px solid #68877c;border-radius:8px}
+.speakerReview > summary {cursor:pointer;font-weight:600}
+.speakerReview p {margin:6px 0}
+.speakerReview h3 {margin:12px 0 6px;font-size:1rem}
+.speakerReview input,.speakerReview select {min-width:0;max-width:100%}
+.speakerProofPair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:8px 0}
+.speakerProofPair fieldset {min-width:0;display:grid;align-content:start;gap:6px;margin:0;padding:8px;border:1px solid #68877c;border-radius:6px}
+.speakerProofPair video,.speakerProofPair audio {display:block;width:100%;max-height:160px}
+.speakerReview .speakerProofCheck{display:flex;align-items:center;gap:6px;margin:8px 0}
+.speakerReview .speakerProofCheck input[type=checkbox]{width:auto}
+#sortDialog:has(.speakerReview[open]),.annotationDialog:has(.speakerReview[open]) {width:min(640px,94vw)}
