@@ -470,7 +470,8 @@ async function saveFlow(item,type){
     const next=await web('projects/'+item.id+'/workflow',post({type,revision:item.workflow?.revision||0}));
     item.workflow=next;
     if(el('flowDialog').open&&flowTarget===item)el('flowDialog').close();
-    if(item.id===project||item.id===selected)draw();
+    if(!type&&!configuredFlow(item)&&item.ready)await load({keepImport:true});
+    else if(item.id===project||item.id===selected)draw();
   }catch(error){message.textContent=error.message}
   finally{delete el('flowDialog').dataset.saving}
 }
@@ -483,6 +484,39 @@ for(const group of [el('flowChoices'),el('flowOptions')]){
     const value=event.target.closest('[data-kind]')?.dataset.kind;
     if(value)void saveFlow(group.id==='flowChoices'?lookup(project):flowTarget,value);
   };
+}
+function renderProjectOverview(root,tasks,visible){
+  el('projectOverview').hidden=!visible;
+  if(!visible)return;
+  const counts=new Map();
+  for(const task of tasks){
+    const kind=activeFlow(task);
+    const key=flowNames[kind]?kind:task.ready?'unavailable':'unset';
+    counts.set(key,(counts.get(key)||0)+1);
+  }
+  const labels={...flowNames,unset:'待设置类型',unavailable:'暂无法读取类型'};
+  const cards=[];
+  for(const kind of ['foreign','original','video','unset','unavailable']){
+    if(!counts.has(kind))continue;
+    const card=document.createElement('li');
+    card.dataset.kind=kind;
+    const icon=el('flowChoices').querySelector('[data-kind="'+kind+'"] svg');
+    if(icon){
+      const symbol=document.createElement('span');
+      symbol.className='flowSymbol';
+      symbol.append(icon.cloneNode(true));
+      card.append(symbol);
+    }
+    const label=document.createElement('strong'),count=document.createElement('span');
+    label.textContent=labels[kind];
+    count.textContent=counts.get(kind)+' 项';
+    count.className='projectTypeCount';
+    card.append(label,count);cards.push(card);
+  }
+  el('projectTypeCounts').replaceChildren(...cards);
+  el('projectTaskCount').textContent=tasks.length+' 项任务';
+  const defaultType=flowNames[root?.workflow?.type];
+  el('projectTypeDefault').textContent=defaultType?'项目默认 · '+defaultType:'';
 }
 function renderFlow(root,task){
   const target=task||root,kind=activeFlow(target);
@@ -545,6 +579,11 @@ function draw() {
     return button;
   }) : [empty('暂无获授权的任务')]));
   const task = lookup(selected);
+  const overview = !batch && !task && tasks.length>0;
+  const needsProjectSetup=overview&&root?.role==='owner'&&!root.workflow?.type&&
+    tasks.every(item=>!activeFlow(item)&&!item.ready&&!item.job&&!item.source_available);
+  el('scriptSubtask').hidden=overview&&!needsProjectSetup;
+  renderProjectOverview(root,tasks,overview);
   el('deleteProject').hidden=!(root?.can_delete);
   el('deleteTask').hidden=!(task?.can_delete && task.id!==root?.id);
   el('projectActions').hidden=el('deleteProject').hidden&&el('deleteTask').hidden;
@@ -566,7 +605,7 @@ function draw() {
   const destinations = tasks.filter(writable);
   el('batch').hidden = !project || (!destinations.length && root?.role !== 'owner') || batch;
   el('batch').disabled = busy;
-  el('title').textContent = batch ? '批量导入与处理' : task ? taskName(task) : '任务详情';
+  el('title').textContent = batch ? '批量导入与处理' : task ? taskName(task) : overview ? (root?.name || '直接分配的任务') : '任务详情';
   el('permission').textContent = batch ? (root?.name || '直接分配的任务') : task ? (task.role === 'reader' ? '仅查看' : '可编辑') : '请从任务栏选择任务。';
   const {submitted, adopted} = task || {};
   el('delivery').textContent = !batch && submitted != null ?

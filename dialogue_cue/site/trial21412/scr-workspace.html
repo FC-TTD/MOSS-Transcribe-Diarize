@@ -373,9 +373,9 @@ body[data-notify-embedded] #projectBoard .card>.imCopy{margin-inline:auto 0}
 #flowMessage{font-size:15px;color:var(--muted)}
 #taskDetail .task-stage-title{font-size:17px;line-height:24px;padding:8px 12px;border-radius:7px}
 #taskDetail:has(#reviewSubtask:not([hidden])) .task-stage-body{padding:0}
-.flowGroup,.flowStrip{--tone:#126854;--wash:#e1f4eb;--edge:#a7d5c2;--action:#116651}
-.flowGroup [data-kind=foreign],.flowStrip[data-kind=foreign]{--tone:#185f94;--wash:#e3f1fc;--edge:#a7cee9;--action:#1e6296}
-.flowGroup [data-kind=video],.flowStrip[data-kind=video]{--tone:#98530e;--wash:#fff0d9;--edge:#efc892;--action:#914e10}
+.flowGroup,.flowStrip,#projectTypeCounts li{--tone:#126854;--wash:#e1f4eb;--edge:#a7d5c2;--action:#116651}
+.flowGroup [data-kind=foreign],.flowStrip[data-kind=foreign],#projectTypeCounts [data-kind=foreign]{--tone:#185f94;--wash:#e3f1fc;--edge:#a7cee9;--action:#1e6296}
+.flowGroup [data-kind=video],.flowStrip[data-kind=video],#projectTypeCounts [data-kind=video]{--tone:#98530e;--wash:#fff0d9;--edge:#efc892;--action:#914e10}
 #soundStrip{--tone:#176783;--wash:#def2f7;--edge:#9dcfda;--action:#15637d}
 .flowGroup{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 16px}
 .flowGroup button,.flowStrip{position:relative;display:grid;align-items:center;color:var(--ink);background:var(--white);border:1px solid var(--line);border-radius:12px;text-align:left}
@@ -436,7 +436,7 @@ body[data-notify-embedded] #projectBoard .card>.imCopy{margin-inline:auto 0}
  #taskDetail .flowStatus #flowMode:not(:empty)+#permission:not(:empty):before{display:none}
 }
 @media(prefers-color-scheme:dark){
- .flowGroup button[data-kind],.flowStrip[data-kind],#soundStrip{--tone:color-mix(in srgb,var(--edge) 90%,white);--wash:color-mix(in srgb,var(--action) 40%,#1a2628)}
+ .flowGroup button[data-kind],.flowStrip[data-kind],#soundStrip,#projectTypeCounts li[data-kind]{--tone:color-mix(in srgb,var(--edge) 90%,white);--wash:color-mix(in srgb,var(--action) 40%,#1a2628)}
  .flowSymbol svg [fill=white]{fill:var(--wash)}
 }
 </style>
@@ -648,6 +648,50 @@ body:has(#workspace:not([hidden])) > .header #logout{
 #projectDeleteConfirm{background:#9b382d;border-color:#9b382d;color:white}
 #projectDeleteError:not(:empty){color:#a53225}
 @media(prefers-color-scheme:dark){#projectDeleteError:not(:empty){color:#ffb9ab}}
+
+/* Project navigation, task queue and detail share the SCR palette at different depths. */
+#workspace{
+  --project-nav:#edf3ef;--project-tasks:#f7faf7;--project-detail:#f5f2ec;
+  --project-card:#fffefa;--project-title:#164639;--project-rule:#ccd9d1;
+  --project-selected:#d5eadf;--project-shadow:#1a433617;
+}
+@media(prefers-color-scheme:dark){
+  #workspace{
+    --project-nav:#1e302b;--project-tasks:#253b34;--project-detail:#202c2a;
+    --project-card:#2b3b37;--project-title:#a9dccc;--project-rule:#435c53;
+    --project-selected:#375c50;--project-shadow:#091e1966;
+  }
+}
+#workspace > .heading h1{font-size:clamp(24px,3vw,30px);letter-spacing:.012em}
+#workspace > .panes{border-color:var(--project-rule);border-radius:14px;box-shadow:0 10px 26px var(--project-shadow)}
+#workspace .panes > section{border-color:var(--project-rule)}
+#workspace .panes > section:first-child{background:var(--project-nav)}
+#workspace .panes > section:nth-child(2){background:var(--project-tasks)}
+#workspace #taskDetail{background:var(--project-detail)}
+#workspace :is(#projectsHeading,#tasksHeading){color:var(--project-title)}
+#workspace .panes #title{font-size:20px;font-weight:720;line-height:1.4}
+#workspace .panes h2,#workspace .taskHeadingBar{border-color:var(--project-rule)}
+#workspace :is(#projects,#tasks) .row{min-height:38px;padding:7px 10px;border-radius:7px}
+#workspace :is(#projects,#tasks) .row[aria-pressed=true]{background:var(--project-selected)}
+#workspace #tasks small{font-size:13px;font-weight:500}
+#workspace .taskHeadingActions #batch{margin:0}
+#workspace :is(.flowStrip,#projectOverview){background:var(--project-card);border-color:var(--project-rule)}
+#projectOverview{padding:16px;border:1px solid var(--project-rule);border-radius:11px}
+.projectOverviewHeading{display:flex;gap:6px 12px;flex-wrap:wrap;justify-content:space-between;align-items:baseline}
+.projectOverviewHeading h3{margin:0;font-size:16px;line-height:1.4}
+#projectTaskCount,#projectTypeDefault{font-size:13px;color:var(--muted)}
+#projectTypeDefault{margin:10px 0 0}
+#projectTypeDefault:empty{display:none}
+#projectTypeCounts{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:7px}
+#projectTypeCounts li{
+  display:flex;align-items:center;gap:9px;padding:7px 10px;min-width:0;border-radius:7px;
+  background:color-mix(in srgb,var(--wash) 65%,var(--project-card));color:var(--tone)
+}
+#projectTypeCounts li:is([data-kind=unset],[data-kind=unavailable]){color:var(--muted);background:var(--project-detail)}
+#projectTypeCounts strong{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+#projectTypeCounts .flowSymbol{width:30px;height:30px;border-radius:7px;flex:none}
+#projectTypeCounts .flowSymbol svg{width:24px;height:24px}
+.projectTypeCount{margin-inline-start:auto;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -710,12 +754,20 @@ body:has(#workspace:not([hidden])) > .header #logout{
           <summary id="batchProgressSummary" role="status"></summary>
           <ul id="batchProgressItems"></ul>
         </details>
+        <dialog id="flowDialog"><h3 id="flowTitle"></h3><div id="flowOptions" class="flowGroup"><button type="button" data-kind="foreign"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><path fill="white" d="M5 7h23q3 0 3 3v16q0 3-3 3H15l-7 6v-6q-5 0-5-4V10q0-3 2-3Z"/><path d="M10 14h14m-7-4v4m4 0q-1 7-10 11m2-8q2 5 9 7"/><path fill="currentColor" d="M24 20h19q3 0 3 3v14q0 3-3 3h-2v5l-7-5H24q-3 0-3-3V23q0-3 3-3Z"/><path stroke="white" d="M28 36l5-12 5 12m-8-4h6"/></svg></span><span class="flowMeta"><strong>外语片译制</strong><small>原文与译文对照</small></span></button><button type="button" data-kind="original"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><g fill="currentColor" stroke="none"><rect x="18" y="5" width="14" height="26" rx="7"/><path d="M20 42h10v2H20z"/></g><path stroke="white" d="M19 14h4m-4 5h4m-4 5h4"/><path d="M13 23a12 12 0 0 0 24 0M25 35v8M18 43h14M5 18v6m4-10v14m32-12v10m4-8v6"/></svg></span><span class="flowMeta"><strong>中文片配音</strong><small>台本与原声对照</small></span></button><button type="button" data-kind="video"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><rect x="3" y="7" width="36" height="27" rx="4" fill="currentColor"/><path fill="white" stroke="none" d="M15 13v15l12-7.5Z"/><rect x="25" y="22" width="21" height="22" rx="3" fill="white"/><path d="M30 28h11m-11 5h11m-11 5h6M7 39h12"/></svg></span><span class="flowMeta"><strong>音视频转文档</strong><small>生成台本或歌词</small></span></button></div>
+              <p id="flowMessage" role="status"></p><button id="followFlow" type="button">恢复项目默认</button> <button id="flowClose" type="button">取消</button></dialog>
+        <section id="projectOverview" aria-labelledby="projectTypeHeading" hidden>
+          <div class="projectOverviewHeading">
+            <h3 id="projectTypeHeading">任务类型</h3>
+            <span id="projectTaskCount"></span>
+          </div>
+          <ul id="projectTypeCounts"></ul>
+          <p id="projectTypeDefault"></p>
+        </section>
         <section id="scriptSubtask" class="task-stage" aria-labelledby="scriptSubtaskTitle">
           <h3 id="scriptSubtaskTitle" class="task-stage-title"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M11 21H5a2.5 2.5 0 0 1-2.5-2.5v-14A2.5 2.5 0 0 1 5 2h9l5 5v4M14 2v5h5M6.5 10H14m-7.5 4H11"/><path d="m13.5 21.5.7-3.4 6-6a1.9 1.9 0 0 1 2.7 2.7l-6 6-3.4.7ZM19 13.3l2.7 2.7"/></svg>台本审校</h3>
           <div class="task-stage-body">
             <div id="flowChoices" class="flowGroup" role="group" aria-label="选择项目默认类型" hidden><button type="button" data-kind="foreign"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><path fill="white" d="M5 7h23q3 0 3 3v16q0 3-3 3H15l-7 6v-6q-5 0-5-4V10q0-3 2-3Z"/><path d="M10 14h14m-7-4v4m4 0q-1 7-10 11m2-8q2 5 9 7"/><path fill="currentColor" d="M24 20h19q3 0 3 3v14q0 3-3 3h-2v5l-7-5H24q-3 0-3-3V23q0-3 3-3Z"/><path stroke="white" d="M28 36l5-12 5 12m-8-4h6"/></svg></span><span class="flowMeta"><strong>外语片译制</strong><small>原文与译文对照</small></span></button><button type="button" data-kind="original"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><g fill="currentColor" stroke="none"><rect x="18" y="5" width="14" height="26" rx="7"/><path d="M20 42h10v2H20z"/></g><path stroke="white" d="M19 14h4m-4 5h4m-4 5h4"/><path d="M13 23a12 12 0 0 0 24 0M25 35v8M18 43h14M5 18v6m4-10v14m32-12v10m4-8v6"/></svg></span><span class="flowMeta"><strong>中文片配音</strong><small>台本与原声对照</small></span></button><button type="button" data-kind="video"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><rect x="3" y="7" width="36" height="27" rx="4" fill="currentColor"/><path fill="white" stroke="none" d="M15 13v15l12-7.5Z"/><rect x="25" y="22" width="21" height="22" rx="3" fill="white"/><path d="M30 28h11m-11 5h11m-11 5h6M7 39h12"/></svg></span><span class="flowMeta"><strong>音视频转文档</strong><small>生成台本或歌词</small></span></button></div>
-            <dialog id="flowDialog"><h3 id="flowTitle"></h3><div id="flowOptions" class="flowGroup"><button type="button" data-kind="foreign"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><path fill="white" d="M5 7h23q3 0 3 3v16q0 3-3 3H15l-7 6v-6q-5 0-5-4V10q0-3 2-3Z"/><path d="M10 14h14m-7-4v4m4 0q-1 7-10 11m2-8q2 5 9 7"/><path fill="currentColor" d="M24 20h19q3 0 3 3v14q0 3-3 3h-2v5l-7-5H24q-3 0-3-3V23q0-3 3-3Z"/><path stroke="white" d="M28 36l5-12 5 12m-8-4h6"/></svg></span><span class="flowMeta"><strong>外语片译制</strong><small>原文与译文对照</small></span></button><button type="button" data-kind="original"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><g fill="currentColor" stroke="none"><rect x="18" y="5" width="14" height="26" rx="7"/><path d="M20 42h10v2H20z"/></g><path stroke="white" d="M19 14h4m-4 5h4m-4 5h4"/><path d="M13 23a12 12 0 0 0 24 0M25 35v8M18 43h14M5 18v6m4-10v14m32-12v10m4-8v6"/></svg></span><span class="flowMeta"><strong>中文片配音</strong><small>台本与原声对照</small></span></button><button type="button" data-kind="video"><span class="flowSymbol"><svg aria-hidden="true" viewBox="0 0 50 50" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"><rect x="3" y="7" width="36" height="27" rx="4" fill="currentColor"/><path fill="white" stroke="none" d="M15 13v15l12-7.5Z"/><rect x="25" y="22" width="21" height="22" rx="3" fill="white"/><path d="M30 28h11m-11 5h11m-11 5h6M7 39h12"/></svg></span><span class="flowMeta"><strong>音视频转文档</strong><small>生成台本或歌词</small></span></button></div>
-              <p id="flowMessage" role="status"></p><button id="followFlow" type="button">恢复项目默认</button> <button id="flowClose" type="button">取消</button></dialog>
             <div id="flowStrip" class="flowStrip" hidden>
               <span class="flowSymbol" id="flowIcon"></span>
               <div class="flowMeta"><strong id="flowName"></strong><small id="flowSubtitle"></small></div>

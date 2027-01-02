@@ -498,3 +498,98 @@ def test_project_type_selector_and_individual_override(tmp_path,monkeypatch):
         members.remove(root)
         assert s.scr_projects(request)['projects'][0]['inherited_type']=='video'
         browser.close()
+
+
+def test_project_overview_summarizes_actual_task_types():
+    import os
+    from pathlib import Path
+    from urllib.parse import urlparse
+    from test_scr_import_context import SITE, TRIAL
+
+    play=pytest.importorskip('playwright.sync_api').sync_playwright
+    root=dict(id=TASK[:-1]+'1',role='owner',has_units=True,name='《镇河先生》',job=None)
+    children=[
+        dict(id=TASK[:-1]+'2',role='editor',unit_kind='episode',parent_id=root['id'],name='001',
+             job='a'*32,ready=True,draft_scenario='video'),
+        dict(id=TASK,role='editor',unit_kind='episode',parent_id=root['id'],name='002',
+             job='b'*32,ready=True,workflow={'type':'original','revision':2}),
+    ]
+    neighbors=[dict(id=TASK[:-1]+str(i),role='editor',name=name,job=None)
+               for i,name in enumerate(('《海岸来信》','《远山》','《夜渡信号》','《江河纪事》','对白验收项目'),4)]
+    writes=[]
+    def route(call):
+        path=urlparse(call.request.url).path
+        name=path.rsplit('/',1)[-1]
+        if call.request.method not in ('GET','HEAD'):
+            writes.append(path)
+        if name=='projects':
+            return call.fulfill(json=dict(projects=[root,*children,*neighbors],account='fixture',name='预览账号',series_support=True))
+        if name=='activity':
+            return call.fulfill(json=dict(items=[
+                dict(id=task['id'],state='ready',count=count) for task,count in zip(children,(293,231))
+            ]))
+        if name=='processing':
+            task=next(item for item in children if item['id']==path.split('/')[-2])
+            return call.fulfill(json=dict(ready=task['ready'],job=task['job'],scr_analysis='ready'))
+        if path=='/':
+            html=(TRIAL/'scr-workspace.html').read_text().replace('<body>','<body data-workspace-mode="employee">',1)
+            return call.fulfill(body=html,content_type='text/html')
+        for folder in (TRIAL,SITE):
+            if name.endswith(('.css','.js')) and (folder/name).is_file():
+                return call.fulfill(path=folder/name)
+        return call.fulfill(json=dict(items=[],notes={},ranges={},versions=[],rows=[]))
+
+    with play() as browser_tools:
+        browser=browser_tools.chromium.launch(channel='chrome',headless=True)
+        page=browser.new_page(viewport=dict(width=1440,height=900),color_scheme='dark')
+        page.route('**/*',route)
+        page.goto('http://fixture.test/')
+        project=page.get_by_role('button',name='《镇河先生》',exact=True)
+        project.click()
+        panel=page.locator('#projectOverview')
+        assert panel.is_visible()
+        assert page.locator('#title').inner_text()=='《镇河先生》'
+        assert panel.locator('li').all_inner_texts()==['中文片配音\n1 项','音视频转文档\n1 项']
+        assert page.locator('#flowStrip').is_hidden()
+        assert page.locator('#projectTypeDefault').is_hidden()
+        assert page.locator('#scriptSubtask').is_hidden()
+        page.locator('#flowDefault').click()
+        assert page.locator('#flowDialog').is_visible()
+        page.locator('#flowClose').click()
+        page.locator('#query').fill('001')
+        assert page.locator('#tasks .row').count()==1
+        assert panel.locator('li').count()==2
+        page.locator('#query').clear()
+        page.locator('#tasks .row').first.click()
+        assert page.locator('#flowName').inner_text()=='音视频转文档'
+        page.locator('#open').wait_for(state='visible')
+        project.click()
+        assert panel.is_visible()
+        if folder:=os.environ.get('SCR_HOME_SCREENSHOTS'):
+            screenshots=Path(folder)
+            page.mouse.move(1,1)
+            page.evaluate('pollActivity()')
+            page.screenshot(path=screenshots/'项目管理-深色.png',full_page=True)
+            page.emulate_media(color_scheme='light')
+            page.screenshot(path=screenshots/'项目管理-浅色.png',full_page=True)
+        page.set_viewport_size(dict(width=390,height=850))
+        page.emulate_media(color_scheme='dark')
+        assert panel.is_visible()
+        assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+        if folder:
+            page.screenshot(path=screenshots/'项目管理-窄窗.png',full_page=True)
+
+        root['workflow']={'type':'video','revision':1}
+        children[1]['workflow']={'type':'','revision':3}
+        page.reload()
+        project.click()
+        assert panel.locator('li').all_inner_texts()==['音视频转文档\n2 项']
+        assert page.locator('#projectTypeDefault').inner_text()=='项目默认 · 音视频转文档'
+
+        root.pop('workflow')
+        children[1].update(ready=False,job=None)
+        page.reload()
+        project.click()
+        assert panel.locator('li').all_inner_texts()==['音视频转文档\n1 项','待设置类型\n1 项']
+        assert not writes
+        browser.close()
