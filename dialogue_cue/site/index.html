@@ -337,6 +337,12 @@ button.marginComment,.noteCard>.noteCardPrompt{white-space:pre-wrap}
 .addedCueCard .addedCueHint{margin-inline-start:.35em;color:#573c68}
 #marginNotes>[data-insertion]{left:auto;right:0;width:max-content}
 #marginNotes>[data-insertion]::before{display:none}
+.transcriptBatchDialog{width:min(620px,92vw);box-sizing:border-box;max-height:85dvh}
+.transcriptBatchList{max-height:45dvh;overflow:auto;border-block:1px solid currentColor;margin:8px 0}
+.transcriptBatchList label{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:baseline;gap:8px;padding:5px 0;font-size:14px;overflow-wrap:anywhere}
+.transcriptBatchList time{font-variant-numeric:tabular-nums;font-size:13px}
+#transcriptBatch{font-size:14px;white-space:nowrap}
+@media(max-width:520px){.sourcePanel .comparison-title,.sourcePanel .review-status{flex-wrap:wrap}}
 </style><main><header><h1>台本审校</h1></header>
 <section id="workbenchPreview" class="panel" role="status" hidden></section>
 <section aria-label="配音工作台账号" class="panel">
@@ -374,7 +380,7 @@ button.marginComment,.noteCard>.noteCardPrompt{white-space:pre-wrap}
 <details><summary>原文选区</summary><label>在原文中选取台词<textarea id="source" rows="2" readonly></textarea></label><small id="why"></small><div class="actions"><button id="extra">从本行再取一句</button><button id="omit">非台词</button></div></details>
 <small id="notice" role="status"></small></article></div>
 <div id="chapters"><div class="chapter-head"><h3>段落总结</h3><small id="chapterStatus" role="status"></small><button id="chapterStart" hidden>生成总结</button></div><div id="chapterList" aria-label="可定位的段落总结"></div></div>
-</div><div class="review-right"><div class="comparison-title"><h2>对白与剧本</h2><small id="coverage"></small><div class="review-status"><button id="bookList" type="button">分行展示</button><button id="undo" title="撤销本集上一步（⌘Z / Ctrl+Z）" disabled>撤销</button><span id="topnote" role="status"></span><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div></div><div id="viewFilter" role="group" aria-label="筛选对照行"></div>
+</div><div class="review-right"><div class="comparison-title"><h2>对白与剧本</h2><small id="coverage"></small><div class="review-status"><button type="button" id="transcriptBatch" hidden>批量确认台词</button><button id="bookList" type="button">分行展示</button><button id="undo" title="撤销本集上一步（⌘Z / Ctrl+Z）" disabled>撤销</button><span id="topnote" role="status"></span><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div></div><div id="viewFilter" role="group" aria-label="筛选对照行"></div>
 <div id="bulkTools" hidden><label><input type="checkbox" id="selectCandidates"> 选择当前筛选</label><button id="adoptSelected" hidden></button></div>
 <div class="comparison"><div id="laneHead"><div class="columns headings"><b>#</b><b>语音转写 <small>IN / OUT</small></b><b>角色</b><b>完整原文</b><b>上屏提示</b></div></div>
 <button id="captureNote" type="button" hidden>＋ 加入逐句备注</button><dialog id="sortDialog"><form id="sortForm"></form></dialog>
@@ -455,6 +461,7 @@ function render(){
  const scrPanel=document.body.classList.contains('scrSourcePanel');
  document.body.classList.toggle('scrOriginal',scrPanel&&job.scr_scenario==='original');
  el('bookList').hidden=scrPanel&&job.scr_scenario!=='original';
+ el('transcriptBatch').hidden=!(scrPanel&&job.scr_media_only&&job.scr_scenario==='video'&&parent.canRestoreTrackMark?.()!==false&&job.scr_role!=='reader');
  el('undo').disabled=!job.undo_depth;
  const coverage=el('coverage'),sourceCount=new Set(job.rows.map(r=>r.line)).size;
  coverage.textContent='原稿 '+sourceCount+'/'+job.lines.length+' 行 · 转写 '+job.segments.length+' 段';
@@ -697,9 +704,15 @@ el('hearEstimate').onclick=()=>{
 };
 el('backEstimate').onclick=()=>{if(embedded){parent.document.getElementById('confirmLocation').click()}else save('confirm')};
 function openSourceCue(i,locate=false){
- const candidate=job.rows[i];
- if(!embedded||!CueTools.pendingCandidate(candidate)){openCue(i,locate);return}
  if(saving||savingFields)return;
+ const candidate=job.rows[i];
+ if(!locate){
+  if(embedded)parent.exitCandidate?.();
+  openCue(i);
+  if(!candidate.in&&candidate.reference_interval)navigateTime(candidate.reference_interval[0]/base().rate);
+  return;
+ }
+ if(!embedded||!CueTools.pendingCandidate(candidate)){openCue(i,true);return}
  const placement=sourcePlacement(i);
  if(!parent.canLocateCandidate?.())return;
  if(candidate.reference_interval===null&&!parent.candidateSlotForSource?.(i)){parent.exitCandidate?.();showRow(i,true);return}
@@ -709,7 +722,7 @@ function openSourceCue(i,locate=false){
 function openCue(i,locate=false){
  if(saving||savingFields)return;
  auditionEnd=null;player.pause();el('notice').textContent='';showRow(i);
- if(row.in && row.out)navigateTime((frames(row.in)-frames(job.origin))/base().rate);
+ if(row.in)navigateTime((frames(row.in)-frames(job.origin))/base().rate);
  if(locate && !row.in && row.status==='review'){
   locateUntimed(i);
   if(embedded)parent.beginSourceLocation?.(i,job.revision,roleText(i),cueText(row),estimate?.seek??player.currentTime);
@@ -824,6 +837,49 @@ function filterHit(i,mode){
  case 'excluded':return r.status==='excluded';
  }
 }
+el('transcriptBatch').onclick=()=>{
+ if(saving||savingFields)return;
+ const visible=new Set([...el('manuscriptText').querySelectorAll('mark[data-cue]')]
+  .filter(mark=>!mark.closest('.roleFiltered,[hidden]')).map(mark=>Number(mark.dataset.cue)));
+ const rows=job.rows.flatMap((row,i)=>visible.has(i)&&row.ids?.length&&row.in&&row.out&&
+  !row.kind&&!row.screen_hint&&CueTools.pendingCandidate(row)?[i]:[]);
+ const dialog=CueTools.modal('批量确认台词'),revision=job.revision;
+ dialog.setAttribute('aria-label','批量确认台词');dialog.classList.add('transcriptBatchDialog');
+ const status=node('p');status.setAttribute('role','status');
+ const actions=node('footer','sortActions'),list=node('div','transcriptBatchList');
+ const cancel=node('button','','取消');cancel.type='button';cancel.onclick=()=>dialog.close();
+ const confirm=node('button','primary');confirm.type='button';
+ const checkboxes=rows.map(i=>{
+  const label=node('label'),input=node('input');input.type='checkbox';input.value=i;
+  const row=job.rows[i];
+  label.append(input,node('time','',row.in),node('span','',row.review_text??cueText(row)));
+  list.append(label);return input;
+ });
+ const select=node('input');select.type='checkbox';
+ const selectLabel=node('label');selectLabel.append(select,'全选当前筛选');
+ const selected=()=>checkboxes.filter(input=>input.checked);
+ function update(){
+  const count=selected().length;
+  confirm.textContent='确认 '+count+' 句';
+  confirm.disabled=!count;
+  select.checked=count>0&&count===rows.length;
+  select.indeterminate=count>0&&count<rows.length;
+ }
+ select.onchange=()=>{for(const input of checkboxes)input.checked=select.checked;update()};
+ list.onchange=update;update();
+ confirm.onclick=async()=>{
+  confirm.disabled=true;select.disabled=true;list.inert=true;
+  try{
+   if(await manuscript.keepPosition(()=>changeRow('adopt_selection',null,null,null,
+     {transcript:true,rows:selected().map(input=>Number(input.value)),revision})))dialog.close();
+   else status.textContent=el('topnote').textContent||'当前编辑尚未完成，请稍后重试';
+  }finally{select.disabled=false;list.inert=false;update()}
+ };
+ actions.append(cancel,confirm);
+ if(rows.length)dialog.append(node('p','','按原时码批量确认已选台词，角色可留空。'),selectLabel,list);
+ else dialog.append(node('p','','当前筛选没有已排时的待确认台词。'));
+ dialog.append(status,actions);dialog.showModal();
+};
 function clearEditor(){
  if(embedded)parent.clearSourceLocation?.();
  el('mediaRange').setRange(null);
@@ -938,7 +994,7 @@ async function writeRow(action,i,direction,cursor,extra,keepView){
  const scroll=el('pairs').scrollTop,selectedBefore=rowIndex;
  saving=true;el('pairs').inert=true;el('editor').inert=true;el('undo').disabled=true;
  try{
-  const body={...extra,revision:job.revision,action,direction,cursor,exclude:action==='exclude_note'};if(i!=null){body.row=i;body.cue_id=job.rows[i]?.cue_id}if(action==='adopt_selection')body.rows=[...pickedCandidates];
+  const body={...extra,revision:extra.revision??job.revision,action,direction,cursor,exclude:action==='exclude_note'};if(i!=null){body.row=i;body.cue_id=job.rows[i]?.cue_id}if(action==='adopt_selection'&&!body.rows)body.rows=[...pickedCandidates];
   const send=()=>api('./api/jobs/'+key,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const response=await CueTools.resolveSplit(body,job.rows[i],send);
   if(response===false)return false;

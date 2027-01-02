@@ -877,7 +877,7 @@ def test_import_browser(tmp_path):
           setRangeEditor(i);gotoFrame(120);
         }""")
         page.wait_for_function("!media.seeking")
-        # An unplaced yellow source excerpt previews the same gap from any playhead.
+        # An unplaced yellow source excerpt stays unplaced when clicked.
         page.evaluate("""()=>{
           const i=d.rows.findIndex(r=>r.source===2),prev=d.rows.findIndex(r=>r.source===1);
           window.yellow={i,prev,rows:d.rows.slice(),times:intervals.slice(),revision:d.revision};
@@ -894,18 +894,18 @@ def test_import_browser(tmp_path):
           if(lane?.dataset.reviewState!=='candidate'||parseFloat(lane.style.top)<30)throw Error('Missing before click');
         }''')
         yellow_link=sheet.locator('[data-sheet-row="3"] [data-cue]').first
-        yellow_link.evaluate('el=>{window.testRef=job.rows[2].reference_interval;job.rows[2].reference_interval=null}')
+        yellow_link.evaluate('el=>{window.testSource=job.rows[2];job.rows[2]={...testSource,in:null,out:null,reference_interval:null}}')
         for start in [10,155]:
-            page.evaluate("start=>{exitCandidate();gotoFrame(start)}",start)
+            page.evaluate("start=>{window.yellowStart=start;exitCandidate();gotoFrame(start)}",start)
             page.wait_for_function("!media.seeking")
             yellow_link.click()
-            page.wait_for_function("candidatePreview?.index===yellow.i && now()===yellow.pair[0]&&!media.seeking")
+            page.wait_for_function("!candidatePreview && now()===yellowStart && !media.seeking", timeout=3000)
             page.evaluate("""()=>{
               const lane=document.querySelector('#docRange .rangeLane[data-row="'+yellow.i+'"]');
               if(lane?.dataset.reviewState!=='candidate'||parseFloat(lane.style.top)<30)throw Error('No auxiliary candidate');
               if(intervals[yellow.i]||d.revision!==yellow.revision||!CueTools.pendingCandidate(d.rows[yellow.i]))throw Error('Preview saved');
             }""")
-        yellow_link.evaluate('el=>{job.rows[2].reference_interval=testRef}')
+        yellow_link.evaluate('el=>{job.rows[2]=testSource}')
         page.locator('#docRange').scroll_into_view_if_needed()
         page.locator('#docRange').screenshot(path=tmp_path/'yellow-track.png')
         page.screenshot(path=tmp_path/'yellow.png')
@@ -1670,8 +1670,21 @@ def test_candidate_approval(tmp_path,entry):
           d.segments=saved;arrangeCandidates();
         }''')
         if entry=='popup':
+            # The saved IN takes priority over the playhead and the proposed slot.
+            mark.evaluate("""el=>{
+              window.reportedSource=job.rows[1];
+              job.rows[1]={...reportedSource,in:'00:00:06:00',out:'00:00:07:00'};
+            }""")
+            for start in (20,210):
+                page.evaluate("start=>gotoFrame(start)",start)
+                page.wait_for_function("!media.seeking")
+                mark.click()
+                page.wait_for_function('!candidatePreview && !media.seeking && stamp(now())==="00:00:06:00"')
+                assert not writes and job['revision']==1
+                assert not row.get('in') and not row.get('out')
+            mark.evaluate("el=>{job.rows[1]=reportedSource}")
             mark.click()
-            page.wait_for_function("candidatePreview?.index===1&&!media.seeking")
+            page.wait_for_function("!candidatePreview&&!media.seeking")
             assert not writes
             page.screenshot(path=tmp_path/'before.png')
             frame.locator('#bookContext button').filter(has_text='标为台词').click()

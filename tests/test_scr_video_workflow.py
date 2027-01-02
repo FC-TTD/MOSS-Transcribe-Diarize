@@ -88,6 +88,13 @@ def test_generated_dialogue_with_optional_roles(tmp_path,monkeypatch,extension,l
         s.save(draft)
         s.confirm_recording(JOB,dict(revision=draft['revision']),request)
         return
+    before_batch=[(r['role'],r['in'],r['out'],r['subtitle_text']) for r in draft['rows']]
+    batch=s.edit(JOB,dict(action='adopt_selection',revision=draft['revision'],
+                         transcript=True,rows=[0,2]),request)
+    assert [row['status'] for row in batch['rows']]==['ready','review','ready','review']
+    assert [(r['role'],r['in'],r['out'],r['subtitle_text']) for r in batch['rows']]==before_batch
+    draft=s.edit(JOB,dict(action='undo',revision=batch['revision']),request)
+    assert all(row['status']=='review' and not row.get('timing_only_confirmed') for row in draft['rows'])
     rows=s.review_view(draft)['rows']
     assert [r['video_hint'].get('name') for r in rows]==['周队','周队','小周',None]
     assert rows[1]['video_hint']['segment']==0 and '段落总结' in rows[1]['video_hint']['reason']
@@ -376,6 +383,7 @@ def test_legacy_review_reloads_into_transcript_table(tmp_path,monkeypatch):
             **{'in':f"00:00:0{seg['start']}:00",'out':f"00:00:0{seg['end']}:00"}))
     s.save(draft)
     writes=[]
+    batch_writes=[]
     def route(r):
         path=urlparse(r.request.url).path
         name=path.rsplit('/',1)[-1]
@@ -388,6 +396,9 @@ def test_legacy_review_reloads_into_transcript_table(tmp_path,monkeypatch):
             d=s.record(JOB)
             return r.fulfill(json=dict(s.get_workspace(JOB,True,req),
                 scr_scenario=d['scr_scenario'],scr_analysis=d['scr_analysis']))
+        if name==JOB and r.request.method=='PATCH':
+            batch_writes.append(r.request.post_data_json)
+            return r.fulfill(json=dict(s.edit(JOB,batch_writes[-1],req),scr_role='editor'))
         if name==JOB:
             return r.fulfill(json=dict(s.review_view(s.record(JOB)),scr_role='editor'))
         if name=='dialogue-analysis' and r.request.method=='POST':
@@ -430,6 +441,16 @@ def test_legacy_review_reloads_into_transcript_table(tmp_path,monkeypatch):
         assert writes==[dict(revision=2,scenario='video')]
         page.set_viewport_size(dict(width=390,height=900))
         assert frame.get_by_text('下一站见。',exact=True).first.is_visible()
+        frame.get_by_role('button',name='批量确认台词',exact=True).click()
+        dialog=frame.get_by_role('dialog',name='批量确认台词')
+        dialog.get_by_label('全选当前筛选').check()
+        dialog.get_by_role('checkbox').last.uncheck()
+        dialog.get_by_role('button',name='确认 2 句').click()
+        dialog.wait_for(state='hidden')
+        assert len(batch_writes)==1 and batch_writes[0]['rows']==[0,1]
+        assert [r['status'] for r in s.record(JOB)['rows']]==['ready','ready','review']
+        assert [r['role'] for r in s.record(JOB)['rows']]==['','','']
+        assert [r['in'] for r in s.record(JOB)['rows']]==['00:00:00:00','00:00:02:00','00:00:03:00']
         browser.close()
 
 

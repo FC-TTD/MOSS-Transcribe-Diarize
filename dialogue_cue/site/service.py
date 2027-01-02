@@ -6824,13 +6824,23 @@ def edit_current_job(key,body,request):
                 indices=body.get('rows')
                 if not isinstance(indices,list) or not indices or any(type(i)!=int or not 0<=i<len(d['rows']) for i in indices) or len(set(indices))!=len(indices):
                     raise ValueError('请选择有效的候选行')
+                transcript=body.get('transcript') is True
+                if transcript and not (d.get('scr_media_only') and d.get('scr_scenario')=='video'):
+                    raise ValueError('请从音视频转文档任务批量确认')
                 before=[]
                 for i in indices:
                     r=d['rows'][i]
-                    if r['status']!='review' or r.get('human_confirmed'):
+                    if not mw.pending_candidate(r):
                         raise ValueError('所选候选状态已变化，请刷新')
                     before.append(dict(index=i,before=dict(r)))
-                    adopt_row(d,i,{'action':'accept_match'})
+                    if transcript:
+                        if not r.get('ids') or r.get('kind') or r.get('screen_hint'):
+                            raise ValueError('批量确认只适用于已有时码的转写台词')
+                        validate_range(d,r)
+                        r.update(status='ready',human_confirmed=True,timing_only_confirmed=True,
+                                 reason='已确认台词',review_lane=0)
+                    else:
+                        adopt_row(d,i,{'action':'accept_match'})
                 history.append(dict(**before[0],others=before[1:],label='批量采用时段'))
                 d['revision']+=1
                 persist(d)

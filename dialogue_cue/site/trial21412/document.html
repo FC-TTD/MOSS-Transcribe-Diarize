@@ -90,7 +90,7 @@
 .screen .bar{flex-wrap:wrap}.screen .bar #seek{min-width:52px}
 :is(#seek,#list-seek):focus{outline:none}
 :is(#seek,#list-seek):focus-visible{accent-color:#b5e5cd}
-#mediaChapters{padding:0;color:#20362e}#mediaChapters summary{padding:6px 9px;cursor:pointer;font-weight:600}#chapterItems{max-height:22dvh;overflow:auto}#chapterItems button{display:flex;gap:8px;text-align:left;width:100%;border:0;border-top:1px solid #dbe4dd;border-radius:0;font-size:13px}#chapterItems [aria-current=true]{background:#e3efe6}
+:is(#mediaChapters,#sceneAnalysisCard){padding:0;color:#20362e}:is(#mediaChapters,#sceneAnalysisCard) summary{padding:6px 9px;cursor:pointer;font-weight:600}:is(#chapterItems,#sceneAnalysisItems){max-height:22dvh;overflow:auto}:is(#chapterItems,#sceneAnalysisItems) button{display:flex;gap:8px;text-align:left;width:100%;border:0;border-top:1px solid #dbe4dd;border-radius:0;font-size:13px}#chapterItems [aria-current=true]{background:#e3efe6}
 @media(max-width:760px){.screen.hasPicture #sourceMedia{height:17dvh}.workspaceTabs button{font-size:12px;padding:3px 6px}}
 .listTransport{display:flex;align-items:center;gap:5px;flex:none;flex-wrap:wrap;padding:5px 8px;background:#eff4f0;border-top:1px solid #c6d5ca}.listTransport input{flex:1;min-width:55px;padding:0;accent-color:#397958}.listTransport :is(select,button){min-height:26px;padding:2px 5px;font-size:12px}.listTransport output{font-size:12px;color:#20362e}
 .listTransport #list-play{min-width:7em;flex-shrink:0}
@@ -337,9 +337,9 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .sceneRail button:focus-visible,.sceneScale:focus-visible{outline:2px solid #30664f;outline-offset:-2px}
  .sceneGhost{pointer-events:none;background:#b9daca;border-inline:1px solid #497e68}
  .scenePrompt{position:absolute;inset:2px 5px auto;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:22px;color:#46675a}
- #mediaChapters.sceneCard>summary{display:flex;align-items:baseline;gap:7px;min-width:0;padding:6px 9px;font-size:13px}
- #mediaChapters.sceneCard>summary[data-tone]:not([data-tone=""]){background:var(--scene-surface);border-radius:7px 7px 0 0}
- #mediaChapters.sceneCard:not([open])>summary[data-tone]:not([data-tone=""]){border-radius:7px}
+ .sceneCard>summary{display:flex;align-items:baseline;gap:7px;min-width:0;padding:6px 9px;font-size:13px}
+ .sceneCard>summary[data-tone]:not([data-tone=""]){background:var(--scene-surface);border-radius:7px 7px 0 0}
+ .sceneCard:not([open])>summary[data-tone]:not([data-tone=""]){border-radius:7px}
  .sceneCard>summary::marker{content:''}
  .sceneCard>summary::before{content:'';flex:none;align-self:center;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid #638075}
  .sceneCard[open]>summary::before{transform:rotate(90deg)}
@@ -351,14 +351,14 @@ button.cueJump{display:inline-grid;place-items:center;grid-template:1fr/1fr;widt
  .sceneCard summary button.sceneCardCode:disabled{pointer-events:none}
  .sceneCard summary button.sceneCardCode:not(:disabled):is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
  .sceneCard summary[data-playing-scene]{box-shadow:inset 3px 0 var(--scene-ink)}
- .sceneCard[open]:has(>summary button.sceneCardCode:enabled) #chapterItems>.sceneCardItem:first-child{display:none}
+ .sceneCard[open]:has(>summary button.sceneCardCode:enabled) :is(#chapterItems,#sceneAnalysisItems)>.sceneCardItem:first-child{display:none}
  .sceneCardTime,.sceneCurrentDuration{opacity:.8}
  .sceneCurrentNote{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--scene-ink);font:400 14px/1.5 system-ui,sans-serif}
- .sceneCard #chapterItems{border-top:1px solid #dbe6e0}
- .sceneCard #chapterItems p{margin:0;padding:8px 10px;font-size:12px}
- .sceneCard #chapterItems .sceneCardItem{width:100%;flex-wrap:wrap;align-items:baseline;text-align:left;color:var(--scene-ink);background:var(--scene-surface);border-inline-start:3px solid var(--scene-edge)}
- .sceneCard #chapterItems .sceneCardItem[aria-current=true]{border-inline-start-color:var(--scene-ink)}
- .sceneCard #chapterItems .sceneCardItem:focus-visible{outline:2px solid var(--scene-ink);outline-offset:-2px}
+ .sceneCard :is(#chapterItems,#sceneAnalysisItems){border-top:1px solid #dbe6e0}
+ .sceneCard :is(#chapterItems,#sceneAnalysisItems) p{margin:0;padding:8px 10px;font-size:12px}
+ .sceneCard :is(#chapterItems,#sceneAnalysisItems) .sceneCardItem{width:100%;flex-wrap:wrap;align-items:baseline;text-align:left;color:var(--scene-ink);background:var(--scene-surface);border-inline-start:3px solid var(--scene-edge)}
+ .sceneCard :is(#chapterItems,#sceneAnalysisItems) .sceneCardItem[aria-current=true]{border-inline-start-color:var(--scene-ink)}
+ .sceneCard :is(#chapterItems,#sceneAnalysisItems) .sceneCardItem:focus-visible{outline:2px solid var(--scene-ink);outline-offset:-2px}
  .sceneCardItem>.sceneCurrentNote{flex:1 1 140px;white-space:normal;overflow-wrap:anywhere}
  .sceneCardItem small{flex:1 0 100%;font-size:12px}
  .sceneRoleBadge{font-size:inherit;white-space:nowrap}
@@ -918,7 +918,7 @@ main[data-hide-source-caption] #speech,main[data-hide-dialogue-caption] #caption
 <div id="auto" class="bar"><label>字速 <input id="pace" type="number" min="1" max="2000" value="220"> 字/分钟</label><button id="apply">计算每句时长</button></div>
 </div><cue-range id="docRange" hidden></cue-range>
 <div id="manual" hidden><div class="bar"><button type="button" id="tapPlay" class="primary">▶ 播放</button><button type="button" id="tap">IN·入点</button><button type="button" id="finishTap" title="保存当前拍点并退出手拍模式">✓ 完成手拍</button></div><small id="tapHelp"></small></div>
-</div><details class="settings" id="mediaChapters" hidden open><summary>段落总结 <small id="chapState"></small></summary><div id="chapterItems"></div><button id="makeChapters" hidden>生成总结</button></details><p id="message" role="status"></p><button id="retry" hidden>重试保存</button></div></aside>
+</div><details class="settings" id="mediaChapters" hidden open><summary>段落总结 <small id="chapState"></small></summary><div id="chapterItems"></div><button id="makeChapters" hidden>生成总结</button></details><details class="settings" id="sceneAnalysisCard" hidden><summary>场景分析</summary><div id="sceneAnalysisItems"></div></details><p id="message" role="status"></p><button id="retry" hidden>重试保存</button></div></aside>
 <div id="reviewDivider" role="separator" aria-label="调整视频与原文宽度" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="70" aria-valuenow="54" tabindex="0" title="拖动调整宽度，双击恢复默认"></div>
 <section class="panel"><header><h2 id="listTitle">字幕与时间码</h2><div id="views" class="workspaceTabs" hidden><button id="reviewView" aria-pressed="true">原文对照</button><button id="castView" type="button" aria-pressed="false" hidden>选角与排期</button><button id="subView" aria-pressed="false">交付模式</button><button id="recHandoff" type="button" hidden>提交至 REC 录音</button></div><span id="workbenchPreview" role="status" hidden></span><script src="./workbench-preview.js"></script><span id="submissionTools" hidden><details id="scrRecordingScope" hidden><summary>交接台词范围</summary><label>选定台词（留空为全本）<select id="scrSelectedCues" multiple size="5"></select></label></details><button id="submitEdition" type="button">提交审校版</button><a id="submittedFile" hidden>已提交版</a></span><small id="progress"></small><div class="searchActions"><form id="cueFind" role="search" aria-label="关键词定位"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="findQuery" type="search" aria-label="搜索关键词" placeholder="搜索原文" autocomplete="off"><output id="findCount" aria-live="polite"></output><button type="button" id="findPrev" title="上一处（Shift + Enter）" aria-label="上一处" hidden>↑</button><button type="button" id="findNext" title="下一处（Enter）" aria-label="下一处" hidden>↓</button></form><div class="tools" id="tools"><button id="structureUndo" title="撤销上一步编辑（⌘Z / Ctrl+Z）">撤销</button></div></div></header><button id="upgrade" class="legacy" hidden>用原稿生成逐句副本</button><div class="filterToolbar"><div id="filters" class="filters" role="group" aria-label="交付内容，可多选"></div><button type="button" class="followToggle" id="centerFollow">居中跟随</button></div><section id="displayRecords" aria-label="编辑记录" hidden></section><div id="recExportStaging" hidden></div><div id="deliveryDocuments" hidden><button id="scriptSheet" type="button" aria-pressed="true">定稿台本</button><button id="actorSheet" type="button" aria-pressed="false">排期表</button><button id="captionSheet" type="button" aria-pressed="false">配音字幕表</button><select id="scheduleEdition" aria-label="排期版本" hidden></select><span class="paperActions"><button id="paperRecords" type="button" aria-pressed="false" hidden>编辑记录</button><button id="paperFollow" type="button" class="followToggle" aria-controls="scheduleDelivery" hidden>居中跟随</button></span><a id="scheduleWord" hidden></a><a id="scheduleExcel" hidden></a></div><section id="dialogueReview" hidden aria-label="对白复核"></section><div id="list" aria-label="文稿台词"></div><section id="scheduleDelivery" aria-label="交付预览" hidden></section><div id="scrDocumentReview" hidden><article id="scrOriginalPage" aria-label="原文"></article><aside id="scrReviewDetail" aria-label="逐句批注"></aside></div><template id="scrCastPlaceholder"></template><iframe id="sourceReview" title="原文核对" hidden></iframe><div class="listTransport" id="listTransport" role="toolbar" aria-label="字幕列表播放控制"></div></section></div><p id="loadError" role="alert"></p></main><dialog id="scrNotifyDialog" aria-label="通知协作"><iframe id="scrNotifyFrame" title="通知协作" allow="clipboard-write"></iframe><p id="scrNotifyLoading" role="status">正在读取通知内容…</p></dialog><dialog id="projectDialog" aria-labelledby="projectDialogTitle"><header><h2 id="projectDialogTitle">新建项目</h2><button type="button" id="closeProject" aria-label="关闭新建项目">关闭</button></header><iframe id="projectForm" title="新建项目表单"></iframe></dialog><dialog id="speechDetails" aria-labelledby="speechTitle"><form id="speechForm" method="dialog"><h3 id="speechTitle">新增对白</h3><blockquote class="speechQuote"></blockquote><label hidden>台词<textarea name="dialogue" rows="3" maxlength="12000" required disabled></textarea></label><label>角色<select name="speaker" required></select></label><label hidden>角色名<input name="customRole" maxlength="200"></label><label hidden>上屏提示<textarea name="annotation" rows="2" maxlength="1000"></textarea></label><div class="sortActions"><button class="removeSpeech" value="remove" formnovalidate hidden>移除对白</button> <button type="button" class="dismiss">取消</button> <button class="primary" value="save">确认</button></div></form></dialog><dialog id="printDialog" aria-labelledby="printTitle"><header><h2 id="printTitle">台本打印预览</h2><button type="button" id="closePrint">关闭</button></header><iframe title="台本打印排版"></iframe></dialog>
 <section id="edit" hidden aria-label="本行校对"><form id="editForm"><div class="contentRow"><label>内容<textarea id="words" rows="1" maxlength="12000"></textarea></label><div class="bar"><button class="primary">保存</button><button id="cancel" type="button">取消</button></div></div><div class="metaRow"><label>角色<input id="who" maxlength="200"></label><label>上屏提示<input id="cueNote" maxlength="1000"></label><label id="authorField" hidden>添加者<input id="cueAuthor" maxlength="80" placeholder="姓名或署名" disabled></label><div id="points"><label>IN<input id="start" maxlength="11"></label><label>OUT<input id="end" maxlength="11"></label></div></div><p id="editError" class="wide" role="status"></p></form></section>
@@ -2506,6 +2506,10 @@ async function reload(refreshPaper=true){
  }
  const [num,den=1]=d.rate.split('/').map(Number);rate=num/den;nom=Math.round(rate);drop=d.origin.includes(';');origin=toFrame(d.origin);
  $('workspace').hidden=false;$('views').hidden=false;$('listTitle').hidden=true;
+ if(previousMedia!==d.media||previousRevision!==d.scr_picture_revision){
+  chapterItems=[];activeChapter=-1;
+  $('docRange').sceneRail?.setSummaries([]);
+ }
  if(!localOnly&&hasMedia()&&(!currentPicture()||previousMedia!==d.media||
     (!activeQC&&(previousPreview!==d.scr_preview_mp4||previousRevision!==d.scr_picture_revision)))){
   if(previousMedia&&previousMedia!==d.media){
@@ -2520,7 +2524,8 @@ async function reload(refreshPaper=true){
   void refreshPersonalCells();
   if(d.scr_scenario==='video'&&d.scr_analysis==='ready'&&previousAnalysis!=='ready')void fetchChapters();
  }
- if($('docRange').sceneRail||assignedWorkspace&&d.scr_scenario==='video')loadMediaEpisodes();
+ if(!isolatedScenePreview)updateSceneAnalysis();
+ if(isolatedScenePreview||assignedWorkspace&&d.scr_scenario==='video')loadMediaEpisodes();
  if(assignedWorkspace&&!hasMedia()){
   if(activeDesk==='source'&&!$('scrDocumentReview').hidden)renderSCRDocument();
   refreshSCRDocumentNotes();
@@ -2899,23 +2904,26 @@ function syncMedia(t){
  captionFrame=t;
  activeSpeech=(usesReviewTimeline()?reviewSegments:(d.segments||[])).filter(s=>s.text.trim()&&Math.floor(s.start*rate+1e-8)<=t&&t<Math.ceil(s.end*rate-1e-8));
  renderSpeech();
- if($('docRange').sceneRail){$('docRange').sceneRail.showCurrent(t);return}
+ const sceneRail=$('docRange').sceneRail;
+ if(sceneRail&&!sceneRail.element.hidden){sceneRail.showCurrent(t);return}
  const chapter=chapterItems.findIndex(x=>x.start<=second&&second<x.end);
  if(chapter!==activeChapter){$('chapterItems').children[activeChapter]?.removeAttribute('aria-current');$('chapterItems').children[chapter]?.setAttribute('aria-current','true');activeChapter=chapter}
 }
 let roleSummaryCount=0;
 async function fetchChapters(method='GET'){
+ const generation=d.scr_picture_revision,mediaName=d.media;
  try{
   const data=await(await request(url+'/chapters',{method})).json();
+  if(generation!==d.scr_picture_revision||mediaName!==d.media)return;
   chapterItems=data.items.filter(x=>x.summary);activeChapter=-1;
   if(d.scr_scenario==='video'&&data.status==='done'&&chapterItems.length&&
      chapterItems.length!==roleSummaryCount&&reviewOpen){
    roleSummaryCount=chapterItems.length;
    void frame.contentWindow?.refreshSourceReview?.(undefined,true,true,true);
   }
-  const sceneRail=$('docRange').sceneRail;
-  if(sceneRail){
-   sceneRail.setSummaries(chapterItems);
+  if(!isolatedScenePreview)updateSceneAnalysis();
+  if(isolatedScenePreview){
+   $('docRange').sceneRail.setSummaries(chapterItems);
    if(data.status==='running')setTimeout(fetchChapters,3500);
    return;
   }
@@ -4712,7 +4720,7 @@ function showReviewFiles(){
  meta.replaceChildren(title,...labels);
 }
 let menuOnline, registeredOnlineReels=null, menuEpisodesRequest=null;
-let sourceWorkflowType='';
+let sourceWorkflowType='',currentMediaTask=null;
 window.scrSourceWorkflow=()=>sourceWorkflowType;
 const menuAssociations=new Set();
 const mediaMenuStatus=$('mediaMenuStatus');
@@ -4810,6 +4818,7 @@ function loadMediaEpisodes(){
   const rootId=task.parent_id||task.id;
   const root=projects.find(row=>row.id===rootId);
   $('mediaProjectName').textContent=root?.name||'项目媒体';
+  currentMediaTask=task;
   $('docRange').sceneRail?.setTask(task);
   sourceWorkflowType=task.workflow?.type||root?.workflow?.type||task.inherited_type||'';
   frame.contentWindow?.refreshSourceWorkflow?.();
@@ -5579,23 +5588,45 @@ const railHeadTools=document.createElement('div');
 railHeadTools.className='railHeadTools';
 railHeadTools.append(rangeScrollFollow,zoomTools);
 rangeEditor.querySelector('.rangeHead>strong').remove();
-// This draft is enabled only in the isolated SCR web candidate.
-if(/^\/apps\/scr-wan-test\/(?:candidate|story)\//.test(location.pathname)){
+const isolatedScenePreview=/^\/apps\/scr-wan-test\/(?:candidate|story)\//.test(location.pathname);
+function canShowSceneAnalysis(){
+ return assignedWorkspace&&d?.scr_scenario==='video'&&hasMedia()&&
+  chapterItems.some(({start,end})=>Number.isFinite(start)&&Number.isFinite(end)&&end>start);
+}
+function updateSceneAnalysis(){
+ const show=canShowSceneAnalysis();
+ if(show&&!rangeEditor.sceneRail){
+  installSceneRail();
+  rangeEditor.sceneRail.setTask(currentMediaTask);
+ }
+ $('mediaChapters').hidden=show||!hasMedia();
+ const rail=rangeEditor.sceneRail;
+ if(rail){
+  rail.setSummaries(chapterItems);
+  rail.paint();
+ }
+}
+function installSceneRail(){
  rangeEditor.sceneRail=new ScrSceneRail(rangeEditor,{
-  panel:$('mediaChapters'),
+  panel:$(isolatedScenePreview?'mediaChapters':'sceneAnalysisCard'),
+  fromSummaries:!isolatedScenePreview,
+  zoomOnLoad:isolatedScenePreview,
   line:index=>words(index),
   roleRows:()=>d?.rows||[],
   colorRole:(badge,name)=>CueTools.colorBadge(badge,name,d),
   source:()=>{
-   if(!d||!intervals)return null;
-   const max=hasPlayback()?Math.floor(rangeEditor.config.max):lastCueEnd();
+   if(!d||!intervals||!isolatedScenePreview&&!canShowSceneAnalysis())return null;
+   const max=hasPlayback()&&rangeEditor.config?Math.floor(rangeEditor.config.max):lastCueEnd();
    if(!Number.isSafeInteger(max)||max<1)return null;
-   return {key:['scr-scene-prototype',key,d.revision,d.rate,d.origin,d.media||'',max].join(':'),
+   const sceneVersion=isolatedScenePreview?'scr-scene-prototype':'scr-scene-analysis-v1';
+   const sourceVersion=isolatedScenePreview?d.revision:d.scr_picture_revision;
+   const chapterVersion=isolatedScenePreview?'':chapterItems.map(({start,end})=>start+':'+end).join(',');
+   return {key:[sceneVersion,key,sourceVersion,d.rate,d.origin,d.media||'',max,...(chapterVersion?[chapterVersion]:[])].join(':'),
            rows:d.rows,intervals,max};
   },
   seek:at=>{if(!punch&&opened===null)gotoFrame(at)},
   pause:()=>{previewEnd=null;pause()},
-  canEdit:()=>!punch&&opened===null,
+  canEdit:()=>!punch&&opened===null&&(isolatedScenePreview||d?.scr_role!=='reader'),
   canListen:()=>hasPlayback()&&!punch&&opened===null,
   listen:scene=>{
    if(!hasPlayback()||punch||opened!==null)return;
@@ -5603,6 +5634,7 @@ if(/^\/apps\/scr-wan-test\/(?:candidate|story)\//.test(location.pathname)){
   }
  });
 }
+if(isolatedScenePreview)installSceneRail();
 rangeEditor.listenButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3v10M14 3v10M5.5 4l5.5 4-5.5 4z"/></svg><span class="listenLabel">试听区段</span>';
 rangeEditor.listenButton.setAttribute('aria-label','试听区段');
 rangeEditor.listenButton.title='循环试听区段，再点停止';

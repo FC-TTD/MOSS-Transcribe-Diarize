@@ -679,11 +679,13 @@ class ScrSceneRail {
    event.preventDefault();event.stopPropagation();
    const scene=this.scenes[0];this.select(scene);this.options.seek(scene.a);
   };
-  this.sceneList=this.panel.querySelector('#chapterItems');
-  this.panel.querySelector('#makeChapters').hidden=true;
+  this.sceneList=this.panel.querySelector('#chapterItems,#sceneAnalysisItems');
+  const makeChapters=this.panel.querySelector('#makeChapters');
+  if(makeChapters)makeChapters.hidden=true;
   this.element=document.createElement('div');this.element.className='sceneRail';this.element.hidden=true;
   this.element.innerHTML='<button type="button" class="sceneSwitch" aria-controls="mediaChapters" aria-expanded="false" title="展开或收起场次列表">场次</button><div class="sceneScale" tabindex="0" aria-label="分场标尺，可拖动空白区域圈场"><span class="scenePrompt"></span><span class="sceneGhost" hidden></span></div><span class="sceneAnnouncement" role="status"></span>';
   this.scale=this.element.querySelector('.sceneScale');
+  this.element.querySelector('.sceneSwitch').setAttribute('aria-controls',this.panel.id);
   const switcher=this.element.querySelector('.sceneSwitch');
   const syncExpanded=()=>{
    switcher.setAttribute('aria-expanded',String(this.panel.open));
@@ -742,11 +744,23 @@ class ScrSceneRail {
   }
   return result;
  }
+ segmentsFromSummaries(max){
+  const scenes=[],rate=this.range.config.rate;
+  for(const item of [...this.summaries].sort((left,right)=>left.start-right.start)){
+   if(!Number.isFinite(item.start)||!Number.isFinite(item.end)||item.end<=item.start)continue;
+   const a=Math.max(0,Math.round(item.start*rate),scenes.at(-1)?.b??0);
+   const b=Math.min(max,Math.round(item.end*rate));
+   if(a<b)scenes.push({a,b,title:'',source:'analysis',tone:scenes.length%4});
+  }
+  return scenes;
+ }
  load(source){
   this.storageKey=source.key;
   let saved;
   try{saved=JSON.parse(localStorage.getItem(source.key))}catch{}
-  this.scenes=this.segmentsFromScript(source.rows,source.intervals,source.max);
+  this.scenes=this.options.fromSummaries
+   ?this.segmentsFromSummaries(source.max)
+   :this.segmentsFromScript(source.rows,source.intervals,source.max);
   if(Array.isArray(saved)){
    let last=0;
    this.scenes=saved.filter(s=>{
@@ -789,6 +803,7 @@ class ScrSceneRail {
   this.refreshTools();this.render();this.drawSceneList();
  }
  setSummaries(items){
+  if(this.summaries===items)return;
   this.summaries=items;
   if(this.source)this.drawSceneList();
  }
@@ -925,7 +940,7 @@ class ScrSceneRail {
   this.source=source;
   if(this.storageKey!==source.key){
    this.load(source);
-   queueMicrotask(()=>{
+   if(this.options.zoomOnLoad)queueMicrotask(()=>{
     if(this.storageKey===source.key&&this.range.config){
      this.range.zoomAt(Math.min(source.max,this.range.config.rate*45),0,0);
     }

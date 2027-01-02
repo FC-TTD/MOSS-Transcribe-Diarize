@@ -51,7 +51,7 @@ def membership(draft, row):
 
 def protected(row, group):
     return bool(row.get('role_disposition') or row.get('bound_role') or row.get('role_edited')
-                or row.get('human_confirmed') or row.get('role_conflict') or row.get('speaker_parts')
+                or (row.get('human_confirmed') and not row.get('timing_only_confirmed')) or row.get('role_conflict') or row.get('speaker_parts')
                 or row.get('kind') or row.get('screen_hint') or row.get('status') in ('excluded','merged')
                 or row.get('role') not in (None, '', group.split('/',1)[1]))
 

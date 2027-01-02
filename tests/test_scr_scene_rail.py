@@ -1,4 +1,7 @@
 """The isolated SCR prototype imports, edits and plays real frame ranges."""
+import json
+import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -36,6 +39,11 @@ def test_preview_scene_rail(tmp_path):
                 rows=rows, lines=["对白标记"] * 4, intervals=intervals, duration=8,
                 media=media.name, scr_analysis="off")
 
+    chapter_items = [
+        dict(start=0, end=2, summary="旧称在楼道里核对到达时间。"),
+        dict(start=3.6, end=6, summary="车内交接通行证。"),
+    ]
+
     def route(request):
         name = urlsplit(request.request.url).path.split("/")[-1]
         if name == "document":
@@ -53,10 +61,7 @@ def test_preview_scene_rail(tmp_path):
                 dict(id="mock",parent_id="studio",name="EP03 第三集",ready=True,job=job),
             ]})
         if name == "chapters":
-            return request.fulfill(json={"status":"done","items":[
-                dict(start=0,end=2,summary="旧称在楼道里核对到达时间。"),
-                dict(start=3.6,end=6,summary="车内交接通行证。"),
-            ]})
+            return request.fulfill(json={"status": "done", "items": chapter_items})
         if name == "media":
             contents = media.read_bytes()
             headers = {"Accept-Ranges": "bytes"}
@@ -318,4 +323,69 @@ def test_preview_scene_rail(tmp_path):
         page.goto("http://fixture.test/document#" + job)
         page.wait_for_selector("#workspace", state="visible")
         assert page.locator(".sceneRail").count() == 0
+
+        # Conversion projects may have chapter summaries and no script scene fields.
+        data["scr_scenario"] = "video"
+        data["rows"] = [{**row, "section": ""} for row in rows]
+        fixture = os.environ.get('SCR_SCENE_ACCEPTANCE_TIMES')
+        boundaries = json.loads(Path(fixture).read_text()) if fixture else [
+            (frame / 25, (frame + 10) / 25) for frame in range(0,190,10)]
+        chapter_items = [dict(start=start,end=end,summary=f"测试场景 {index + 1}")
+                         for index,(start,end) in enumerate(boundaries)]
+        if fixture:
+            media = tmp_path / "timeline-reference.mp4"
+            data.update(media=media.name,duration=math.ceil(boundaries[-1][1]))
+            subprocess.run(
+                ["ffmpeg","-loglevel","error","-f","lavfi","-i","color=size=96x56:rate=1",
+                 "-t",str(data["duration"]),"-c:v","libx264","-movflags","faststart",str(media)],
+                check=True,
+            )
+        page.set_viewport_size({"width": 1500, "height": 920})
+        page.reload()
+        page.wait_for_function("sourceMedia.readyState >= 2 && docRange.sceneRail?.scenes.length === 19")
+        assert page.locator("#mediaChapters").is_hidden()
+        assert page.locator(".sceneTimeLabel").inner_text() == "时间码"
+        assert page.evaluate("""() => {
+            const rail = docRange.sceneRail, key = rail.storageKey;
+            d.revision++;
+            rail.paint();
+            return rail.storageKey === key;
+        }""")
+        card = page.locator("#sceneAnalysisCard")
+        assert card.is_visible()
+        assert not card.evaluate("(element) => element.open")
+        assert card.locator("summary").inner_text().startswith("场景分析")
+        page.locator(".sceneSwitch").click()
+        assert card.locator(".sceneCardItem").count() == 19
+        assert page.evaluate("""(ranges) => {
+            const rail = docRange.sceneRail;
+            return rail.scenes.every((scene, index) => {
+                const block = rail.blocks.get(scene);
+                const row = rail.sceneRows.get(scene);
+                const ink = getComputedStyle(block.firstElementChild).color;
+                return scene.a === Math.round(ranges[index][0]*25) &&
+                    block.dataset.tone === row.dataset.tone &&
+                    getComputedStyle(block).backgroundColor === getComputedStyle(row).backgroundColor &&
+                    ink === getComputedStyle(row).color;
+            });
+        }""", boundaries)
+        review_rows = card.locator(".sceneCardItem")
+        review_rows.nth(15).click()
+        page.wait_for_function("at=>Math.abs(sourceMedia.currentTime - at) < 0.041", arg=boundaries[15][0])
+        assert review_rows.nth(15).get_attribute("aria-current") == "true"
+        assert card.locator("#sceneAnalysisItems").evaluate("element => element.scrollTop") > 0
+        page.locator(".sceneSwitch").click()
+        assert "测试场景 16" in card.locator("summary").inner_text()
+        if fixture:
+            page.evaluate("at=>docRange.zoomAt(1600,at,.5)", round(boundaries[15][0]*25))
+            page.locator(".sceneName").nth(15).click()
+            page.wait_for_function("at=>Math.abs(sourceMedia.currentTime - at) < 0.041", arg=boundaries[15][0])
+            page.evaluate("at=>gotoFrame(at)", round(boundaries[4][1]*25)-3)
+        else:
+            page.evaluate("docRange.zoomAt(200, 100, .5)")
+            page.locator(".sceneName").nth(4).click()
+            page.wait_for_function("Math.abs(sourceMedia.currentTime - 1.6) < 0.04")
+        page.locator("#play").click()
+        page.wait_for_function("at=>docRange.sceneRail.current?.a >= at", arg=round(boundaries[5][0]*25))
+        assert "测试场景 5" not in card.locator("summary").inner_text()
         browser.close()
